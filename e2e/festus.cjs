@@ -613,6 +613,26 @@ const months = async (page, n) => {
     if (!(city.rvMax > 0) || !(city.rentMax > 1.01)) fail('crews with nowhere to live should push the R bar and rents up (R ' + city.rvMax + ', rent ' + city.rentMax + ')');
     if (!/% taken/.test(city.chip) || !/^Homes \(R\)/.test(city.tip)) fail('the Homes chip and the R bar should explain homes: ' + city.chip + ' / ' + city.tip);
     if (city.crews !== 0.5 || city.roadOk !== 'ok' || city.roadCost !== 5 || !/50% off/.test(city.roadTip) || !city.news) fail('robot crews should halve building prices, in the tool tips too');
+    // ownership map view: toggle on via button, verify live legend + canvas overlay, toggle off with O
+    await pg.click('#alOwnBtn');
+    const ownOn = await pg.evaluate(() => ({
+      active: document.getElementById('alOwnBtn').classList.contains('active'),
+      legendVisible: !document.getElementById('alOwnLegend').classList.contains('hidden'),
+      townMeta: document.getElementById('alOwnTownMeta').textContent,
+      foot: document.getElementById('alOwnFoot').textContent,
+      canvasOwn: !!__AL.game.gameCanvas._ownership,
+      projects: __AL.game.gameCanvas._ownership ? __AL.game.gameCanvas._ownership.projects.length : 0
+    }));
+    console.log('ownership view', JSON.stringify(ownOn));
+    if (!ownOn.active || !ownOn.legendVisible || !ownOn.canvasOwn || !/1 hall/.test(ownOn.townMeta) || !ownOn.projects || !/100% of compute/.test(ownOn.foot))
+      fail('ownership map view did not show town hall, project and compute share: ' + JSON.stringify(ownOn));
+    await pg.keyboard.press('o');
+    const ownOff = await pg.evaluate(() => ({
+      active: document.getElementById('alOwnBtn').classList.contains('active'),
+      legendHidden: document.getElementById('alOwnLegend').classList.contains('hidden'),
+      canvasOwn: !!__AL.game.gameCanvas._ownership
+    }));
+    if (ownOff.active || !ownOff.legendHidden || ownOff.canvasOwn) fail('O key did not close ownership map view');
     if (run.errors.length) fail('console errors (tide run):\n' + run.errors.join('\n'));
     await pg.close();
   }

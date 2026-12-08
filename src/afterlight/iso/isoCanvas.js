@@ -119,6 +119,7 @@ IsoCanvas.prototype.init = function(map, tileSet, spriteSheet) {
   this._zoomAnchor = null;
   this._shake = 0;
   this._chunkBudget = 0;
+  this._ownership = null;
   // exposed like GameCanvas so getSpritesInView returns every sprite on the map
   this.canvasWidth = map.width * 16;
   this.canvasHeight = map.height * 16;
@@ -558,6 +559,13 @@ IsoCanvas.prototype._render = function(ctx, W, H, camX, camY, L, idx, mouse, spr
     vis.push(o);
   }
 
+  // Ownership map view: dim unowned ground so owned lots pop, and tint opened town project grounds
+  if (this._ownership) {
+    ctx.fillStyle = 'rgba(10, 18, 26, 0.28)';
+    ctx.fillRect(0, 0, W, H);
+    this._paintOwnershipProjects(ctx, P, L);
+  }
+
   // soft shadows, composited once so overlaps don't double up
   if (shadowCanvas) {
     var sctx = shadowCanvas.getContext('2d');
@@ -587,11 +595,13 @@ IsoCanvas.prototype._render = function(ctx, W, H, camX, camY, L, idx, mouse, spr
   for (k = 0; k < vis.length; k++) {
     o = vis[k];
     q = P(o.x0, o.y0, 0);
+    if (this._ownership) this._paintOwnershipBack(ctx, P, o, L);
     if (!o.live) {
       sp = this._sprite(o, idx); ff = L / sp.Lr;
       ctx.drawImage(sp.img, q[0] - sp.ox * ff, q[1] - sp.oy * ff, sp.img.width * ff, sp.img.height * ff);
     }
     this._animate(ctx, makeP(q[0], q[1], L), o, t, L);
+    if (this._ownership) this._paintOwnershipFront(ctx, P, o, L);
   }
 
   air.forEach(function(s) { self._paintSprite(ctx, P, s, t, L); });
@@ -604,6 +614,7 @@ IsoCanvas.prototype._render = function(ctx, W, H, camX, camY, L, idx, mouse, spr
   vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(10,20,30,0.28)');
   ctx.fillStyle = vg; ctx.fillRect(0, 0, W, H);
 
+  if (this._ownership) this._paintOwnershipBadges(ctx, P, vis, L, W, H);
   if (mouse) this._paintMouse(ctx, P, mouse);
   if (this._overlays) this._paintProtests(ctx, P, this._overlays, t, L);
   this._lastP = P;
@@ -841,6 +852,164 @@ IsoCanvas.prototype._paintProtests = function(ctx, P, list, t, L) {
   });
 };
 
+// Aftersight: ownership map overlay (what the town, residents and the developer own)
+IsoCanvas.prototype.setOwnershipView = function(data) { this._ownership = data || null; };
+
+IsoCanvas.prototype._paintOwnershipProjects = function(ctx, P, L) {
+  var projects = this._ownership && this._ownership.projects;
+  if (!projects || !projects.length) return;
+  var lw = Math.max(1.4, 2.2 * L);
+  for (var i = 0; i < projects.length; i++) {
+    var pr = projects[i], x0 = pr.x, y0 = pr.y, n = pr.n;
+    poly(ctx, P, [[x0, y0, 0], [x0 + n, y0, 0], [x0 + n, y0 + n, 0], [x0, y0 + n, 0]], 'rgba(42,208,92,0.50)', '#66f58f', lw);
+  }
+};
+
+IsoCanvas.prototype._ownershipStyle = function(o) {
+  var c = o.c, own = this._ownership;
+  if (!own || c.k === 'flames') return null;
+  if (c.k === 'dc' || c.k === 'depot') {
+    if (c.owner === 'coop') return {kind: 'town', fill: 'rgba(42,208,92,0.58)', stroke: '#66f58f', lw: 2.5, pad: 0.14};
+    var eq = Math.max(0, Math.min(1, (c.k === 'dc' ? own.dcEquity : own.depotEquity) || 0));
+    if (eq > 0.001) return {kind: 'split', eq: eq, stroke: '#e0a6ff', lw: 2.5, pad: 0.14};
+    return {kind: 'dev', fill: 'rgba(176,68,232,0.60)', stroke: '#e29eff', lw: 2.5, pad: 0.14};
+  }
+  if (c.k === 'solar' || c.k === 'fusion' || c.k === 'lab' || c.k === 'clinic')
+    return {kind: 'town', fill: 'rgba(42,208,92,0.56)', stroke: '#66f58f', lw: 2.3, pad: 0.13};
+  if (c.k === 'fire' || c.k === 'police' || c.k === 'hospital' || c.k === 'stadium' || c.k === 'port' || c.k === 'airport' || c.k === 'coal' || c.k === 'nuclear')
+    return {kind: 'civic', fill: 'rgba(48,188,98,0.44)', stroke: 'rgba(110,235,146,0.9)', lw: 1.9, pad: 0.11};
+  if (c.k === 'house' || c.k === 'res' || c.k === 'com' || c.k === 'church')
+    return {kind: 'res', fill: 'rgba(242,194,72,0.48)', stroke: 'rgba(255,218,114,0.88)', lw: 1.4, pad: c.k === 'house' ? 0.04 : 0.1};
+  if (c.k === 'ind')
+    return {kind: 'res', fill: 'rgba(220,178,86,0.34)', stroke: 'rgba(235,196,115,0.65)', lw: 1.2, pad: 0.08};
+  return null;
+};
+
+IsoCanvas.prototype._paintOwnershipBack = function(ctx, P, o, L) {
+  var st = this._ownershipStyle(o);
+  if (!st) return;
+  var p = st.pad, x0 = o.x0 - p, y0 = o.y0 - p, w = o.n + p * 2, h = o.n + p * 2, lw = Math.max(1, st.lw * L);
+  if (st.kind === 'split') {
+    var s = x0 + w * st.eq;
+    poly(ctx, P, [[x0, y0, 0], [s, y0, 0], [s, y0 + h, 0], [x0, y0 + h, 0]], 'rgba(42,208,92,0.62)', null, 0);
+    poly(ctx, P, [[s, y0, 0], [x0 + w, y0, 0], [x0 + w, y0 + h, 0], [s, y0 + h, 0]], 'rgba(176,68,232,0.62)', null, 0);
+    poly(ctx, P, [[x0, y0, 0], [x0 + w, y0, 0], [x0 + w, y0 + h, 0], [x0, y0 + h, 0]], null, st.stroke, lw);
+  } else {
+    poly(ctx, P, [[x0, y0, 0], [x0 + w, y0, 0], [x0 + w, y0 + h, 0], [x0, y0 + h, 0]], st.fill, st.stroke, lw);
+  }
+};
+
+IsoCanvas.prototype._paintOwnershipFront = function(ctx, P, o, L) {
+  var st = this._ownershipStyle(o);
+  if (!st) return;
+  var c = o.c, x0 = o.x0, y0 = o.y0, n = o.n, lw = Math.max(1.1, st.lw * L);
+  // Crisp front curb edges on the ground (never cutting through building walls or roofs)
+  var pR = P(x0 + n, y0, 0), pB = P(x0 + n, y0 + n, 0), pL = P(x0, y0 + n, 0);
+  ctx.save();
+  ctx.strokeStyle = st.stroke; ctx.lineWidth = lw; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  ctx.beginPath(); ctx.moveTo(pR[0], pR[1]); ctx.lineTo(pB[0], pB[1]); ctx.lineTo(pL[0], pL[1]); ctx.stroke();
+  ctx.restore();
+  var diamond = function(u0, v0, w, h, z, fill, stroke, w2) {
+    poly(ctx, P, [[u0, v0, z], [u0 + w, v0, z], [u0 + w, v0 + h, z], [u0, v0 + h, z]], fill, stroke, w2);
+  };
+  if (c.k === 'dc' || c.k === 'depot') {
+    var rz = c.k === 'dc' ? 2.96 : 2.9, ru0 = x0 + (c.k === 'dc' ? 0.15 : 0.2), rv0 = y0 + (c.k === 'dc' ? 0.25 : 0.2);
+    var rw = c.k === 'dc' ? 2.7 : 2.6, rh = c.k === 'dc' ? 2.35 : 1.6;
+    if (st.kind === 'town') {
+      diamond(ru0, rv0, rw, rh, rz, 'rgba(42,208,92,0.58)', '#7dff9e', Math.max(1.2, 2 * L));
+    } else if (st.kind === 'split') {
+      diamond(ru0, rv0, rw * st.eq, rh, rz, 'rgba(42,208,92,0.68)', null, 0);
+      diamond(ru0 + rw * st.eq, rv0, rw * (1 - st.eq), rh, rz, 'rgba(176,68,232,0.68)', null, 0);
+      line(ctx, P, [ru0 + rw * st.eq, rv0, rz + 0.02], [ru0 + rw * st.eq, rv0 + rh, rz + 0.02], 'rgba(255,255,255,0.95)', Math.max(1.4, 2.2 * L));
+      diamond(ru0, rv0, rw, rh, rz, null, 'rgba(255,255,255,0.82)', Math.max(1.0, 1.6 * L));
+    } else {
+      diamond(ru0, rv0, rw, rh, rz, 'rgba(176,68,232,0.60)', '#eab8ff', Math.max(1.2, 2 * L));
+    }
+  } else if (c.k === 'solar') {
+    diamond(x0 + 0.12, y0 + 0.12, n - 0.24, n - 0.24, 0.92, 'rgba(42,208,92,0.28)', '#66f58f', Math.max(1, 1.5 * L));
+  } else if (c.k === 'clinic') {
+    diamond(x0 + 0.3, y0 + 0.3, 2.1, 1.6, 3.63, 'rgba(42,208,92,0.34)', '#7dff9e', Math.max(1, 1.5 * L));
+  } else if (c.k === 'lab') {
+    diamond(x0 + 0.25, y0 + 0.3, 2.5, 1.2, 2.63, 'rgba(42,208,92,0.34)', '#7dff9e', Math.max(1, 1.5 * L));
+  }
+};
+
+var SHORT_PROJECT = {
+  garden: 'Community garden', market: 'Market hall', library: 'Tool library',
+  league: 'Ball fields', park: 'Riverfront park', observatory: 'Observatory', lantern: 'The Lantern'
+};
+
+IsoCanvas.prototype._paintOwnershipBadges = function(ctx, P, vis, L, W, H) {
+  var own = this._ownership;
+  if (!own) return;
+  var badges = [];
+  if (own.projects) own.projects.forEach(function(pr) {
+    var p = P(pr.x + pr.n / 2, pr.y + pr.n / 2, 2.2);
+    badges.push({prio: 1, x: p[0], y: p[1], text: SHORT_PROJECT[pr.id] || pr.name, kind: 'town'});
+  });
+  for (var i = 0; i < vis.length; i++) {
+    var o = vis[i], c = o.c, p;
+    if (c.k === 'dc') {
+      p = P(o.x0 + 1.5, o.y0 + 1.5, 4.6);
+      if (c.owner === 'coop') {
+        badges.push({prio: 2, x: p[0], y: p[1], text: L >= 0.5 ? 'Town 100%' : 'Town', kind: 'town'});
+      } else {
+        var eqPct = Math.round((own.dcEquity || 0) * 100);
+        if (eqPct > 0) badges.push({prio: 3, x: p[0], y: p[1], text: L >= 0.5 ? own.devName + ' \u00b7 ' + eqPct + '% town' : eqPct + '% town', kind: 'split'});
+        else badges.push({prio: 3, x: p[0], y: p[1], text: own.devName, kind: 'dev'});
+      }
+    } else if (c.k === 'depot' && L >= 0.45) {
+      p = P(o.x0 + 1.5, o.y0 + 1.5, 4.2);
+      if (c.owner === 'coop') badges.push({prio: 4, x: p[0], y: p[1], text: 'Town depot', kind: 'town'});
+      else {
+        var dEq = Math.round((own.depotEquity || 0) * 100);
+        badges.push({prio: 4, x: p[0], y: p[1], text: dEq > 0 ? own.devName + ' \u00b7 ' + dEq + '% town' : own.devName + ' depot', kind: dEq > 0 ? 'split' : 'dev'});
+      }
+    } else if ((c.k === 'lab' || c.k === 'clinic' || c.k === 'fusion') && L >= 0.45) {
+      p = P(o.x0 + 1.5, o.y0 + 1.5, (c.h || 3.5) + 1.3);
+      badges.push({prio: 4, x: p[0], y: p[1], text: c.k === 'lab' ? 'Town lab' : c.k === 'clinic' ? 'Clinic' : 'Fusion', kind: 'town'});
+    }
+  }
+  if (!badges.length) return;
+  badges.sort(function(a, b) { return a.prio - b.prio || a.y - b.y; });
+  var fs = Math.round(Math.max(10.5, Math.min(13, 12 * Math.sqrt(L / 0.7))));
+  ctx.save();
+  ctx.font = '700 ' + fs + 'px system-ui, -apple-system, Segoe UI, sans-serif';
+  ctx.textBaseline = 'middle';
+  var placed = [];
+  for (i = 0; i < badges.length; i++) {
+    var b = badges[i];
+    if (b.x < -60 || b.x > W + 60 || b.y < 16 || b.y > H - 16) continue;
+    var tw = ctx.measureText(b.text).width;
+    var pw = tw + 24, ph = fs + 9;
+    var rx = b.x - pw / 2, ry = b.y - ph / 2;
+    var hit = false;
+    for (var j = 0; j < placed.length; j++) {
+      var r = placed[j];
+      if (rx < r[2] + 5 && rx + pw + 5 > r[0] && ry < r[3] + 4 && ry + ph + 4 > r[1]) { hit = true; break; }
+    }
+    if (hit) continue;
+    placed.push([rx, ry, rx + pw, ry + ph]);
+    ctx.fillStyle = 'rgba(14, 22, 28, 0.86)';
+    ctx.strokeStyle = b.kind === 'town' ? 'rgba(94,240,130,0.85)' : b.kind === 'split' ? 'rgba(224,184,255,0.9)' : 'rgba(214,132,255,0.85)';
+    ctx.lineWidth = 1.25;
+    if (ctx.roundRect) { ctx.beginPath(); ctx.roundRect(rx, ry, pw, ph, ph / 2); ctx.fill(); ctx.stroke(); }
+    else { ctx.fillRect(rx, ry, pw, ph); ctx.strokeRect(rx, ry, pw, ph); }
+    var dx = rx + 10, dy = b.y;
+    if (b.kind === 'split') {
+      ctx.fillStyle = '#3ad666'; ctx.beginPath(); ctx.arc(dx, dy, 4, Math.PI / 2, Math.PI * 1.5); ctx.fill();
+      ctx.fillStyle = '#c56eff'; ctx.beginPath(); ctx.arc(dx, dy, 4, -Math.PI / 2, Math.PI / 2); ctx.fill();
+    } else {
+      ctx.fillStyle = b.kind === 'town' ? '#3ad666' : '#c56eff';
+      ctx.beginPath(); ctx.arc(dx, dy, 4, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.fillStyle = '#f4f7f9';
+    ctx.textAlign = 'left';
+    ctx.fillText(b.text, rx + 18, b.y + 0.5);
+  }
+  ctx.restore();
+};
+
 // Render a still of the city around tile x,y into a canvas (the newspaper photo)
 IsoCanvas.prototype.renderPhoto = function(canvas, x, y, idx) {
   idx = idx === undefined ? 3 : idx;
@@ -850,9 +1019,11 @@ IsoCanvas.prototype.renderPhoto = function(canvas, x, y, idx) {
   sc.width = canvas.width; sc.height = canvas.height;
   this._chunkBudget = 999;
   var cw = canvas.width / this._dpr, ch = canvas.height / this._dpr;
-  var saved = this._chunks, savedS = this._sprites;
+  var saved = this._chunks, savedS = this._sprites, savedOwn = this._ownership;
+  this._ownership = null;
   if (this._dpr !== dpr) { this._chunks = new Map(); this._sprites = new Map(); }
   this._render(canvas.getContext('2d'), cw, ch, w.X, w.Y - 20, LEVELS[idx], idx, null, null, Date.now(), sc);
+  this._ownership = savedOwn;
   if (this._dpr !== dpr) { this._chunks = saved; this._sprites = savedS; }
   this._dpr = dpr;
 };

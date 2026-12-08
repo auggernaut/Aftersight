@@ -160,12 +160,32 @@ function AfterlightUI(game) {
     if (!$(e.target).closest('#menuButtons, #menuToggle').length) { $('#menuButtons').removeClass('moreOpen open'); $('#moreRequest').attr('aria-expanded', 'false'); }
   });
 
-  // zoom buttons
+  // zoom buttons and ownership map overlay toggle
+  this._ownershipOn = false;
+  var devShort = game.simulation.afterlight.dev().short;
   $('#canvasContainer').append(
+    '<div id="alOwnBox">' +
+      '<button id="alOwnBtn" aria-pressed="false" data-tip="Ownership map view (O): see what the town, residents and ' + devShort + ' own">' +
+        '<span class="alOwnGlyph" aria-hidden="true"></span><span>Ownership</span></button>' +
+      '<div id="alOwnLegend" class="hidden" role="region" aria-label="Ownership map legend">' +
+        '<div class="alOwnRow"><i class="swTown"></i><span class="alOwnLbl">Town &amp; co-op</span><b id="alOwnTownMeta"></b></div>' +
+        '<div class="alOwnRow hidden" id="alOwnSplitRow"><i class="swSplit"></i><span class="alOwnLbl" id="alOwnSplitLbl"></span><b id="alOwnSplitMeta"></b></div>' +
+        '<div class="alOwnRow" id="alOwnDevRow"><i class="swDev"></i><span class="alOwnLbl" id="alOwnDevLbl"></span><b id="alOwnDevMeta"></b></div>' +
+        '<div class="alOwnRow"><i class="swRes"></i><span class="alOwnLbl">Residents &amp; local</span><b>homes, shops</b></div>' +
+        '<div class="alOwnFoot" id="alOwnFoot"></div>' +
+      '</div></div>' +
     '<div id="zoomButtons" class="initialHiddenNo"><button id="zoomIn" data-tip="Zoom in (mouse wheel)">+</button>' +
     '<button id="zoomOut" data-tip="Zoom out (mouse wheel)">&#x2212;</button></div>' +
     '<div id="hint">' + (touchUI ? 'Drag to pan · pinch to zoom · pick a tool, then tap to build' :
       'Drag to pan · wheel to zoom · right-drag pans while building') + '</div>');
+  $('#alOwnBtn').on('click', function(e) { e.preventDefault(); e.stopPropagation(); self.setOwnershipView(!self._ownershipOn); });
+  $(document).on('keydown', function(e) {
+    if (e.metaKey || e.ctrlKey || e.altKey || game.dialogOpen) return;
+    var tag = e.target && e.target.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+    if (e.key === 'o' || e.key === 'O') self.setOwnershipView(!self._ownershipOn);
+    else if (e.key === 'Escape' && self._ownershipOn) self.setOwnershipView(false);
+  });
   $('#zoomIn').on('click', function() { game.gameCanvas.zoomIn(); });
   $('#zoomOut').on('click', function() { game.gameCanvas.zoomOut(); });
   setTimeout(function() { $('#hint').addClass('fade'); }, 9000);
@@ -221,6 +241,49 @@ AfterlightUI.prototype.setSpeed = function(s) {
   this.frame(true);
 };
 
+AfterlightUI.prototype.setOwnershipView = function(on) {
+  this._ownershipOn = !!on;
+  $('#alOwnBtn').toggleClass('active', this._ownershipOn).attr('aria-pressed', this._ownershipOn ? 'true' : 'false');
+  $('#alOwnLegend').toggleClass('hidden', !this._ownershipOn);
+  if (!this._ownershipOn) this.game.gameCanvas.setOwnershipView(null);
+  else this._refreshOwnership();
+};
+
+AfterlightUI.prototype._refreshOwnership = function() {
+  var L = this.game.simulation.afterlight;
+  var ov = L.ownershipView();
+  this.game.gameCanvas.setOwnershipView(ov);
+  var c = ov.counts, parts = [];
+  if (c.coopDC) parts.push(c.coopDC + (c.coopDC === 1 ? ' hall' : ' halls'));
+  if (c.solar + c.fusion) parts.push((c.solar + c.fusion) + (c.fusion ? ' clean power' : ' solar'));
+  if (c.labs) parts.push(c.labs + (c.labs === 1 ? ' lab' : ' labs'));
+  if (c.clinics) parts.push(c.clinics + (c.clinics === 1 ? ' clinic' : ' clinics'));
+  if (c.coopDepot) parts.push(c.coopDepot + (c.coopDepot === 1 ? ' depot' : ' depots'));
+  if (ov.projects.length) parts.push(ov.projects.length + (ov.projects.length === 1 ? ' project' : ' projects'));
+  $('#alOwnTownMeta').text(parts.length ? parts.slice(0, 3).join(' \u00b7 ') : 'civic services');
+  var eqPct = Math.round(ov.dcEquity * 100);
+  var showSplit = eqPct > 0 && (c.devDC > 0 || ov.dcEquity > 0);
+  $('#alOwnSplitRow').toggleClass('hidden', !showSplit);
+  if (showSplit) {
+    $('#alOwnSplitLbl').text('Shared (' + ov.devName + ')');
+    $('#alOwnSplitMeta').text((c.devDC ? c.devDC + (c.devDC === 1 ? ' hall' : ' halls') + ' \u00b7 ' : '') + eqPct + '% town');
+  }
+  var showDev = !showSplit || (c.devDepot > 0 && ov.depotEquity === 0);
+  $('#alOwnDevRow').toggleClass('hidden', !showDev);
+  if (showDev) {
+    var dParts = [];
+    if (!showSplit && c.devDC) dParts.push(c.devDC + (c.devDC === 1 ? ' hall' : ' halls'));
+    if (c.devDepot && (!showSplit || ov.depotEquity === 0)) dParts.push(c.devDepot + (c.devDepot === 1 ? ' depot' : ' depots'));
+    $('#alOwnDevLbl').text(ov.devName);
+    $('#alOwnDevMeta').text(dParts.length ? dParts.join(' \u00b7 ') : 'none built');
+  }
+  var foot = ov.computeTotal > 0
+    ? 'Town owns ' + Math.round(ov.townShare * 100) + '% of compute' +
+      (ov.festus ? ' \u00b7 ' + Math.round(ov.ownShare * 100) + '% of income from ownership' : '')
+    : (ov.festus ? 'No halls built yet \u00b7 town solar and services are green' : 'No data centers built yet');
+  $('#alOwnFoot').text(foot);
+};
+
 AfterlightUI.prototype.frame = function(force) {
   var now = Date.now();
   if (!force && now - this._last < 400) return;
@@ -254,6 +317,7 @@ AfterlightUI.prototype.frame = function(force) {
   $('.hudApproval').attr('data-tip', m.gameOver ? 'You lost the ' + m.gameOver.year + ' election' :
     'Your approval. ' + (ne >= 0 ? 'Next election ' + L.monthName(ne) + ' (' + (ne - L.mi()) + ' months); under 50% and you\'re out.' : ''));
   if (L.s.card && !game.dialogOpen && !game.alNoPaper && game.alCards) game.alCards.open(L.s.card);
+  if (this._ownershipOn) this._refreshOwnership();
   var pop = $('#population').text().replace(/,/g, '');
   if (/^\d+$/.test(pop)) $('#population').text(commas(+pop));
 };

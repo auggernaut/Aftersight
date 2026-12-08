@@ -408,6 +408,46 @@ export function installMayor(L) {
     return Math.round(s.computeCoop + s.computeHelix * eq + (s.deal && s.hallsBuilt ? (s.deal.royalty || 0) : 0));
   };
   P.townShare = function() { return this.s.compute > 0 ? this.townCompute() / Math.max(1, this.s.compute) : 0; };
+  P.ownershipView = function() {
+    var s = this.s, map = this._map;
+    var eq = s.deal ? (s.deal.equity || 0) / 100 : 0;
+    if (s.policies.communityFirst) eq = Math.max(eq, 0.25);
+    var depotEq = s.policies.communityFirst ? 0.25 : 0;
+    var counts = {coopDC: 0, devDC: 0, solar: 0, fusion: 0, labs: 0, clinics: 0, coopDepot: 0, devDepot: 0};
+    for (var y = 0; y < map.height; y++) {
+      for (var x = 0; x < map.width; x++) {
+        var tile = map.getTile(x, y), v = tile.getValue();
+        if (v === B.DC_COOP) counts.coopDC++;
+        else if (v === B.DC_HELIX) counts.devDC++;
+        else if (v === B.SOLAR) counts.solar++;
+        else if (v === B.FUSION) counts.fusion++;
+        else if (v === B.LAB && tile.isZone()) counts.labs++;
+        else if (v === B.CLINIC) counts.clinics++;
+        else if (v === B.DEPOT_COOP) counts.coopDepot++;
+        else if (v === B.DEPOT_HELIX) counts.devDepot++;
+      }
+    }
+    var projects = [], self = this;
+    if (s.projects) Object.keys(s.projects).forEach(function(id) {
+      var pr = s.projects[id];
+      if (!pr || self.projectState(id) !== 'built' || !pr.at || !PROJECTS[id]) return;
+      var n = PROJECT_SIZE[id] || 2;
+      projects.push({id: id, name: PROJECTS[id].name, x: pr.at.x - (n >> 1), y: pr.at.y - (n >> 1), n: n});
+    });
+    var festus = this.festus();
+    return {
+      devName: this.dev().short,
+      dcEquity: eq,
+      depotEquity: depotEq,
+      townShare: this.townShare(),
+      computeTotal: s.compute || 0,
+      counts: counts,
+      projects: projects,
+      festus: festus,
+      ownShare: festus ? this.incomeMix().ownShare : 0,
+      path: festus ? (PATHS[s.path || 'early'] || PATHS.early) : null
+    };
+  };
   P.computePrice = function() { return COMPUTE_PRICE + (this.s.dependence || 0); };
 
   // ---- ownership: what each hall pays its owners, and the town's share of it ----

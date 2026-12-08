@@ -771,3 +771,38 @@ body:has(#menuButtons.open) header#header, body:has(#menuButtons.moreOpen) heade
 #replaceWindow { width: min(440px, 92vw) !important; }
 #replaceWindow p { margin: 4px 0 14px; font-size: 14px; line-height: 1.5; }
 #replaceWindow .replaceBtns { display: flex; justify-content: flex-end; gap: 10px; flex-wrap: wrap; }
+
+/* Aftersight: Ownership map overlay toggle and legend */
+body:not(.inGame) #alOwnBox { display: none; }
+#alOwnBox { position: absolute; left: 14px; top: 12px; z-index: 5; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+#alOwnBtn { display: inline-flex; align-items: center; gap: 7px; height: 34px; padding: 0 12px; border-radius: 10px;
+  background: var(--glass); color: var(--ink); border: 1px solid var(--line); box-shadow: 0 6px 18px rgba(0,0,0,0.35);
+  font: 650 12.5px var(--font); cursor: pointer; backdrop-filter: blur(8px); transition: background 120ms, border-color 120ms; }
+#alOwnBtn:hover { background: var(--glass2); }
+#alOwnBtn.active { background: rgba(24, 52, 34, 0.92); border-color: rgba(94, 240, 130, 0.72); color: #d8ffdf; }
+#alOwnBtn .alOwnGlyph { width: 12px; height: 12px; border-radius: 3px; flex: none;
+  background: linear-gradient(135deg, #35d461 0 50%, #b044e8 50% 100%); box-shadow: 0 0 0 1px rgba(255,255,255,0.28); }
+#alOwnLegend { width: 268px; padding: 9px 11px; box-sizing: border-box; border-radius: var(--radius);
+  background: var(--glass); border: 1px solid var(--line); box-shadow: 0 10px 26px rgba(0,0,0,0.4);
+  font-size: 11.5px; color: var(--ink); backdrop-filter: blur(8px); }
+#alOwnLegend.hidden { display: none; }
+#alOwnLegend .alOwnRow { display: flex; align-items: center; gap: 7px; margin: 4px 0; }
+#alOwnLegend .alOwnRow:first-child { margin-top: 0; }
+#alOwnLegend .alOwnRow.hidden { display: none; }
+#alOwnLegend i { width: 11px; height: 11px; border-radius: 3px; flex: none; display: inline-block; box-shadow: 0 0 0 1px rgba(255,255,255,0.25); }
+#alOwnLegend .swTown { background: #35d461; }
+#alOwnLegend .swSplit { background: linear-gradient(135deg, #35d461 0 50%, #b044e8 50% 100%); }
+#alOwnLegend .swDev { background: #b044e8; }
+#alOwnLegend .swRes { background: #f0be4a; }
+#alOwnLegend .alOwnLbl { color: #e4ecef; font-weight: 600; white-space: nowrap; }
+#alOwnLegend b { margin-left: auto; font-weight: 550; color: var(--muted); text-align: right; font-variant-numeric: tabular-nums; }
+#alOwnLegend .alOwnFoot { margin-top: 7px; padding-top: 6px; border-top: 1px solid var(--line); color: #b7e8c3; font-size: 11px; line-height: 1.35; }
+@media (max-width: 760px), (max-height: 500px) {
+  body:has(#alPanel:not(.collapsed)) #alOwnBox { display: none; }
+  #alOwnBox { left: 8px; top: 108px; }
+  #alOwnBtn { height: 36px; padding: 0 11px; font-size: 12px; }
+  #alOwnLegend { width: min(244px, calc(100vw - 68px)); }
+}
+@media (max-height: 500px) {
+  #alOwnBox { top: 100px; }
+}
