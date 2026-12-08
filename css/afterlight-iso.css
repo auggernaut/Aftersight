@@ -279,12 +279,13 @@ button, input, label, a, .toolButton { touch-action: manipulation; }
   #zoomButtons button { width: 42px; height: 42px; }
   #hint { left: 8px; right: 60px; bottom: 120px; font-size: 11px; }
 
-  #notifications { top: 6px !important; max-width: 92vw; z-index: 30; font-size: 12px; padding: 6px 12px 6px 28px !important; }
+  #notifications { top: 6px !important; max-width: 92vw; z-index: 6; font-size: 12px; padding: 6px 12px 6px 28px !important; }
   #notifications::before { left: 11px; }
 
   /* City pulse: a bottom sheet above the toolbar; collapsed it is just a summary bar */
   #alPanel { top: auto !important; bottom: 66px; left: 0; right: 0; width: auto; max-height: 58%; border-radius: 14px 14px 0 0; padding: 6px 12px 8px;
     border-bottom: none; box-shadow: 0 -8px 24px rgba(0,0,0,0.35); }
+  #alPanel:not(.collapsed) { z-index: 8; }
   #alPanel .alTitle { margin-bottom: 4px; min-height: 30px; align-items: center; cursor: pointer; }
   #alPanel .alTitle::before { content: ""; position: absolute; left: 50%; top: 4px; width: 36px; height: 4px; margin-left: -18px; border-radius: 4px; background: rgba(255,255,255,0.25); }
   #alPanel #alMini { display: inline; font-size: 11.5px; color: var(--muted); font-weight: 500; }
@@ -600,7 +601,7 @@ body:not(.inGame) #loadingBanner { left: calc(var(--introCol) / 2); }
   background: #111a22 !important; color: #f4f7f9 !important; border: 1px solid rgba(255,255,255,0.18) !important;
   font-size: 14px; font-weight: 550; line-height: 1.35; max-width: min(680px, 56vw); border-radius: 14px;
   padding: 8px 40px 8px 34px !important; white-space: normal; text-align: left; cursor: pointer;
-  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  display: -webkit-box !important; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
 }
 #notifications[style*="display: none"] { display: none !important; }
 #notifications::after { content: "More \203A"; position: absolute; right: 10px; bottom: 7px; font-size: 11px; font-weight: 700; color: var(--accent); }
@@ -645,7 +646,7 @@ body:not(.inGame) #loadingBanner { left: calc(var(--introCol) / 2); }
 #notifications.good { box-shadow: 0 0 0 1px rgba(70,200,110,0.6), 0 6px 20px rgba(0,0,0,0.35); }
 #notifications::after { bottom: 0; }
 @media (max-width: 760px), (max-height: 500px) {
-  #notifications { width: calc(100vw - 24px) !important; max-width: calc(100vw - 24px); box-sizing: border-box; top: 52px !important; }
+  #notifications { width: calc(100vw - 24px) !important; max-width: calc(100vw - 24px); box-sizing: border-box; top: 8px !important; }
 }
 body:not(.inGame) #notifications, #notifications:empty { display: none !important; }
 
@@ -799,10 +800,47 @@ body:not(.inGame) #alOwnBox { display: none; }
 #alOwnLegend .alOwnFoot { margin-top: 7px; padding-top: 6px; border-top: 1px solid var(--line); color: #b7e8c3; font-size: 11px; line-height: 1.35; }
 @media (max-width: 760px), (max-height: 500px) {
   body:has(#alPanel:not(.collapsed)) #alOwnBox { display: none; }
-  #alOwnBox { left: 8px; top: 108px; }
+  #alOwnBox { left: 8px; top: 68px; }
   #alOwnBtn { height: 36px; padding: 0 11px; font-size: 12px; }
   #alOwnLegend { width: min(244px, calc(100vw - 68px)); }
 }
 @media (max-height: 500px) {
-  #alOwnBox { top: 100px; }
+  #alOwnBox { top: 64px; }
+}
+
+/* Aftersight: rich tile query card inside #queryWindow */
+#queryWindow { width: min(460px, 94vw); }
+#queryContainer { padding: 14px 18px 16px !important; }
+#alQueryCard.hidden, #queryWindow .queryList.hidden { display: none; }
+#alQueryCard { margin-bottom: 10px; }
+#queryWindow.alQueryRich #alQueryCard { margin-bottom: 4px; }
+.alQueryHead { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+.alQueryPill { display: inline-flex; align-items: center; gap: 7px; padding: 4px 10px; border-radius: 99px;
+  font: 700 12px var(--font); background: #e8e2d5; color: #2b363e; }
+.alQueryPill i { width: 10px; height: 10px; border-radius: 3px; flex: none; display: inline-block; }
+.alQueryPill.k-town { background: #dcefdc; color: #195d2d; }
+.alQueryPill.k-town i { background: #2fbf4a; }
+.alQueryPill.k-split { background: #eadff5; color: #472566; }
+.alQueryPill.k-split i { background: linear-gradient(135deg, #2fbf4a 0 50%, #a23bd6 50% 100%); }
+.alQueryPill.k-dev { background: #efe0f7; color: #5b2078; }
+.alQueryPill.k-dev i { background: #a23bd6; }
+.alQueryPill.k-res { background: #f7eccd; color: #6a4c0b; }
+.alQueryPill.k-res i { background: #e6ae32; }
+.alQueryPill.k-neutral i { background: #7f8c94; }
+.alQueryRows { width: 100%; border-collapse: collapse; font-size: 13.5px; line-height: 1.4; }
+.alQueryRows tr { background: none !important; }
+.alQueryRows th { text-align: left; font-weight: 650; color: #4a555d; padding: 6px 12px 6px 0; width: 32%; vertical-align: top; border-top: 1px solid #e3ddd0; }
+.alQueryRows td { padding: 6px 0; border-top: 1px solid #e3ddd0; color: #1f2a30; }
+.alQueryRows tr.t-good td { color: #1e6b33; font-weight: 600; }
+.alQueryRows tr.t-bad td { color: #b0352b; font-weight: 600; }
+.alQueryNote { margin: 9px 0 0; font-size: 12.5px; line-height: 1.45; color: #4f5f6d; }
+#queryWindow .queryList { width: auto !important; padding: 10px 0 0 !important; border-top: 1px solid #e3ddd0; }
+#queryWindow:not(:has(#alQueryCard:not(.hidden))) .queryList { border-top: none; padding-top: 0 !important; }
+#queryWindow .queryList dl { display: grid; grid-template-columns: auto minmax(0, 1fr) auto minmax(0, 1fr); gap: 5px 10px; margin: 0; font-size: 13px; }
+#queryWindow .queryList .queryItem { width: auto !important; display: block; }
+#queryWindow .queryList dt { font-weight: 650; color: #4a555d; margin: 0; white-space: nowrap; }
+#queryWindow .queryList dd { margin: 0; color: #1f2a30; }
+#queryForm { margin-top: 14px !important; margin-bottom: 0 !important; }
+@media (max-width: 430px) {
+  #queryWindow .queryList dl { grid-template-columns: auto minmax(0, 1fr); }
 }

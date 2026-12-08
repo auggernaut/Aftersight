@@ -343,7 +343,8 @@ function Game(gameMap, tileSet, snowTileSet, spriteSheet, difficulty, name) {
     decideQuick: function(option) { var r = game.simulation.afterlight.decideQuick(option); game.alPanel.refresh(true); return r; },
     income: function() { return game.simulation.afterlight.incomeMix(); },
     path: function() { return game.simulation.afterlight.s.path; },
-    date: function() { return game.simulation.getDate(); }
+    date: function() { return game.simulation.getDate(); },
+    query: function(x, y) { return game.simulation.afterlight.queryInfo(x, y); }
   };
 
   // Run the sim
@@ -557,7 +558,17 @@ var makeWindowOpenHandler = function(winName, customFn) {
 
 Game.prototype.handleDebugRequest = makeWindowOpenHandler('debug');
 Game.prototype.handleDisasterRequest = makeWindowOpenHandler('disaster');
-Game.prototype.handleQueryRequest = makeWindowOpenHandler('query');
+// Aftersight: enrich the query window with ownership, compute, revenue and project details
+Game.prototype.handleQueryRequest = function(coords) {
+  if (this.dialogOpen) {
+    console.warn('Request made to open query window. There is a dialog open!');
+    return;
+  }
+  if (this.alUI && coords) this.alUI.renderQuery(coords.x, coords.y);
+  this.dialogOpen = true;
+  this._openWindow = 'queryWindow';
+  this.queryWindow.open();
+};
 Game.prototype.handleScreenshotRequest = makeWindowOpenHandler('screenshot');
 
 

@@ -189,6 +189,43 @@ const months = async (page, n) => {
       site: __AL.sites().filter(x => x.kind === 'lab'), census: __AL.census() }));
     console.log('lab running', JSON.stringify(lab));
     if (lab.labs !== 1 || !(lab.clock > 0)) fail('the Research Lab is not running');
+    // Tile Query (? tool) on Research Lab and Keystone Data Center shows real AfterSight info, not "Slum"
+    await page.evaluate(() => {
+      if (__AL.card()) __AL.decide(__AL.card().options[__AL.card().options.length - 1].id);
+      for (const id of ['alPaperOK', 'congratsOK', 'alAlertClose']) { const b = document.getElementById(id); if (b && b.offsetParent) b.click(); }
+    });
+    const qLab = await page.evaluate(s => {
+      __AL.game.inputStatus.gameTools.query.doTool(s.x + 1, s.y + 1, __AL.game.simulation.blockMaps);
+      const w = document.getElementById('queryWindow');
+      const open = getComputedStyle(w).display !== 'none';
+      const res = {
+        open,
+        title: document.getElementById('queryHeader').textContent,
+        card: document.getElementById('alQueryCard').textContent,
+        classicHidden: document.querySelector('#queryWindow .queryList').classList.contains('hidden')
+      };
+      if (open) document.getElementById('queryOK').click();
+      return res;
+    }, spot);
+    const qDc = await page.evaluate(() => {
+      const dc = __AL.sites().find(x => x.kind === 'dc' && x.owner === 'helix');
+      __AL.game.inputStatus.gameTools.query.doTool(dc.x - 1, dc.y + 1, __AL.game.simulation.blockMaps); // off-centre corner of 3x3 zone
+      const w = document.getElementById('queryWindow');
+      const open = getComputedStyle(w).display !== 'none';
+      const res = {
+        open,
+        title: document.getElementById('queryHeader').textContent,
+        card: document.getElementById('alQueryCard').textContent,
+        classicHidden: document.querySelector('#queryWindow .queryList').classList.contains('hidden')
+      };
+      if (open) document.getElementById('queryOK').click();
+      return res;
+    });
+    console.log('query lab & dc', JSON.stringify({ lab: qLab.title, dc: qDc.title }));
+    if (!qLab.open || qLab.title !== 'Research Lab' || !/Town-owned/.test(qLab.card) || !/Running/.test(qLab.card) || !qLab.classicHidden)
+      fail('Research Lab query missing AfterSight details: ' + JSON.stringify(qLab));
+    if (!qDc.open || qDc.title !== 'Keystone Data Center' || !/Keystone/.test(qDc.card) || !/Design/.test(qDc.card) || !qDc.classicHidden)
+      fail('Keystone Data Center query missing AfterSight details: ' + JSON.stringify(qDc));
     await page.evaluate(() => { __AL.layer.s.research.clock = Math.max(__AL.layer.s.research.clock, __AL.layer.s.research.next); });   // skip the wait
   }
 
@@ -633,6 +670,41 @@ const months = async (page, n) => {
       canvasOwn: !!__AL.game.gameCanvas._ownership
     }));
     if (ownOff.active || !ownOff.legendHidden || ownOff.canvasOwn) fail('O key did not close ownership map view');
+    // Tile Query (? tool) on bonded Co-op Data Center, Town Project, empty lot, and residential block
+    const qTide = await pg.evaluate(() => {
+      const inspect = (x, y) => {
+        __AL.game.inputStatus.gameTools.query.doTool(x, y, __AL.game.simulation.blockMaps);
+        const r = {
+          title: document.getElementById('queryHeader').textContent,
+          card: document.getElementById('alQueryCard').textContent,
+          cardVis: !document.getElementById('alQueryCard').classList.contains('hidden'),
+          classicVis: !document.querySelector('#queryWindow .queryList').classList.contains('hidden')
+        };
+        document.getElementById('queryOK').click();
+        return r;
+      };
+      const coop = __AL.sites().find(x => x.kind === 'dc' && x.owner === 'coop');
+      const park = __AL.layer.s.projects.park.at;
+      const lot = __AL.layer.openLots(true)[0];
+      let res = null;
+      const m = __AL.game.gameMap;
+      for (let y = 0; y < m.height && !res; y++) for (let x = 0; x < m.width && !res; x++) if (m.getTileValue(x, y) === 244) res = {x, y};
+      return {
+        coop: inspect(coop.x, coop.y),
+        park: inspect(park.x, park.y),
+        lot: inspect(lot.x, lot.y),
+        res: inspect(res.x, res.y)
+      };
+    });
+    console.log('query tide', JSON.stringify({ coop: qTide.coop.title, park: qTide.park.title, lot: qTide.lot.title, res: qTide.res.title }));
+    if (qTide.coop.title !== 'Festus Co-op Data Center' || !/35%.*Festus Fund/.test(qTide.coop.card) || qTide.coop.classicVis)
+      fail('Bonded Co-op query wrong: ' + JSON.stringify(qTide.coop));
+    if (!/Riverfront park/i.test(qTide.park.title) || !/Purpose/.test(qTide.park.card) || qTide.park.classicVis)
+      fail('Town Project query wrong: ' + JSON.stringify(qTide.park));
+    if (!/Platted lot/.test(qTide.lot.title) || !/Homes \(R\)/.test(qTide.lot.card) || qTide.lot.classicVis)
+      fail('Empty lot query wrong: ' + JSON.stringify(qTide.lot));
+    if (qTide.res.title !== 'Residential block' || !/Residents & local/.test(qTide.res.card) || !qTide.res.classicVis)
+      fail('Residential block query wrong: ' + JSON.stringify(qTide.res));
     if (run.errors.length) fail('console errors (tide run):\n' + run.errors.join('\n'));
     await pg.close();
   }

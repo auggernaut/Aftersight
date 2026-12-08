@@ -448,6 +448,269 @@ export function installMayor(L) {
       path: festus ? (PATHS[s.path || 'early'] || PATHS.early) : null
     };
   };
+  // Aftersight: rich tile inspection for the Query (?) tool (ownership, compute, revenue, design, projects, homes)
+  P.queryInfo = function(x, y) {
+    var map = this._map, s = this.s, festus = this.festus(), devName = this.dev().short;
+    if (!map.testBounds(x, y)) return null;
+    var tile = map.getTile(x, y), v = tile.getValue();
+    var onCampus = function(pl, tx, ty) {
+      return pl.rects.some(function(r) { return tx >= r.x && tx < r.x + r.w && ty >= r.y && ty < r.y + r.h; });
+    };
+
+    // 1. AfterSight 3x3 buildings (any of their 9 tiles resolves to the zone centre)
+    var cVal = B.centreOf(v);
+    if (cVal !== -1) {
+      var off = v - (cVal - 4), cx = x - ((off % 3) - 1), cy = y - (Math.floor(off / 3) - 1);
+      var ct = map.testBounds(cx, cy) ? map.getTile(cx, cy) : null;
+      if (ct && ct.getValue() === cVal && (cVal !== B.LAB || ct.isZone())) {
+        var powered = ct.isPowered();
+        if (cVal === B.DC_HELIX) {
+          var d = s.deal, eq = d ? (d.equity || 0) : (s.policies.communityFirst ? 25 : 0);
+          var hv = this.hallValue(), comp = this.dcCompute();
+          var gs = this.gridShare ? this.gridShare() : 1, draw = Math.round(this.dcDraw() * gs);
+          var rows = [
+            ['Status', powered ? 'Powered \u00b7 ' + comp + ' compute/mo' : 'Unpowered \u2014 connect a power line', powered ? 'good' : 'bad'],
+            ['Earns', money(hv) + '/mo' + (this.has('frontier_model') ? ' (3\u00d7 with frontier model)' : ''), 'neutral'],
+            ['To the town', festus
+              ? (eq > 0 ? eq + '% equity (' + money(hv * eq / 100) + '/mo) into the Festus Fund' + (d && d.kids ? '; ' + d.kids + '% to kids\' trust' : '')
+                        : '0% equity \u2014 ' + devName + ' keeps the compute profits' + (d && d.pilot ? ' (PILOT ' + money(d.pilot) + '/yr to the Fund)' : ''))
+              : (eq > 0 ? eq + '% community-first stake' : '0% town stake \u2014 ' + devName + ' keeps the profits'),
+              eq > 0 ? 'good' : 'bad']
+          ];
+          if (festus && d) {
+            var cool = COOLING[d.cooling || 'evap'], pow = POWER[d.power || 'grid'];
+            var dTone = d.cooling === 'closed' && d.power === 'clean' ? 'good' : ((d.cooling || 'evap') === 'evap' || d.power === 'gas') ? 'bad' : 'neutral';
+            rows.push(['Design', cool.name + ' \u00b7 ' + pow.name, dTone]);
+          }
+          rows.push(['Power', draw === 0 ? 'Off town grid (on-site gas turbines)' : draw + ' units on town grid', draw === 0 && festus && d && d.power === 'gas' ? 'bad' : 'neutral']);
+          return {
+            title: B.NAMES[B.DC_HELIX],
+            owner: eq > 0 ? {kind: 'split', label: 'Shared \u00b7 ' + eq + '% town'} : {kind: 'dev', label: devName + ' 100%'},
+            rows: rows, hideClassic: true
+          };
+        }
+        if (cVal === B.DC_COOP) {
+          var hvC = this.hallValue(), compC = this.dcCompute();
+          var dealCoop = festus && s.deal && s.deal.coop && onCampus(this.sitePlan(), cx, cy);
+          return {
+            title: B.NAMES[B.DC_COOP],
+            owner: {kind: 'town', label: 'Town & co-op \u00b7 100%'},
+            rows: [
+              ['Status', powered ? 'Powered \u00b7 ' + compC + ' compute/mo (town-owned)' : 'Unpowered \u2014 connect a power line', powered ? 'good' : 'bad'],
+              ['Earns', money(hvC) + '/mo' + (this.has('frontier_model') ? ' (3\u00d7 with frontier model)' : ''), 'neutral'],
+              ['To the town', festus
+                ? (dealCoop ? '100% (' + money(hvC) + '/mo) flows into the Festus Fund'
+                            : Math.round((1 - BOND_SHARE) * 100) + '% (' + money(hvC * (1 - BOND_SHARE)) + '/mo) into the Festus Fund (' + Math.round(BOND_SHARE * 100) + '% services the bond)')
+                : '100% town-owned \u2014 funds treasury or citizen dividend', 'good'],
+              ['Power', this.dcDraw() + ' units on town grid', 'neutral']
+            ],
+            hideClassic: true
+          };
+        }
+        if (cVal === B.LAB) {
+          var ra = s.research.active, soon = this.nextBreakthroughIn(), nextR = this.nextResearch();
+          var lowFunds = this._sim.budget.totalFunds < LAB_UPKEEP;
+          var running = powered && !lowFunds;
+          return {
+            title: B.NAMES[B.LAB],
+            owner: {kind: 'town', label: 'Town-owned'},
+            rows: [
+              ['Status', running ? 'Running' : powered ? 'Idle \u2014 low funds for upkeep' : 'Unpowered \u2014 connect a power line', running ? 'good' : 'bad'],
+              ['Upkeep', money(LAB_UPKEEP) + '/mo + ' + LAB_COMPUTE + ' town compute/mo', 'neutral'],
+              ['Research', ra ? RESEARCH[ra.id].name + ' (' + ra.left + ' mo left' + (ra.stalled ? ', stalled' : '') + ')'
+                              : nextR ? (soon ? 'Next breakthrough in about ' + soon + ' mo' : 'Breakthrough ready')
+                                      : 'All breakthroughs discovered', ra ? 'good' : 'neutral'],
+              ['Town compute', this.townCompute() + '/mo', 'neutral']
+            ],
+            hideClassic: true
+          };
+        }
+        if (cVal === B.SOLAR) {
+          return {
+            title: B.NAMES[B.SOLAR],
+            owner: {kind: 'town', label: 'Town-owned \u00b7 clean power'},
+            rows: [
+              ['Output', this.solarStrength() + ' power' + (this.has('cheap_solar') ? ' (3\u00d7 with perovskite solar)' : ''), 'good'],
+              ['Effect', 'Clean local power \u2014 no fumes, no fuel upkeep', 'neutral']
+            ],
+            hideClassic: true
+          };
+        }
+        if (cVal === B.FUSION) {
+          return {
+            title: B.NAMES[B.FUSION],
+            owner: {kind: 'town', label: 'Town-owned \u00b7 clean power'},
+            rows: [
+              ['Output', '6,000 power', 'good'],
+              ['Upkeep', money(40) + '/mo', 'neutral'],
+              ['Effect', 'Abundant clean power for the town and its compute', 'good']
+            ],
+            hideClassic: true
+          };
+        }
+        if (cVal === B.DEPOT_COOP || cVal === B.DEPOT_HELIX) {
+          var isCoop = cVal === B.DEPOT_COOP, dEq = !isCoop && s.policies.communityFirst ? 25 : 0;
+          return {
+            title: isCoop ? B.NAMES[B.DEPOT_COOP] : devName + ' Robot Depot',
+            owner: isCoop ? {kind: 'town', label: 'Town & co-op \u00b7 100%'} : dEq ? {kind: 'split', label: 'Shared \u00b7 25% town'} : {kind: 'dev', label: devName + ' 100%'},
+            rows: [
+              ['Status', powered ? 'Powered \u00b7 houses up to ' + this.depotCapacity() + ' robots' : 'Unpowered \u2014 connect a power line', powered ? 'good' : 'bad'],
+              ['Power', '60 units on town grid', 'neutral'],
+              ['Gains', isCoop ? 'Town owns the fleet and keeps the productivity gains local'
+                               : dEq ? '25% community-first stake; ' + devName + ' keeps the rest'
+                                     : devName + ' owns the fleet and keeps the automation gains', isCoop ? 'good' : dEq ? 'neutral' : 'bad']
+            ],
+            hideClassic: true
+          };
+        }
+        if (cVal === B.CLINIC) {
+          return {
+            title: B.NAMES[B.CLINIC],
+            owner: {kind: 'town', label: 'Town-owned'},
+            rows: [
+              ['Status', powered ? 'Powered \u00b7 ' + money(15) + '/mo upkeep' : 'Unpowered \u2014 connect a power line', powered ? 'good' : 'bad'],
+              ['Effect', 'Lifts Purpose (+2), improves health and lowers crime', 'good']
+            ],
+            hideClassic: true
+          };
+        }
+      }
+    }
+
+    // 2. Town projects on the map
+    if (s.projects) {
+      var ids = Object.keys(s.projects);
+      for (var i = 0; i < ids.length; i++) {
+        var pid = ids[i], pr = s.projects[pid];
+        if (!pr || this.projectState(pid) !== 'built' || !pr.at || !PROJECTS[pid]) continue;
+        var pn = PROJECT_SIZE[pid] || 2, px = pr.at.x - (pn >> 1), py = pr.at.y - (pn >> 1);
+        if (x >= px && x < px + pn && y >= py && y < py + pn) {
+          var fade = this.projectFade(pid), renew = this.canRenew(pid);
+          return {
+            title: PROJECTS[pid].name,
+            owner: {kind: 'town', label: 'Town project'},
+            rows: [
+              ['Built by', pr.who === 'neighbors' ? 'Neighbors + robots' : 'Robots only', pr.who === 'neighbors' ? 'good' : 'neutral'],
+              ['Purpose', '+' + Math.round(pr.purpose * fade) + ' now (' + Math.round(fade * 100) + '% of peak)', fade >= 0.6 ? 'good' : 'neutral'],
+              ['Status', pr.renewing ? 'New season opening in ' + Math.max(0, pr.renewing.done - s.months) + ' mo'
+                                     : renew ? 'Fading \u2014 open City pulse to fund another season' : 'Open and active', 'neutral']
+            ],
+            hideClassic: true
+          };
+        }
+      }
+    }
+
+    // 3. Festus proposed data center site (empty land)
+    if (festus && this.siteShown()) {
+      var pl = this.sitePlan();
+      if (onCampus(pl, x, y) && (v === TV.DIRT || (v >= TV.WOODS_LOW && v <= TV.WOODS_HIGH))) {
+        return {
+          title: 'Proposed ' + devName + ' site',
+          owner: {kind: 'neutral', label: pl.acres + ' acres'},
+          rows: [
+            ['Plan', pl.halls + ' data center halls by I-55', 'neutral'],
+            ['Status', s.construction ? 'Under construction' : s.deal ? 'Leased to ' + devName : 'Farmland until a deal is signed', 'neutral']
+          ],
+          hideClassic: true
+        };
+      }
+    }
+
+    // 4. Festus empty platted lot
+    if (festus && v === TV.DIRT) {
+      for (var pi = 0; pi < PLATS.length; pi++) {
+        var pt = PLATS[pi];
+        if (Math.abs(x - pt.x) <= 1 && Math.abs(y - pt.y) <= 1) {
+          var clear = true;
+          for (var pdy = -1; pdy <= 1 && clear; pdy++)
+            for (var pdx = -1; pdx <= 1 && clear; pdx++)
+              if (map.getTileValue(pt.x + pdx, pt.y + pdy) !== TV.DIRT) clear = false;
+          if (clear) {
+            var lotPow = false;
+            for (var k = -1; k <= 1 && !lotPow; k++)
+              [[k, -2], [k, 2], [-2, k], [2, k]].forEach(function(dd) {
+                if (map.testBounds(pt.x + dd[0], pt.y + dd[1]) && map.getTile(pt.x + dd[0], pt.y + dd[1]).isConductive()) lotPow = true;
+              });
+            var cost = money(Math.round(25 * this.crewScale()));
+            var lotRows = [
+              ['Power', lotPow ? 'Powered \u2014 ready for homes or shops' : 'Needs a power line', lotPow ? 'good' : 'bad'],
+              ['Zoning', 'Zone Homes (R) for ' + cost + ' \u2014 holds ' + HOMES_PER_BLOCK + ' houses', 'neutral']
+            ];
+            var hLine = this.homesLine();
+            if (hLine) lotRows.push(['Town rents', hLine, (s.rent || 1) >= 1.08 ? 'bad' : 'neutral']);
+            return {
+              title: 'Platted lot \u00b7 ' + pt.where,
+              owner: {kind: 'neutral', label: 'Ready to zone'},
+              rows: lotRows,
+              hideClassic: true
+            };
+          }
+          break;
+        }
+      }
+      if (fieldAt(x, y)) {
+        return {
+          title: 'Farmland',
+          owner: {kind: 'res', label: 'Local farms'},
+          note: 'Working fields around Festus. Farmers push back when sprawl or a campus takes too much.',
+          hideClassic: true
+        };
+      }
+    }
+
+    // 5. Festus residential block (houses)
+    if (festus && v >= TV.RESBASE && v <= 260) {
+      var rcx = -1, rcy = -1;
+      for (var rdy = -1; rdy <= 1 && rcx < 0; rdy++)
+        for (var rdx = -1; rdx <= 1 && rcx < 0; rdx++) {
+          var nx = x + rdx, ny = y + rdy;
+          if (map.testBounds(nx, ny) && map.getTile(nx, ny).isZone() && map.getTileValue(nx, ny) === TV.FREEZ) { rcx = nx; rcy = ny; }
+        }
+      if (rcx >= 0) {
+        var houses = 0, rPow = map.getTile(rcx, rcy).isPowered();
+        for (var hdy = -1; hdy <= 1; hdy++)
+          for (var hdx = -1; hdx <= 1; hdx++) {
+            var hv2 = map.getTileValue(rcx + hdx, rcy + hdy);
+            if (hv2 >= TV.HOUSE && hv2 <= 260) houses++;
+          }
+        var rent = s.rent || 1;
+        var resRows = [['Homes', houses + ' of ' + HOMES_PER_BLOCK + ' houses' + (rPow ? '' : ' (unpowered)'), rPow ? 'neutral' : 'bad']];
+        var rLine = this.homesLine();
+        if (rLine) resRows.push(['Town rents', rLine, rent >= 1.08 ? 'bad' : rent <= 0.99 ? 'good' : 'neutral']);
+        return {
+          title: 'Residential block',
+          owner: {kind: 'res', label: 'Residents & local'},
+          rows: resRows,
+          note: rent >= 1.08 ? 'Zone more homes on empty platted lots to ease rents.' : 'Festus is zoned for houses: each block holds up to 8 homes.',
+          hideClassic: false
+        };
+      }
+    }
+
+    // 6. Standard residential / commercial / industrial / civic zones (ownership badge + short context)
+    if (v >= TV.RESBASE && v <= 404) {
+      return {title: 'Residential', owner: {kind: 'res', label: 'Residents & local'}, hideClassic: false};
+    }
+    if (v >= TV.COMBASE && v <= 611) {
+      return {
+        title: 'Commercial', owner: {kind: 'res', label: 'Residents & local'},
+        note: festus ? 'Shops grow with household income (wages + dividends).' : null,
+        hideClassic: false
+      };
+    }
+    if (v >= TV.INDBASE && v <= 692) {
+      return {
+        title: 'Industrial', owner: {kind: 'res', label: 'Local employers'},
+        note: festus ? 'Machines do ' + Math.round((s.automation || 0) * 100) + '% of the region\'s work; factory jobs fade as the tide rises.' : null,
+        hideClassic: false
+      };
+    }
+    if (v >= TV.PORTBASE && v <= 826 && v !== TV.FOUNTAIN) {
+      return {title: null, owner: {kind: 'town', label: 'Town-owned'}, hideClassic: false};
+    }
+    return null;
+  };
   P.computePrice = function() { return COMPUTE_PRICE + (this.s.dependence || 0); };
 
   // ---- ownership: what each hall pays its owners, and the town's share of it ----

@@ -248,8 +248,34 @@ async function festus(browser, url, phone) {
   await page.evaluate(() => { __AL.layer.news('bad', 'Water: test alert with enough words to need two lines on a phone screen, so the clamp and the More link show.', {alert: 'water'}); });
   await page.waitForTimeout(300);
   const bubble = await page.evaluate(() => { const e = document.getElementById('notifications'), r = e.getBoundingClientRect(), c = getComputedStyle(e);
-    return { color: c.color, bg: c.backgroundColor, left: r.left, right: r.right, w: innerWidth }; });
+    const ob = document.getElementById('alOwnBtn').getBoundingClientRect();
+    return { color: c.color, bg: c.backgroundColor, left: r.left, right: r.right, top: r.top, bottom: r.bottom, ownTop: ob.top, w: innerWidth }; });
   if (bubble.color !== 'rgb(244, 247, 249)' || bubble.left < 0 || bubble.right > bubble.w) fail(who, 'ticker unreadable or off screen: ' + JSON.stringify(bubble));
+  if (bubble.bottom > bubble.ownTop + 1) fail(who, 'ticker overlaps Ownership button: ' + JSON.stringify(bubble));
+  // Ownership button is directly tappable below a 2-line ticker
+  await page.tap('#alOwnBtn');
+  await page.waitForTimeout(150);
+  const ownTap = await page.evaluate(() => ({ active: document.getElementById('alOwnBtn').classList.contains('active'), legend: !document.getElementById('alOwnLegend').classList.contains('hidden') }));
+  if (!ownTap.active || !ownTap.legend) fail(who, 'Ownership button did not toggle on touch: ' + JSON.stringify(ownTap));
+  await page.tap('#alOwnBtn');
+  await page.waitForTimeout(150);
+  // Tile Query window opens cleanly above the ticker and fits the phone screen
+  const qMob = await page.evaluate(() => {
+    __AL.game.inputStatus.gameTools.query.doTool(49, 36, __AL.game.simulation.blockMaps); // Proposed data center site
+    const w = document.getElementById('queryWindow').getBoundingClientRect();
+    const h = document.getElementById('queryHeader').getBoundingClientRect();
+    const hit = document.elementFromPoint(h.left + h.width / 2, h.top + h.height / 2);
+    return {
+      title: document.getElementById('queryHeader').textContent,
+      cardVis: !document.getElementById('alQueryCard').classList.contains('hidden'),
+      fits: w.left >= -1 && w.right <= innerWidth + 1 && w.top >= -1 && w.bottom <= innerHeight + 1,
+      coveredByTicker: !!(hit && hit.id === 'notifications')
+    };
+  });
+  if (!qMob.cardVis || !qMob.fits || qMob.coveredByTicker || !/Proposed Keystone site/.test(qMob.title))
+    fail(who, 'Query window bad on phone: ' + JSON.stringify(qMob));
+  await page.tap('#queryOK');
+  await page.waitForTimeout(150);
   await page.tap('#notifications');
   await page.waitForSelector('#alAlert:not(.hidden)', { timeout: 3000 });
   const am = await page.evaluate(() => { const r = document.getElementById('alAlert').getBoundingClientRect(); return { top: r.top, bottom: r.bottom, h: innerHeight, why: !!document.querySelector('#alAlert .alAlertWhy'), paused: __AL.game.dialogOpen }; });

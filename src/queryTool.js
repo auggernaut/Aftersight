@@ -153,7 +153,8 @@ QueryTool.prototype.doTool = function(x, y, blockMaps) {
   this.classifyRateOfGrowth(x, y, blockMaps);
   this.classifyDebug(x, y, blockMaps);
 
-  this._emitEvent(QUERY_WINDOW_NEEDED);
+  // Aftersight: pass tile coordinates so the query window can show ownership, compute and project details
+  this._emitEvent(QUERY_WINDOW_NEEDED, {x: x, y: y});
 
   this.result = this.TOOLRESULT_OK;
 };

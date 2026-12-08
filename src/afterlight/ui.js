@@ -96,6 +96,7 @@ function renderIcons() {
 }
 
 var commas = function(n) { return ('' + Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ','); };
+var esc = function(t) { return $('<div>').text(t == null ? '' : '' + t).html(); };
 
 function AfterlightUI(game) {
   this.game = game;
@@ -320,6 +321,31 @@ AfterlightUI.prototype.frame = function(force) {
   if (this._ownershipOn) this._refreshOwnership();
   var pop = $('#population').text().replace(/,/g, '');
   if (/^\d+$/.test(pop)) $('#population').text(commas(+pop));
+};
+
+AfterlightUI.prototype.renderQuery = function(x, y) {
+  var info = this.game.simulation.afterlight.queryInfo(x, y);
+  if (!info) {
+    $('#alQueryCard').addClass('hidden').empty();
+    $('#queryWindow').removeClass('alQueryRich');
+    $('#queryWindow .queryList').removeClass('hidden');
+    $('#queryHeader').text('Query');
+    return;
+  }
+  $('#queryHeader').text(info.title || $('#queryZoneType').text() || 'Query');
+  var html = '';
+  if (info.owner) {
+    html += '<div class="alQueryHead"><span class="alQueryPill k-' + esc(info.owner.kind) + '"><i></i>' + esc(info.owner.label) + '</span></div>';
+  }
+  if (info.rows && info.rows.length) {
+    html += '<table class="alQueryRows">' + info.rows.map(function(r) {
+      return '<tr class="t-' + esc(r[2] || 'neutral') + '"><th>' + esc(r[0]) + '</th><td>' + esc(r[1]) + '</td></tr>';
+    }).join('') + '</table>';
+  }
+  if (info.note) html += '<p class="alQueryNote">' + esc(info.note) + '</p>';
+  $('#alQueryCard').html(html).removeClass('hidden');
+  $('#queryWindow').toggleClass('alQueryRich', !!info.hideClassic);
+  $('#queryWindow .queryList').toggleClass('hidden', !!info.hideClassic);
 };
 
 export { AfterlightUI };
