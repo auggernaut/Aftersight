@@ -1,0 +1,333 @@
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+const assert = require('assert');
+const { chromium } = require('playwright-core');
+
+const DIST_DIR = path.resolve(__dirname, '..', 'dist');
+const OUT_DIR = process.env.OUT ? path.resolve(process.cwd(), process.env.OUT) : path.resolve(__dirname, '..', 'shots');
+const ARTIFACT_DIR = process.env.ARTIFACT_DIR || '/opt/cursor/artifacts';
+
+const MIME = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.webmanifest': 'application/manifest+json; charset=utf-8',
+  '.png': 'image/png',
+  '.ico': 'image/x-icon',
+  '.svg': 'image/svg+xml',
+};
+
+function startStaticServer(rootDir) {
+  return new Promise((resolve) => {
+    const server = http.createServer((req, res) => {
+      const urlPath = (req.url || '/').split('?')[0];
+      let filePath = path.join(rootDir, urlPath === '/' ? 'index.html' : urlPath);
+      if (!fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
+        filePath = path.join(rootDir, 'index.html');
+      }
+      const ext = path.extname(filePath).toLowerCase();
+      res.writeHead(200, { 'Content-Type': MIME[ext] || 'application/octet-stream' });
+      fs.createReadStream(filePath).pipe(res);
+    });
+    server.listen(0, '127.0.0.1', () => {
+      const addr = server.address();
+      resolve({ server, url: `http://127.0.0.1:${addr.port}/` });
+    });
+  });
+}
+
+function findChrome() {
+  const candidates = [
+    process.env.CHROME_PATH,
+    '/usr/local/bin/google-chrome',
+    '/usr/bin/google-chrome',
+    '/usr/bin/chromium',
+    '/usr/bin/chromium-browser',
+  ].filter(Boolean);
+  for (const p of candidates) {
+    if (fs.existsSync(p)) return p;
+  }
+  return undefined;
+}
+
+const THRIVING_PICKS = {
+  keystone_arrival: 'demand_terms',
+  keystone_counter: 'big_equity_waiver',
+  coop_compute_fund: 'full_coop',
+  school_ai_tutors: 'open_local_tutors',
+  robot_crews_construction: 'worker_robot_coop',
+  union_strike: 'transition_fund',
+  farmers_river_water: 'split_drip',
+  displaced_worker_clinic: 'makers_guild',
+  solar_microgrid: 'solar_coop',
+  ai_therapy_clinic: 'hybrid_clinic',
+  main_street_vacancies: 'coop_market',
+  dividend_debate: 'split_kids_trust',
+  agri_robotics_coop: 'finance_agri_coop',
+  civic_assembly_hall: 'neighbor_robot_build',
+  land_trust_housing: 'create_land_trust',
+  night_hum_complaints: 'enforce_noise_cap',
+  keystone_expansion: 'conditional_expansion',
+  open_model_breakthrough: 'release_commons',
+  regional_grid_blackout: 'shed_industrial',
+  automation_wave_2030: 'short_week_equity',
+  valley_charter_future: 'commons_charter',
+  pulse_youth_robotics: 'host_fair',
+  pulse_river_cleanup: 'restore_wetlands',
+  pulse_small_biz_grant: 'fund_microgrants',
+  pulse_housing_repair: 'barn_raising',
+};
+
+const DECLINING_PICKS = {
+  keystone_arrival: 'accept_as_is',
+  coop_compute_fund: 'decline_coop',
+  school_ai_tutors: 'accept_helix',
+  robot_crews_construction: 'corp_robot_leases',
+  union_strike: 'clear_road',
+  farmers_river_water: 'prioritize_industry',
+  displaced_worker_clinic: 'let_market',
+  solar_microgrid: 'fend_selves',
+  ai_therapy_clinic: 'ai_kiosks',
+  main_street_vacancies: 'luxury_condos',
+  dividend_debate: 'cut_land_tax',
+  agri_robotics_coop: 'invite_agritech',
+  civic_assembly_hall: 'sell_storage',
+  land_trust_housing: 'luxury_subdivisions',
+  night_hum_complaints: 'dismiss_noise',
+  keystone_expansion: 'rubber_stamp',
+  regional_grid_blackout: 'ration_homes',
+  automation_wave_2030: 'deregulate_wages',
+  valley_charter_future: 'enterprise_zone',
+  pulse_youth_robotics: 'corp_sponsor',
+  pulse_river_cleanup: 'defer_audit',
+  pulse_small_biz_grant: 'invite_chains',
+  pulse_housing_repair: 'auction_lots',
+};
+
+async function playYears(page, picks, targetMonths = 52) {
+  let answered = 0;
+  for (let safety = 0; safety < 60; safety++) {
+    const snap = await page.evaluate(() => {
+      window.__AS.fastForward(4);
+      return window.__AS.snapshot();
+    });
+    if (snap.activeCardId) {
+      const wanted = picks[snap.activeCardId];
+      const selector = wanted
+        ? `.choice-btn[data-option="${wanted}"]`
+        : '.choice-btn';
+      await page.waitForSelector(selector, { state: 'visible', timeout: 3000 });
+      await page.locator(selector).first().click();
+      answered++;
+    }
+    const after = await page.evaluate(() => window.__AS.snapshot());
+    if (after.month >= targetMonths && !after.activeCardId) break;
+  }
+  return answered;
+}
+
+async function saveShot(page, name) {
+  fs.mkdirSync(OUT_DIR, { recursive: true });
+  const localPath = path.join(OUT_DIR, name);
+  await page.screenshot({ path: localPath });
+  if (fs.existsSync(ARTIFACT_DIR)) {
+    fs.copyFileSync(localPath, path.join(ARTIFACT_DIR, name));
+  }
+  return localPath;
+}
+
+async function run() {
+  assert(fs.existsSync(path.join(DIST_DIR, 'index.html')), 'dist/index.html missing — run npm run build first');
+  const { server, url } = await startStaticServer(DIST_DIR);
+  const errors = [];
+
+  const browser = await chromium.launch({
+    headless: true,
+    executablePath: findChrome(),
+    args: ['--no-sandbox', '--disable-setuid-sandbox'],
+  });
+
+  try {
+    // --- 1. DESKTOP PLAYTEST (1280x800) ---
+    const desktopCtx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    const page = await desktopCtx.newPage();
+    page.on('console', (m) => {
+      if (m.type() === 'error') errors.push(`console.error: ${m.text()}`);
+    });
+    page.on('pageerror', (err) => errors.push(`pageerror: ${err.message}`));
+
+    await page.goto(url, { waitUntil: 'networkidle' });
+    await page.waitForSelector('#titleScreen', { state: 'visible' });
+    await page.click('#btnStart');
+    await page.waitForSelector('#hud', { state: 'visible' });
+
+    // Lock bright daylight for crisp comparison shots
+    await page.evaluate(() => window.__AS.setDaylight(true));
+
+    // Verify building tap inspector works
+    await page.mouse.click(640, 400);
+    await page.waitForSelector('#lotTip:not(.hidden)', { timeout: 2000 });
+    const tipText = await page.locator('#lotTip').innerText();
+    assert(tipText.length > 3, 'Expected building inspector tooltip text');
+
+    const startSnap = await page.evaluate(() => window.__AS.snapshot());
+    console.log('Start snapshot:', startSnap.date, 'pop:', startSnap.population, 'vitality:', startSnap.vitality);
+
+    // Play 4.5+ years on Thriving path
+    const thrivingDecisions = await playYears(page, THRIVING_PICKS, 54);
+    const thrivingSnap = await page.evaluate(() => window.__AS.snapshot());
+    console.log('Thriving snapshot:', {
+      date: thrivingSnap.date,
+      decisions: thrivingDecisions,
+      pop: thrivingSnap.population,
+      milestone: thrivingSnap.milestone,
+      vitality: thrivingSnap.vitality,
+      forces: thrivingSnap.forces,
+      summary: thrivingSnap.summary,
+    });
+
+    assert(thrivingDecisions >= 12, `Expected >=12 decisions, got ${thrivingDecisions}`);
+    assert(thrivingSnap.population > startSnap.population + 3000, 'Thriving town should grow substantially');
+    assert(thrivingSnap.milestone >= 2, `Expected milestone >= 2, got ${thrivingSnap.milestone}`);
+    assert(thrivingSnap.summary.housesVibrant > 20, 'Thriving town should have many vibrant homes');
+    assert(thrivingSnap.summary.solarRoofs > 10, 'Thriving town should show solar roofs');
+    assert(thrivingSnap.summary.housesBoarded === 0, 'Thriving town should have no boarded homes');
+
+    // Verify permanent milestone never flips back even if mood dips
+    const permanentCheck = await page.evaluate(() => {
+      const before = window.__AS.engine.state.highestMilestone;
+      window.__AS.engine.state.forces.mood = 25;
+      window.__AS.engine.state.population = 9000;
+      window.__AS.engine.checkMilestones();
+      const after = window.__AS.engine.state.highestMilestone;
+      return { before, after };
+    });
+    assert.strictEqual(permanentCheck.after, permanentCheck.before, 'Town milestone must never flip back');
+
+    // Restore thriving state cleanly for screenshot by re-running thriving seed
+    await page.evaluate(() => window.__AS.startNew(202603));
+    await page.evaluate(() => window.__AS.setDaylight(true));
+    await playYears(page, THRIVING_PICKS, 54);
+    // Clear any transient toast/tip & wait a couple animation frames for crisp rendering
+    await page.evaluate(() => {
+      document.getElementById('toastStack').innerHTML = '';
+      document.getElementById('lotTip').classList.add('hidden');
+      window.__AS.renderer.selectedTile = null;
+      window.__AS.renderer.resetCamera();
+    });
+    await page.waitForTimeout(350);
+    const thrivingShot = await saveShot(page, 'v2-thriving-desktop.png');
+    console.log('Saved thriving desktop shot:', thrivingShot);
+
+    // Verify autosave & Continue on reload
+    await page.reload({ waitUntil: 'networkidle' });
+    await page.waitForSelector('#btnContinue:not(.hidden)', { timeout: 2500 });
+    await page.click('#btnContinue');
+    const reloadedSnap = await page.evaluate(() => window.__AS.snapshot());
+    assert(reloadedSnap.month >= 50, `Expected reloaded save month >= 50, got ${reloadedSnap.month}`);
+
+    // Play 4.5+ years on Declining path
+    await page.evaluate(() => window.__AS.startNew(202603));
+    await page.evaluate(() => window.__AS.setDaylight(true));
+    const decliningDecisions = await playYears(page, DECLINING_PICKS, 54);
+    const decliningSnap = await page.evaluate(() => window.__AS.snapshot());
+    console.log('Declining snapshot:', {
+      date: decliningSnap.date,
+      decisions: decliningDecisions,
+      pop: decliningSnap.population,
+      milestone: decliningSnap.milestone,
+      vitality: decliningSnap.vitality,
+      forces: decliningSnap.forces,
+      summary: decliningSnap.summary,
+    });
+
+    assert(decliningDecisions >= 12, `Expected >=12 decisions on declining path, got ${decliningDecisions}`);
+    assert(decliningSnap.vitality < 35, `Expected low vitality on declining path, got ${decliningSnap.vitality}`);
+    assert(decliningSnap.population < startSnap.population - 1000, 'Declining town should lose population');
+    assert(decliningSnap.summary.housesBoarded >= 15, `Expected many boarded homes, got ${decliningSnap.summary.housesBoarded}`);
+    assert(decliningSnap.summary.shopsShuttered >= 3, `Expected shuttered shops, got ${decliningSnap.summary.shopsShuttered}`);
+    assert(decliningSnap.milestone === 0, 'Declining town should not earn city milestones');
+
+    await page.evaluate(() => {
+      document.getElementById('toastStack').innerHTML = '';
+      document.getElementById('lotTip').classList.add('hidden');
+      window.__AS.renderer.selectedTile = null;
+      window.__AS.renderer.resetCamera();
+    });
+    await page.waitForTimeout(450);
+    const decliningShot = await saveShot(page, 'v2-declining-desktop.png');
+    console.log('Saved declining desktop shot:', decliningShot);
+
+    await desktopCtx.close();
+
+    // --- 2. PHONE PORTRAIT PLAYTEST (390x664) ---
+    const mobileCtx = await browser.newContext({
+      viewport: { width: 390, height: 664 },
+      hasTouch: true,
+      isMobile: true,
+    });
+    const mPage = await mobileCtx.newPage();
+    mPage.on('console', (m) => {
+      if (m.type() === 'error') errors.push(`mobile console.error: ${m.text()}`);
+    });
+    mPage.on('pageerror', (err) => errors.push(`mobile pageerror: ${err.message}`));
+
+    await mPage.goto(url, { waitUntil: 'networkidle' });
+    await mPage.click('#btnStart');
+    await mPage.evaluate(() => window.__AS.setDaylight(true));
+
+    // Advance until first card opens on phone
+    await mPage.evaluate(() => window.__AS.fastForward(2));
+    await mPage.waitForSelector('.decision-card', { state: 'visible', timeout: 3000 });
+    await mPage.waitForTimeout(260);
+
+    // Check mobile layout fits without horizontal overflow and leaves town visible at top
+    const layout = await mPage.evaluate(() => {
+      const hud = document.getElementById('hud').getBoundingClientRect();
+      const card = document.querySelector('.decision-card').getBoundingClientRect();
+      return {
+        overflowX: document.documentElement.scrollWidth > window.innerWidth,
+        hudWidth: hud.width,
+        hudBottom: hud.bottom,
+        cardTop: card.top,
+        cardBottom: card.bottom,
+        viewportH: window.innerHeight,
+      };
+    });
+    console.log('Mobile layout check:', layout);
+    assert(!layout.overflowX, 'Mobile layout should have zero horizontal overflow');
+    assert(layout.cardTop > layout.hudBottom + 140, 'Upper half of phone screen should stay open for the town');
+    assert(layout.cardBottom <= layout.viewportH + 2, 'Decision card should fit inside phone viewport');
+
+    await mPage.waitForTimeout(250);
+    const mobileCardShot = await saveShot(mPage, 'v2-mobile-card.png');
+    console.log('Saved mobile card shot:', mobileCardShot);
+
+    // Answer cards on mobile via touch-friendly buttons
+    await playYears(mPage, THRIVING_PICKS, 42);
+    const mobileThriving = await mPage.evaluate(() => window.__AS.snapshot());
+    assert(mobileThriving.population > 14000, 'Mobile playtest should grow town');
+    await mPage.evaluate(() => {
+      document.getElementById('toastStack').innerHTML = '';
+      window.__AS.renderer.resetCamera();
+    });
+    await mPage.waitForTimeout(300);
+    const mobileThrivingShot = await saveShot(mPage, 'v2-thriving-mobile.png');
+    console.log('Saved mobile thriving shot:', mobileThrivingShot);
+
+    await mobileCtx.close();
+
+    assert.strictEqual(errors.length, 0, `Console/page errors detected:\n${errors.join('\n')}`);
+    console.log('ALL E2E CHECKS PASSED WITH 0 ERRORS.');
+  } finally {
+    await browser.close();
+    server.close();
+  }
+}
+
+run().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});
