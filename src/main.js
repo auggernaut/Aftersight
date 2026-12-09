@@ -60,8 +60,8 @@ engine = new GameEngine({
   onToast: (msg, kind) => {
     hud.showToast(msg, kind);
   },
-  onMilestone: () => {
-    // Milestone toast already emitted by engine
+  onSpotsChanged: (spots) => {
+    renderer.focusAndPulse(spots);
   },
 });
 
@@ -85,7 +85,6 @@ function enterGame(continueSave) {
 btnStart.addEventListener('click', () => enterGame(false));
 btnContinue.addEventListener('click', () => enterGame(true));
 
-// Main 60fps animation loop (town is alive even behind the title screen)
 let lastTime = performance.now();
 function frame(now) {
   const dt = Math.min(0.1, (now - lastTime) / 1000);
@@ -120,11 +119,13 @@ window.__AS = {
     date: formatMonth(engine.state.month),
     population: engine.state.population,
     milestone: engine.state.highestMilestone,
+    roadStage: engine.state.roadStage,
     vitality: Math.round(computeVitality(engine.state)),
     forces: { ...engine.state.forces },
     flags: Object.keys(engine.state.flags),
     summary: { ...engine.town.summary },
     decisionsMade: engine.state.decisionsMade,
     activeCardId: engine.state.activeCardId,
+    activePulses: renderer.pulses.length,
   }),
 };

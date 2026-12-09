@@ -7,19 +7,20 @@ import {
   createInitialState,
   formatMonth,
 } from './state.js';
-import { createTown, evolveTown } from './town.js';
+import { createTown, evolveTown, tickConstruction } from './town.js';
 import { createAgentWorld, stepAgents, syncAgentCounts } from './agents.js';
 
 const SAVE_KEY = 'aftersight_v2_save';
 const BASE_MONTH_SECONDS = 4.2;
 
 export class GameEngine {
-  constructor({ onStateChange, onCardOpen, onCardClose, onToast, onMilestone } = {}) {
+  constructor({ onStateChange, onCardOpen, onCardClose, onToast, onMilestone, onSpotsChanged } = {}) {
     this.onStateChange = onStateChange || (() => {});
     this.onCardOpen = onCardOpen || (() => {});
     this.onCardClose = onCardClose || (() => {});
     this.onToast = onToast || (() => {});
     this.onMilestone = onMilestone || (() => {});
+    this.onSpotsChanged = onSpotsChanged || (() => {});
 
     this.speed = 1; // 0 = paused, 1 = normal, 2 = fast
     this.running = false;
@@ -28,8 +29,8 @@ export class GameEngine {
     this.state = createInitialState();
     this.town = createTown(this.state.seed);
     this.agents = createAgentWorld(this.town);
-    evolveTown(this.town, this.state);
-    syncAgentCounts(this.agents, this.state);
+    evolveTown(this.town, this.state, { isInit: true });
+    syncAgentCounts(this.agents, this.state, this.town);
   }
 
   hasSavedGame() {
@@ -37,7 +38,7 @@ export class GameEngine {
       const raw = localStorage.getItem(SAVE_KEY);
       if (!raw) return false;
       const parsed = JSON.parse(raw);
-      return Boolean(parsed && parsed.version === 2 && typeof parsed.month === 'number');
+      return Boolean(parsed && (parsed.version === 3 || parsed.version === 2) && typeof parsed.month === 'number');
     } catch {
       return false;
     }
@@ -66,8 +67,8 @@ export class GameEngine {
     this.monthAccumulator = 0;
     this.speed = 1;
     this.running = true;
-    evolveTown(this.town, this.state);
-    syncAgentCounts(this.agents, this.state);
+    evolveTown(this.town, this.state, { isInit: true });
+    syncAgentCounts(this.agents, this.state, this.town);
     this.save();
     this.onStateChange(this.state, this.town);
   }
@@ -77,15 +78,20 @@ export class GameEngine {
       const raw = localStorage.getItem(SAVE_KEY);
       if (!raw) return false;
       const parsed = JSON.parse(raw);
-      if (!parsed || parsed.version !== 2) return false;
+      if (!parsed || (parsed.version !== 3 && parsed.version !== 2)) return false;
+      if (parsed.version === 2) {
+        parsed.version = 3;
+        parsed.roadStage = parsed.roadStage || 0;
+        parsed.tileMeta = parsed.tileMeta || {};
+      }
       this.state = parsed;
       this.town = createTown(this.state.seed || 202603);
       this.agents = createAgentWorld(this.town);
       this.monthAccumulator = 0;
       this.speed = 1;
       this.running = true;
-      evolveTown(this.town, this.state);
-      syncAgentCounts(this.agents, this.state);
+      evolveTown(this.town, this.state, { isInit: Object.keys(this.state.tileMeta || {}).length === 0 });
+      syncAgentCounts(this.agents, this.state, this.town);
       this.onStateChange(this.state, this.town);
       if (this.state.activeCardId && CARD_BY_ID[this.state.activeCardId]) {
         this.onCardOpen(CARD_BY_ID[this.state.activeCardId]);
@@ -125,6 +131,9 @@ export class GameEngine {
     const s = this.state;
     s.month += 1;
 
+    // 0. Advance active construction & teardown timers
+    tickConstruction(s);
+
     // 1. Resolve any delayed consequences due this month
     const due = [];
     const remaining = [];
@@ -155,15 +164,11 @@ export class GameEngine {
     const f = s.forces;
     const years = s.month / 12;
 
-    // Traditional jobs gradually feel automation pressure over the decade
     const automationDrag = years > 1 ? -0.35 - Math.min(0.45, years * 0.06) : -0.15;
-    // Corporate robots accelerate traditional job displacement
     const corpBotDrag = s.flags.robotCrewsCorp && !s.flags.robotCrewsCoop ? -0.45 : 0;
-    // Local co-op & civic guilds cushion job vitality
     const localWorkLift = (s.flags.makersGuild ? 0.35 : 0) + (s.flags.robotCrewsCoop ? 0.3 : 0);
     f.jobs = clamp(f.jobs + automationDrag + corpBotDrag + localWorkLift);
 
-    // Ownership vs. Enclosure feedback on wealthSpread & mood
     const ownershipDividend = (f.localOwnership - 28) * 0.022;
     const corporateDrain = Math.max(0, f.corporatePresence - f.localOwnership * 1.1) * 0.018;
     const dividendBonus = s.flags.dividendActive ? 0.45 : 0;
@@ -171,24 +176,21 @@ export class GameEngine {
 
     f.wealthSpread = clamp(f.wealthSpread + ownershipDividend - corporateDrain + dividendBonus);
 
-    // Environmental drift from campus power/cooling choices
     let envDrift = 0.05;
     if (s.flags.dcRiverCooling && !s.flags.farmWaterProtected) envDrift -= 0.42;
     if (s.flags.dcGasTurbines) envDrift -= 0.38;
+    if (s.flags.dieselEmergency) envDrift -= 0.32;
     if (s.flags.solarCoop) envDrift += 0.35;
     if (s.flags.agriCoop) envDrift += 0.18;
     f.energyWater = clamp(f.energyWater + envDrift);
 
-    // Mood responds to security (jobs OR broad ownership), trust, and clean land
     const incomeFloor = Math.min(100, f.jobs * 0.5 + f.wealthSpread * 0.45 + f.localOwnership * 0.35);
     const moodTarget = incomeFloor * 0.55 + f.trust * 0.25 + f.energyWater * 0.20 + (s.flags.civicHall ? 6 : 0) + (s.flags.hybridClinic ? 5 : 0);
     f.mood = clamp(f.mood + (moodTarget - f.mood) * 0.09 + kidsTrustBonus * 0.5);
 
-    // Trust drifts gently toward mood & fairness
     const trustTarget = f.mood * 0.48 + f.wealthSpread * 0.32 + f.localOwnership * 0.20 - (s.flags.unionStrike ? 12 : 0);
     f.trust = clamp(f.trust + (trustTarget - f.trust) * 0.06);
 
-    // Population follows valley vitality
     const vitality = computeVitality(s);
     let popDelta = (vitality - 50) * 6.5;
     if (s.flags.kidsTrust) popDelta += 32;
@@ -196,12 +198,15 @@ export class GameEngine {
     if (s.flags.keystoneLeft && f.localOwnership < 28) popDelta -= 35;
     s.population = Math.max(4800, Math.min(38000, Math.round(s.population + popDelta)));
 
-    // 3. Check permanent town-to-city milestones (earned once, never regress)
+    // 3. Check permanent town-to-city milestones
     this.checkMilestones();
 
-    // 4. Recompute living town lots & agent density
-    evolveTown(this.town, s);
-    syncAgentCounts(this.agents, s);
+    // 4. Recompute living town lots, expansion roads & agent network
+    const { changedSpots } = evolveTown(this.town, s);
+    syncAgentCounts(this.agents, s, this.town);
+    if (changedSpots.length > 0 && changedSpots[0].priority >= 6) {
+      this.onSpotsChanged(changedSpots);
+    }
 
     // 5. Check if a decision card should arrive
     if (!s.activeCardId && s.month >= s.nextCardMonth) {
@@ -269,15 +274,12 @@ export class GameEngine {
 
   pickNextCard() {
     const s = this.state;
-
-    // 1. Queued story/follow-up cards first
     while (s.cardQueue.length > 0) {
       const id = s.cardQueue.shift();
       const card = CARD_BY_ID[id];
       if (card && this.isCardEligible(card)) return card;
     }
 
-    // 2. Highest priority eligible unique cards, then repeatable pulses
     const eligible = CARDS.filter((c) => this.isCardEligible(c));
     if (!eligible.length) return null;
 
@@ -300,13 +302,11 @@ export class GameEngine {
     const option = card.options.find((o) => o.id === optionId);
     if (!option) return null;
 
-    // Mark card seen / set cooldown
     s.seenCards[card.id] = s.month;
     if (card.repeatable) {
       s.cooldowns[card.id] = s.month + (card.cooldownMonths || 18);
     }
 
-    // Apply immediate effects & flags
     applyForceDeltas(s, option.effects);
     if (option.setFlags) {
       for (const fl of option.setFlags) s.flags[fl] = true;
@@ -315,7 +315,6 @@ export class GameEngine {
       for (const fl of option.clearFlags) delete s.flags[fl];
     }
 
-    // Schedule delayed effects
     if (option.delayed && option.delayed.length) {
       for (const d of option.delayed) {
         s.delayed.push({
@@ -340,15 +339,17 @@ export class GameEngine {
     if (s.history.length > 40) s.history.shift();
 
     s.activeCardId = null;
-    // Calm rhythm: 2-3 game months between cards
     s.nextCardMonth = s.month + (s.month < 10 ? 2 : 3);
 
     this.checkMilestones();
-    evolveTown(this.town, s);
-    syncAgentCounts(this.agents, s);
+    const { changedSpots } = evolveTown(this.town, s);
+    syncAgentCounts(this.agents, s, this.town);
     this.save();
 
     this.onCardClose();
+    if (changedSpots.length > 0) {
+      this.onSpotsChanged(changedSpots);
+    }
     if (option.toast) {
       this.onToast(option.toast, 'choice');
     }
@@ -356,7 +357,6 @@ export class GameEngine {
     return option;
   }
 
-  // Deterministic fast-forward helper for automated testing
   fastForward(months) {
     for (let i = 0; i < months; i++) {
       if (this.state.activeCardId) break;

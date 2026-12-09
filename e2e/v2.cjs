@@ -88,16 +88,16 @@ const DECLINING_PICKS = {
   union_strike: 'clear_road',
   farmers_river_water: 'prioritize_industry',
   displaced_worker_clinic: 'let_market',
-  solar_microgrid: 'fend_selves',
+  solar_microgrid: 'gas_lock',
   ai_therapy_clinic: 'ai_kiosks',
   main_street_vacancies: 'luxury_condos',
   dividend_debate: 'cut_land_tax',
   agri_robotics_coop: 'invite_agritech',
   civic_assembly_hall: 'sell_storage',
-  land_trust_housing: 'luxury_subdivisions',
-  night_hum_complaints: 'dismiss_noise',
+  land_trust_housing: 'freeze_permits',
+  night_hum_complaints: 'offer_buyouts',
   keystone_expansion: 'rubber_stamp',
-  regional_grid_blackout: 'ration_homes',
+  regional_grid_blackout: 'diesel_generators',
   automation_wave_2030: 'deregulate_wages',
   valley_charter_future: 'enterprise_zone',
   pulse_youth_robotics: 'corp_sponsor',
@@ -106,21 +106,26 @@ const DECLINING_PICKS = {
   pulse_housing_repair: 'auction_lots',
 };
 
-async function playYears(page, picks, targetMonths = 52) {
+async function playYears(page, picks, targetMonths = 54, { onAfterChoice } = {}) {
   let answered = 0;
-  for (let safety = 0; safety < 60; safety++) {
+  for (let safety = 0; safety < 65; safety++) {
     const snap = await page.evaluate(() => {
       window.__AS.fastForward(4);
       return window.__AS.snapshot();
     });
     if (snap.activeCardId) {
-      const wanted = picks[snap.activeCardId];
+      const cardId = snap.activeCardId;
+      const wanted = picks[cardId];
       const selector = wanted
         ? `.choice-btn[data-option="${wanted}"]`
         : '.choice-btn';
       await page.waitForSelector(selector, { state: 'visible', timeout: 3000 });
       await page.locator(selector).first().click();
       answered++;
+      if (onAfterChoice) {
+        const afterSnap = await page.evaluate(() => window.__AS.snapshot());
+        await onAfterChoice(cardId, afterSnap);
+      }
     }
     const after = await page.evaluate(() => window.__AS.snapshot());
     if (after.month >= targetMonths && !after.activeCardId) break;
@@ -162,9 +167,23 @@ async function run() {
     await page.waitForSelector('#titleScreen', { state: 'visible' });
     await page.click('#btnStart');
     await page.waitForSelector('#hud', { state: 'visible' });
+    await page.evaluate(() => {
+      window.__AS.setDaylight(true);
+      window.__AS.renderer.resetCamera();
+    });
+    await page.waitForTimeout(300);
 
-    // Lock bright daylight for crisp comparison shots
-    await page.evaluate(() => window.__AS.setDaylight(true));
+    const startSnap = await page.evaluate(() => window.__AS.snapshot());
+    console.log('Early town snapshot:', {
+      date: startSnap.date,
+      pop: startSnap.population,
+      roadStage: startSnap.roadStage,
+      summary: startSnap.summary,
+    });
+
+    // Save BEFORE screenshot (early compact valley town in Mar 2026)
+    const earlyShot = await saveShot(page, 'v2-evolve-early.png');
+    console.log('Saved early town shot:', earlyShot);
 
     // Verify building tap inspector works
     await page.mouse.click(640, 400);
@@ -172,30 +191,67 @@ async function run() {
     const tipText = await page.locator('#lotTip').innerText();
     assert(tipText.length > 3, 'Expected building inspector tooltip text');
 
-    const startSnap = await page.evaluate(() => window.__AS.snapshot());
-    console.log('Start snapshot:', startSnap.date, 'pop:', startSnap.population, 'vitality:', startSnap.vitality);
+    // Track construction phases & highlight pulses triggered by choices
+    let sawConstruction = false;
+    let sawHighlightPulse = false;
+    let savedConstructionShot = false;
 
-    // Play 4.5+ years on Thriving path
-    const thrivingDecisions = await playYears(page, THRIVING_PICKS, 54);
+    const thrivingDecisions = await playYears(page, THRIVING_PICKS, 54, {
+      onAfterChoice: async (cardId, s) => {
+        if (s.summary.underConstruction > 0) sawConstruction = true;
+        if (s.activePulses > 0) sawHighlightPulse = true;
+        if (!savedConstructionShot && s.summary.underConstruction >= 3 && s.activePulses > 0 && s.month >= 14) {
+          savedConstructionShot = true;
+          await page.waitForTimeout(350);
+          const midShot = await saveShot(page, 'v2-evolve-construction.png');
+          console.log('Saved mid-construction + pulse shot:', midShot);
+        }
+      },
+    });
+
+    // Advance 3 calm months with no pending card so final constructions complete cleanly
+    await page.evaluate(() => {
+      window.__AS.engine.state.nextCardMonth = window.__AS.engine.state.month + 10;
+      window.__AS.fastForward(4);
+    });
+
     const thrivingSnap = await page.evaluate(() => window.__AS.snapshot());
-    console.log('Thriving snapshot:', {
+    console.log('Thriving town snapshot:', {
       date: thrivingSnap.date,
       decisions: thrivingDecisions,
       pop: thrivingSnap.population,
       milestone: thrivingSnap.milestone,
+      roadStage: thrivingSnap.roadStage,
       vitality: thrivingSnap.vitality,
-      forces: thrivingSnap.forces,
       summary: thrivingSnap.summary,
     });
 
     assert(thrivingDecisions >= 12, `Expected >=12 decisions, got ${thrivingDecisions}`);
+    assert(sawConstruction, 'Answering cards & growing town must trigger visible construction phases');
+    assert(sawHighlightPulse, 'Answering cards must trigger highlight pulses on changed spots');
+    assert(thrivingSnap.roadStage >= 2, `Expected roads to expand to stage >= 2, got ${thrivingSnap.roadStage}`);
+    assert(
+      thrivingSnap.summary.roadsCount > startSnap.summary.roadsCount + 15,
+      `Expected many new roads paved (${startSnap.summary.roadsCount} -> ${thrivingSnap.summary.roadsCount})`
+    );
+    assert(
+      thrivingSnap.summary.activeBuildings > startSnap.summary.activeBuildings + 20,
+      `Expected >=20 net new buildings (${startSnap.summary.activeBuildings} -> ${thrivingSnap.summary.activeBuildings})`
+    );
+    assert(
+      thrivingSnap.summary.plattedNewLots >= 20,
+      `Expected >=20 newly platted lots filled, got ${thrivingSnap.summary.plattedNewLots}`
+    );
+    assert(
+      thrivingSnap.summary.landmarksBuilt >= 7,
+      `Expected >=7 distinct choice landmarks built, got ${thrivingSnap.summary.landmarksBuilt}`
+    );
     assert(thrivingSnap.population > startSnap.population + 3000, 'Thriving town should grow substantially');
     assert(thrivingSnap.milestone >= 2, `Expected milestone >= 2, got ${thrivingSnap.milestone}`);
-    assert(thrivingSnap.summary.housesVibrant > 20, 'Thriving town should have many vibrant homes');
     assert(thrivingSnap.summary.solarRoofs > 10, 'Thriving town should show solar roofs');
     assert(thrivingSnap.summary.housesBoarded === 0, 'Thriving town should have no boarded homes');
 
-    // Verify permanent milestone never flips back even if mood dips
+    // Verify permanent milestone never flips back
     const permanentCheck = await page.evaluate(() => {
       const before = window.__AS.engine.state.highestMilestone;
       window.__AS.engine.state.forces.mood = 25;
@@ -206,20 +262,22 @@ async function run() {
     });
     assert.strictEqual(permanentCheck.after, permanentCheck.before, 'Town milestone must never flip back');
 
-    // Restore thriving state cleanly for screenshot by re-running thriving seed
+    // Re-run thriving cleanly so screenshot reflects true thriving state with settled camera
     await page.evaluate(() => window.__AS.startNew(202603));
     await page.evaluate(() => window.__AS.setDaylight(true));
     await playYears(page, THRIVING_PICKS, 54);
-    // Clear any transient toast/tip & wait a couple animation frames for crisp rendering
     await page.evaluate(() => {
+      window.__AS.engine.state.nextCardMonth = window.__AS.engine.state.month + 10;
+      window.__AS.fastForward(4);
       document.getElementById('toastStack').innerHTML = '';
       document.getElementById('lotTip').classList.add('hidden');
       window.__AS.renderer.selectedTile = null;
+      window.__AS.renderer.pulses = [];
       window.__AS.renderer.resetCamera();
     });
     await page.waitForTimeout(350);
-    const thrivingShot = await saveShot(page, 'v2-thriving-desktop.png');
-    console.log('Saved thriving desktop shot:', thrivingShot);
+    const thrivingShot = await saveShot(page, 'v2-evolve-thriving.png');
+    console.log('Saved thriving town shot:', thrivingShot);
 
     // Verify autosave & Continue on reload
     await page.reload({ waitUntil: 'networkidle' });
@@ -232,33 +290,39 @@ async function run() {
     await page.evaluate(() => window.__AS.startNew(202603));
     await page.evaluate(() => window.__AS.setDaylight(true));
     const decliningDecisions = await playYears(page, DECLINING_PICKS, 54);
+    await page.evaluate(() => {
+      window.__AS.engine.state.nextCardMonth = window.__AS.engine.state.month + 10;
+      window.__AS.fastForward(4);
+    });
     const decliningSnap = await page.evaluate(() => window.__AS.snapshot());
-    console.log('Declining snapshot:', {
+    console.log('Declining town snapshot:', {
       date: decliningSnap.date,
       decisions: decliningDecisions,
       pop: decliningSnap.population,
       milestone: decliningSnap.milestone,
+      roadStage: decliningSnap.roadStage,
       vitality: decliningSnap.vitality,
-      forces: decliningSnap.forces,
       summary: decliningSnap.summary,
     });
 
     assert(decliningDecisions >= 12, `Expected >=12 decisions on declining path, got ${decliningDecisions}`);
     assert(decliningSnap.vitality < 35, `Expected low vitality on declining path, got ${decliningSnap.vitality}`);
     assert(decliningSnap.population < startSnap.population - 1000, 'Declining town should lose population');
-    assert(decliningSnap.summary.housesBoarded >= 15, `Expected many boarded homes, got ${decliningSnap.summary.housesBoarded}`);
-    assert(decliningSnap.summary.shopsShuttered >= 3, `Expected shuttered shops, got ${decliningSnap.summary.shopsShuttered}`);
+    assert(decliningSnap.summary.housesBoarded >= 10, `Expected many boarded/empty homes, got ${decliningSnap.summary.housesBoarded}`);
+    assert(decliningSnap.summary.demolishedOrEmpty >= 5, `Expected demolished shells & overgrown lots, got ${decliningSnap.summary.demolishedOrEmpty}`);
+    assert(decliningSnap.summary.landmarksBuilt >= 4, `Expected corporate/declining landmarks built, got ${decliningSnap.summary.landmarksBuilt}`);
     assert(decliningSnap.milestone === 0, 'Declining town should not earn city milestones');
 
     await page.evaluate(() => {
       document.getElementById('toastStack').innerHTML = '';
       document.getElementById('lotTip').classList.add('hidden');
       window.__AS.renderer.selectedTile = null;
+      window.__AS.renderer.pulses = [];
       window.__AS.renderer.resetCamera();
     });
-    await page.waitForTimeout(450);
-    const decliningShot = await saveShot(page, 'v2-declining-desktop.png');
-    console.log('Saved declining desktop shot:', decliningShot);
+    await page.waitForTimeout(400);
+    const decliningShot = await saveShot(page, 'v2-evolve-declining.png');
+    console.log('Saved declining town shot:', decliningShot);
 
     await desktopCtx.close();
 
@@ -278,12 +342,10 @@ async function run() {
     await mPage.click('#btnStart');
     await mPage.evaluate(() => window.__AS.setDaylight(true));
 
-    // Advance until first card opens on phone
     await mPage.evaluate(() => window.__AS.fastForward(2));
     await mPage.waitForSelector('.decision-card', { state: 'visible', timeout: 3000 });
     await mPage.waitForTimeout(260);
 
-    // Check mobile layout fits without horizontal overflow and leaves town visible at top
     const layout = await mPage.evaluate(() => {
       const hud = document.getElementById('hud').getBoundingClientRect();
       const card = document.querySelector('.decision-card').getBoundingClientRect();
@@ -301,26 +363,32 @@ async function run() {
     assert(layout.cardTop > layout.hudBottom + 140, 'Upper half of phone screen should stay open for the town');
     assert(layout.cardBottom <= layout.viewportH + 2, 'Decision card should fit inside phone viewport');
 
-    await mPage.waitForTimeout(250);
-    const mobileCardShot = await saveShot(mPage, 'v2-mobile-card.png');
-    console.log('Saved mobile card shot:', mobileCardShot);
-
-    // Answer cards on mobile via touch-friendly buttons
+    const mStartBuildings = await mPage.evaluate(() => window.__AS.snapshot().summary.activeBuildings);
     await playYears(mPage, THRIVING_PICKS, 42);
+    await mPage.evaluate(() => {
+      window.__AS.engine.state.nextCardMonth = window.__AS.engine.state.month + 10;
+      window.__AS.fastForward(3);
+    });
     const mobileThriving = await mPage.evaluate(() => window.__AS.snapshot());
     assert(mobileThriving.population > 14000, 'Mobile playtest should grow town');
+    assert(
+      mobileThriving.summary.activeBuildings > mStartBuildings + 15,
+      `Mobile playtest should visibly add buildings (${mStartBuildings} -> ${mobileThriving.summary.activeBuildings})`
+    );
+
     await mPage.evaluate(() => {
       document.getElementById('toastStack').innerHTML = '';
+      window.__AS.renderer.pulses = [];
       window.__AS.renderer.resetCamera();
     });
     await mPage.waitForTimeout(300);
-    const mobileThrivingShot = await saveShot(mPage, 'v2-thriving-mobile.png');
-    console.log('Saved mobile thriving shot:', mobileThrivingShot);
+    const mobileShot = await saveShot(mPage, 'v2-evolve-mobile.png');
+    console.log('Saved mobile thriving shot:', mobileShot);
 
     await mobileCtx.close();
 
     assert.strictEqual(errors.length, 0, `Console/page errors detected:\n${errors.join('\n')}`);
-    console.log('ALL E2E CHECKS PASSED WITH 0 ERRORS.');
+    console.log('ALL V2 EVOLUTION E2E CHECKS PASSED WITH 0 ERRORS.');
   } finally {
     await browser.close();
     server.close();

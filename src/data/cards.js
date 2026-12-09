@@ -445,6 +445,7 @@ export const CARDS = [
         label: 'Put the budget into parks & youth leagues instead',
         hint: 'Lifts community warmth gently without clinic overhead',
         effects: { mood: 6, energyWater: 4, trust: 4 },
+        setFlags: ['parksAndSports'],
         toast: 'Evening soccer lights and walking paths bring neighbors outside.',
       },
     ],
@@ -479,6 +480,7 @@ export const CARDS = [
         label: 'Rezone Main Street for investor luxury lofts',
         hint: 'Brings outside capital and taller blocks, pushes old shops out',
         effects: { population: 600, wealthSpread: -14, trust: -10, mood: -6, corporatePresence: 8 },
+        setFlags: ['luxuryLofts'],
         toast: 'Outside developers buy up the corner block; longtime shopkeepers close.',
       },
     ],
@@ -583,6 +585,7 @@ export const CARDS = [
         label: 'Hire a corporate contractor for a sleek venue',
         hint: 'Fast, polished building; feels more rented than owned',
         effects: { mood: 5, corporatePresence: 8, trust: -2 },
+        setFlags: ['corpEventCenter'],
         toast: 'A glass conference hall opens on the square, mostly booked by out-of-towners.',
       },
       {
@@ -590,6 +593,7 @@ export const CARDS = [
         label: 'Sell the parcel to a self-storage chain',
         hint: 'Quick one-time check; drains life from the center of town',
         effects: { mood: -12, trust: -10, wealthSpread: -6 },
+        setFlags: ['storageUnits'],
         toast: 'Windowless beige storage units go up beside the quiet square.',
       },
     ],
@@ -617,6 +621,7 @@ export const CARDS = [
         label: 'Fast-track investor subdivisions on the edge',
         hint: 'Population jumps, but inequality and resentment grow',
         effects: { population: 950, wealthSpread: -14, trust: -10, energyWater: -8, mood: -6 },
+        setFlags: ['luxurySubdivisions'],
         toast: 'Gated cul-de-sacs sprout up while longtime renters move away.',
       },
       {
@@ -651,6 +656,7 @@ export const CARDS = [
         label: 'Have Keystone buy out the nearest block',
         hint: 'Compensates families, leaves dark vacant lots under the hill',
         effects: { trust: -4, mood: -4, population: -300, corporatePresence: 8 },
+        setFlags: ['ridgeBuyouts'],
         toast: 'Ten families take buyout checks; their northside cottages go dark.',
       },
       {
@@ -747,6 +753,7 @@ export const CARDS = [
         label: 'Fire up emergency diesel & gas generators nonstop',
         hint: 'No blackouts, heavy dark smoke settles into the valley',
         effects: { energyWater: -16, mood: -6, trust: -4 },
+        setFlags: ['dieselEmergency'],
         toast: 'Generators roar for four days; thick summer haze clings to Main Street.',
       },
       {
@@ -781,6 +788,7 @@ export const CARDS = [
         label: 'Fund a Valley Restoration & Care Corps',
         hint: 'Meaningful local work restoring creeks, orchards, and elder care',
         effects: { jobs: 14, energyWater: 14, mood: 12, trust: 8, population: 700 },
+        setFlags: ['wetlandsRestored'],
         toast: 'Hundreds join the Restoration Corps—riverbanks and neighborhoods bloom.',
       },
       {
@@ -788,6 +796,7 @@ export const CARDS = [
         label: 'Slash local protections to chase outside warehouses',
         hint: 'Race to the bottom; wages collapse and Main Street empties',
         effects: { wealthSpread: -18, mood: -16, trust: -14, jobs: -8, population: -900 },
+        setFlags: ['corpWarehouses'],
         toast: 'Automated warehouses hire barely a dozen guards; shops lock their doors.',
       },
     ],
@@ -815,6 +824,7 @@ export const CARDS = [
         label: 'Declare a Corporate AI Enterprise Zone',
         hint: 'Fast outside capital & gleaming towers, owned from afar',
         effects: { corporatePresence: 24, population: 800, wealthSpread: -16, localOwnership: -14, trust: -10 },
+        setFlags: ['enterpriseTowers'],
         toast: 'Outside capital floods the ridge; longtime residents feel like tenants.',
       },
       {
@@ -879,6 +889,7 @@ export const CARDS = [
         label: 'Fund wetland buffers & riverfront trails',
         hint: 'Strengthens aquifer health and gives residents a green shoreline',
         effects: { energyWater: 12, mood: 7, trust: 5, population: 300 },
+        setFlags: ['wetlandsRestored'],
         toast: 'Willows and walking trails return along the Cedar River banks.',
       },
       {
@@ -914,6 +925,7 @@ export const CARDS = [
         label: 'Recruit national franchise chains instead',
         hint: 'Quickly fills lots, drains local profits out of the valley',
         effects: { corporatePresence: 10, wealthSpread: -8, localOwnership: -6, mood: -4 },
+        setFlags: ['franchiseChains'],
         toast: 'National chain signage replaces two longtime family storefronts.',
       },
     ],
@@ -942,6 +954,7 @@ export const CARDS = [
         label: 'Auction delinquent homes to outside landlords',
         hint: 'Quick tax recovery, hollow absentee ownership',
         effects: { wealthSpread: -10, trust: -10, mood: -8, population: -250 },
+        setFlags: ['auctionLots'],
         toast: 'Out-of-state holding companies buy up the block; half sit dark.',
       },
     ],
