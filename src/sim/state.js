@@ -24,11 +24,13 @@ export function clamp(val, lo = 0, hi = 100) {
 
 export function createInitialState(seed = 202603) {
   return {
-    version: 2,
+    version: 3,
     seed,
     month: 0, // months elapsed since Mar 2026
     population: 11800,
     highestMilestone: 0,
+    roadStage: 0,
+    tileMeta: {},
     forces: {
       jobs: 62,
       wealthSpread: 54,

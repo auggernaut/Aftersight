@@ -21,6 +21,13 @@ const SEASON_GRASS = {
   winter: { lush: '#b9ccd1', dry: '#a8a69e', skyTop: '#a8bdcf', skyBot: '#dde7ed' },
 };
 
+const PULSE_COLORS = {
+  coop: { stroke: '#2ce0a2', fill: 'rgba(44, 224, 162, 0.24)', badgeBg: '#16654c' },
+  growth: { stroke: '#ffe26a', fill: 'rgba(255, 226, 106, 0.24)', badgeBg: '#7a5912' },
+  corp: { stroke: '#be75ff', fill: 'rgba(190, 117, 255, 0.26)', badgeBg: '#4f267d' },
+  warn: { stroke: '#ff7d5e', fill: 'rgba(255, 125, 94, 0.25)', badgeBg: '#8a2f1c' },
+};
+
 export class TownRenderer {
   constructor(canvas, { onTapTile } = {}) {
     this.canvas = canvas;
@@ -34,14 +41,20 @@ export class TownRenderer {
     this.zoom = 1;
     this.panX = 0;
     this.panY = 0;
+    this.nudgeX = 0;
+    this.nudgeY = 0;
+    this.targetNudgeX = 0;
+    this.targetNudgeY = 0;
+    this.nudgeHold = 0;
+
     this.hasManualCamera = false;
     this.cardOpen = false;
 
     this.autoDayCycle = true;
     this.clock = 0;
     this.selectedTile = null;
+    this.pulses = [];
 
-    // Pointer / touch interaction state
     this.pointers = new Map();
     this.dragStart = null;
     this.pinchStartDist = 0;
@@ -66,7 +79,46 @@ export class TownRenderer {
 
   resetCamera() {
     this.hasManualCamera = false;
+    this.nudgeX = 0;
+    this.nudgeY = 0;
+    this.targetNudgeX = 0;
+    this.targetNudgeY = 0;
+    this.nudgeHold = 0;
     this.fitCamera();
+  }
+
+  // Highlight changed building spots and gently nudge the camera toward the primary change
+  focusAndPulse(spots) {
+    if (!spots || !spots.length) return;
+    const top = spots.slice(0, 6);
+    for (let i = 0; i < top.length; i++) {
+      const s = top[i];
+      this.pulses.push({
+        u: s.u,
+        v: s.v,
+        tone: s.tone || 'growth',
+        label: i === 0 ? s.label : '',
+        age: 0,
+        maxAge: 3.6,
+      });
+    }
+    if (this.pulses.length > 14) {
+      this.pulses.splice(0, this.pulses.length - 14);
+    }
+
+    // Gentle camera nudge toward the primary changed landmark (clamped so valley stays framed)
+    if (!this.hasManualCamera) {
+      const lead = top[0];
+      const hw = (TILE_W / 2) * this.zoom;
+      const hh = (TILE_H / 2) * this.zoom;
+      const centerU = GRID_SIZE / 2;
+      const centerV = GRID_SIZE / 2;
+      const dx = (lead.u + 0.5 - centerU - (lead.v + 0.5 - centerV)) * hw;
+      const dy = (lead.u + 0.5 - centerU + (lead.v + 0.5 - centerV)) * hh;
+      this.targetNudgeX = Math.max(-95, Math.min(95, -dx * 0.32));
+      this.targetNudgeY = Math.max(-65, Math.min(65, -dy * 0.32));
+      this.nudgeHold = 3.0;
+    }
   }
 
   resize() {
@@ -83,22 +135,21 @@ export class TownRenderer {
 
   fitCamera() {
     const isPhone = this.width < 640;
-    // Full diamond spans GRID_SIZE * TILE_W wide and GRID_SIZE * TILE_H tall
     const mapW = GRID_SIZE * TILE_W;
     const mapH = GRID_SIZE * TILE_H;
-    const availH = isPhone && this.cardOpen ? this.height * 0.56 : this.height * 0.88;
-    const availW = this.width * 0.96;
+    const availH = isPhone && this.cardOpen ? this.height * 0.50 : this.height * 0.80;
+    const availW = this.width * 0.94;
 
     const zoomFit = Math.min(availW / mapW, availH / mapH);
-    this.zoom = Math.max(0.55, Math.min(1.65, zoomFit * (isPhone ? 1.18 : 1.06)));
+    this.zoom = Math.max(0.45, Math.min(1.45, zoomFit * (isPhone ? 1.08 : 0.98)));
     this.panX = 0;
-    this.panY = isPhone && this.cardOpen ? -this.height * 0.19 : isPhone ? -this.height * 0.04 : 8;
+    this.panY = isPhone && this.cardOpen ? -this.height * 0.18 : isPhone ? 10 : 28;
   }
 
   getOrigin() {
     const mapH = GRID_SIZE * TILE_H * this.zoom;
-    const ox = this.width / 2 + this.panX;
-    const oy = this.height / 2 - mapH / 2 + this.panY;
+    const ox = this.width / 2 + this.panX + this.nudgeX;
+    const oy = this.height / 2 - mapH / 2 + this.panY + this.nudgeY;
     return { ox, oy };
   }
 
@@ -130,6 +181,8 @@ export class TownRenderer {
         if (Math.hypot(dx, dy) > 6) {
           this.movedDuringTap = true;
           this.hasManualCamera = true;
+          this.targetNudgeX = 0;
+          this.targetNudgeY = 0;
           this.panX = this.dragStart.panX + dx;
           this.panY = this.dragStart.panY + dy;
         }
@@ -182,7 +235,28 @@ export class TownRenderer {
   }
 
   render(town, agents, state, dt) {
-    this.clock += Math.min(dt, 0.08);
+    const stepDt = Math.min(dt, 0.08);
+    this.clock += stepDt;
+
+    // Smooth camera nudge glide & return
+    if (this.nudgeHold > 0) {
+      this.nudgeHold -= stepDt;
+      if (this.nudgeHold <= 0) {
+        this.targetNudgeX = 0;
+        this.targetNudgeY = 0;
+      }
+    }
+    const ease = 1 - Math.exp(-stepDt * 3.8);
+    this.nudgeX += (this.targetNudgeX - this.nudgeX) * ease;
+    this.nudgeY += (this.targetNudgeY - this.nudgeY) * ease;
+
+    for (let i = this.pulses.length - 1; i >= 0; i--) {
+      this.pulses[i].age += stepDt;
+      if (this.pulses[i].age >= this.pulses[i].maxAge) {
+        this.pulses.splice(i, 1);
+      }
+    }
+
     const ctx = this.ctx;
     ctx.save();
     ctx.scale(this.dpr, this.dpr);
@@ -190,13 +264,14 @@ export class TownRenderer {
     const season = getSeason(state.month);
     const vitality = computeVitality(state);
     const waterHealth = state.forces.energyWater;
-    const hazeFactor = Math.max(0, (52 - waterHealth) / 52) + (state.flags.dcGasTurbines ? 0.22 : 0);
+    const hazeFactor =
+      Math.max(0, (52 - waterHealth) / 52) +
+      (state.flags.dcGasTurbines ? 0.2 : 0) +
+      (state.flags.dieselEmergency ? 0.18 : 0);
 
-    // Gentle ambient day -> golden afternoon -> cozy twilight cycle (never pitch black)
     const cycleWave = this.autoDayCycle ? (Math.sin(this.clock * 0.16 - 0.6) + 1) / 2 : 0;
     const dusk = this.autoDayCycle ? Math.max(0, (cycleWave - 0.52) / 0.48) * 0.72 : 0;
 
-    // Sky backdrop
     const pal = SEASON_GRASS[season];
     const skyTop = dusk > 0.15 ? mixColor(pal.skyTop, '#24344d', dusk) : hazeFactor > 0.2 ? mixColor(pal.skyTop, '#a8a293', Math.min(0.55, hazeFactor)) : pal.skyTop;
     const skyBot = dusk > 0.15 ? mixColor(pal.skyBot, '#5c4b61', dusk * 0.85) : hazeFactor > 0.2 ? mixColor(pal.skyBot, '#cbc0ab', Math.min(0.6, hazeFactor)) : pal.skyBot;
@@ -209,10 +284,8 @@ export class TownRenderer {
     const { ox, oy } = this.getOrigin();
     const P = makeProjector(ox, oy, this.zoom);
 
-    // Valley diorama slab skirts (gives crisp floating-island SimCity 3000 charm)
     this.drawValleySkirt(ctx, P);
 
-    // Ground & Buildings back-to-front by isometric depth (u + v)
     const dryBlend = Math.max(0, Math.min(1, (65 - vitality) / 50));
     const baseGrass = mixColor(pal.lush, pal.dry, dryBlend);
     const riverCol = mixColor('#3e98c4', '#70775e', Math.max(0, Math.min(1, (70 - waterHealth) / 55)));
@@ -225,19 +298,18 @@ export class TownRenderer {
         const tile = town.get(u, v);
         if (!tile) continue;
 
-        this.drawGroundTile(ctx, P, tile, baseGrass, riverCol, season, dusk);
+        this.drawGroundTile(ctx, P, tile, town, baseGrass, riverCol, dusk);
 
         if (tile.kind === 'lot') {
           drawLot(ctx, P, tile, env);
         } else if (tile.kind === 'trees') {
           const isPine = tile.elev > 0.2 || tile.seed > 0.55;
-          drawTree(ctx, P, u + 0.35, v + 0.42, tile.elev, 0.78, season, isPine, tile.seed);
-          if (tile.seed > 0.4) {
-            drawTree(ctx, P, u + 0.7, v + 0.72, tile.elev, 0.65, season, isPine, tile.seed + 0.3);
+          drawTree(ctx, P, u + 0.35, v + 0.42, tile.elev, 0.76, season, isPine, tile.seed);
+          if (tile.seed > 0.42) {
+            drawTree(ctx, P, u + 0.7, v + 0.72, tile.elev, 0.64, season, isPine, tile.seed + 0.3);
           }
         }
 
-        // Selected tile highlight
         if (this.selectedTile && this.selectedTile.u === u && this.selectedTile.v === v) {
           poly(
             ctx,
@@ -251,16 +323,11 @@ export class TownRenderer {
       }
     }
 
-    // Moving cars, delivery bots, and pedestrians
     this.drawAgents(ctx, P, agents, dusk);
-
-    // Rising smoke / cooling steam plumes
     this.drawPuffs(ctx, P, agents);
-
-    // Subtle soft drifting cloud shadows high above
+    this.drawPulses(ctx, P, town);
     this.drawClouds(ctx, P, agents, dusk);
 
-    // Subtle dusk / industrial haze veil
     if (dusk > 0.05) {
       ctx.fillStyle = `rgba(18, 28, 52, ${(dusk * 0.24).toFixed(3)})`;
       ctx.fillRect(0, 0, this.width, this.height);
@@ -276,27 +343,22 @@ export class TownRenderer {
   drawValleySkirt(ctx, P) {
     const n = GRID_SIZE;
     const depth = -1.35;
-    // South-west cliff face
     poly(ctx, P, [[0, n, 0], [n, n, 0], [n, n, depth], [0, n, depth]], '#6e5c4b', '#4d3f33', 1);
-    // South-east cliff face
     poly(ctx, P, [[n, 0, 0], [n, n, 0], [n, n, depth], [n, 0, depth]], '#544639', '#3d3228', 1);
   }
 
-  drawGroundTile(ctx, P, tile, baseGrass, riverCol, season, dusk) {
+  drawGroundTile(ctx, P, tile, town, baseGrass, riverCol, dusk) {
     const { u, v, elev: z, kind, seed } = tile;
 
-    // Elevated ridge side skirts
     if (z > 0.05) {
       poly(ctx, P, [[u, v + 1, 0], [u + 1, v + 1, 0], [u + 1, v + 1, z], [u, v + 1, z]], '#786e5c');
       poly(ctx, P, [[u + 1, v, 0], [u + 1, v + 1, 0], [u + 1, v + 1, z], [u + 1, v, z]], '#615849');
     }
 
     if (kind === 'water') {
-      // Riverbank walls
       poly(ctx, P, [[u, v, 0], [u + 1, v, 0], [u + 1, v, z], [u, v, z]], '#7f725c');
       poly(ctx, P, [[u, v, 0], [u, v + 1, 0], [u, v + 1, z], [u, v, z]], '#6e624e');
       quad(ctx, P, u, v, u + 1, v + 1, riverCol, z);
-      // Animated water shimmer
       const wave = (Math.sin(this.clock * 2.2 + v * 0.9 + u) + 1) * 0.5;
       if (wave > 0.4) {
         line3(
@@ -312,9 +374,7 @@ export class TownRenderer {
     }
 
     if (kind === 'bridge') {
-      // Water underneath bridge
       quad(ctx, P, u, v, u + 1, v + 1, riverCol, -0.35);
-      // Bridge deck & railings
       quad(ctx, P, u, v + 0.08, u + 1, v + 0.92, '#7b7c80', 0.1, '#4c4d52');
       line3(ctx, P, [u, v + 0.08, 0.26], [u + 1, v + 0.08, 0.26], '#dad4c8', 1.6);
       line3(ctx, P, [u, v + 0.92, 0.26], [u + 1, v + 0.92, 0.26], '#dad4c8', 1.6);
@@ -323,25 +383,20 @@ export class TownRenderer {
     }
 
     if (kind === 'road') {
-      // Sidewalk base
       quad(ctx, P, u, v, u + 1, v + 1, '#beb8aa', z);
-      // Asphalt lane
       quad(ctx, P, u + 0.1, v + 0.1, u + 0.9, v + 0.9, '#575a61', z + 0.01);
-      // Connect asphalt seamlessly to neighboring road tiles
-      if (isRoadTile(u + 1, v)) quad(ctx, P, u + 0.88, v + 0.1, u + 1, v + 0.9, '#575a61', z + 0.01);
-      if (isRoadTile(u - 1, v)) quad(ctx, P, u, v + 0.1, u + 0.12, v + 0.9, '#575a61', z + 0.01);
-      if (isRoadTile(u, v + 1)) quad(ctx, P, u + 0.1, v + 0.88, u + 0.9, v + 1, '#575a61', z + 0.01);
-      if (isRoadTile(u, v - 1)) quad(ctx, P, u + 0.1, v, u + 0.9, v + 0.12, '#575a61', z + 0.01);
+      if (isRoadTile(u + 1, v, town)) quad(ctx, P, u + 0.88, v + 0.1, u + 1, v + 0.9, '#575a61', z + 0.01);
+      if (isRoadTile(u - 1, v, town)) quad(ctx, P, u, v + 0.1, u + 0.12, v + 0.9, '#575a61', z + 0.01);
+      if (isRoadTile(u, v + 1, town)) quad(ctx, P, u + 0.1, v + 0.88, u + 0.9, v + 1, '#575a61', z + 0.01);
+      if (isRoadTile(u, v - 1, town)) quad(ctx, P, u + 0.1, v, u + 0.9, v + 0.12, '#575a61', z + 0.01);
 
-      // Subtle dashed lane divider on Main Street & Cross Ave
-      if (v === 7 && u % 2 === 0) {
+      if (v === 8 && u % 2 === 0) {
         line3(ctx, P, [u + 0.25, v + 0.5, z + 0.02], [u + 0.75, v + 0.5, z + 0.02], '#e5cd77', 1);
-      } else if (u === 7 && v % 2 === 0) {
+      } else if (u === 8 && v % 2 === 0) {
         line3(ctx, P, [u + 0.5, v + 0.25, z + 0.02], [u + 0.5, v + 0.75, z + 0.02], '#e5cd77', 1);
       }
 
-      // Streetlights along Main Street glowing warmly at dusk
-      if (v === 7 && u % 2 === 1 && u >= 2 && u <= 11) {
+      if (v === 8 && u % 2 === 1 && u >= 2 && u <= 13) {
         const lampBase = P(u + 0.14, v + 0.12, z);
         const lampTop = P(u + 0.14, v + 0.12, z + 0.95);
         ctx.strokeStyle = '#3b424d';
@@ -360,32 +415,27 @@ export class TownRenderer {
       return;
     }
 
-    // Grass / ridge ground tile with subtle checkerboard variance
     const variance = (seed - 0.5) * 0.08 + ((u + v) % 2 === 0 ? 0.015 : -0.015);
     const tileCol = shade(baseGrass, 1 + variance);
     quad(ctx, P, u, v, u + 1, v + 1, tileCol, z, 'rgba(30,45,25,0.06)');
   }
 
   drawAgents(ctx, P, agents, dusk) {
-    // Cars & Delivery Robots
     for (const veh of agents.vehicles) {
       const p = P(veh.u, veh.v, 0.14);
-      const r = veh.kind === 'bot' ? 2.6 * this.zoom : 3.5 * this.zoom;
+      const r = veh.kind === 'bot' ? 2.6 * this.zoom : 3.4 * this.zoom;
 
-      // Ground shadow
       ctx.fillStyle = 'rgba(0,0,0,0.22)';
       ctx.beginPath();
       ctx.ellipse(p[0], p[1] + 1.5 * this.zoom, r * 1.15, r * 0.65, 0, 0, Math.PI * 2);
       ctx.fill();
 
       if (veh.kind === 'bot') {
-        // Cute boxy autonomous delivery/co-op bot with glowing status dot
         ctx.fillStyle = '#e8eef2';
         ctx.fillRect(p[0] - r, p[1] - r * 1.1, r * 2, r * 1.35);
         ctx.fillStyle = veh.color;
         ctx.fillRect(p[0] - r * 0.7, p[1] - r * 0.9, r * 1.4, r * 0.55);
       } else {
-        // Compact charming car
         ctx.fillStyle = veh.color;
         ctx.beginPath();
         ctx.ellipse(p[0], p[1] - r * 0.2, r * 1.15, r * 0.68, 0, 0, Math.PI * 2);
@@ -403,11 +453,10 @@ export class TownRenderer {
       }
     }
 
-    // Little pedestrians strolling on Main Street
     for (const w of agents.walkers) {
       const bob = Math.abs(Math.sin(w.bobPhase)) * 0.08;
       const p = P(w.u, w.v, 0.08 + bob);
-      const sz = Math.max(1.8, 2.2 * this.zoom);
+      const sz = Math.max(1.8, 2.1 * this.zoom);
 
       ctx.fillStyle = w.color;
       ctx.fillRect(p[0] - sz * 0.45, p[1] - sz * 1.7, sz * 0.9, sz * 1.4);
@@ -422,15 +471,74 @@ export class TownRenderer {
     for (const puff of agents.puffs) {
       const t = puff.age / puff.maxAge;
       const p = P(puff.u, puff.v, puff.z);
-      const radius = (4 + t * 11) * this.zoom;
-      const alpha = (1 - t) * (puff.kind === 'smoke' ? 0.46 : 0.38);
-      ctx.fillStyle =
-        puff.kind === 'smoke'
-          ? `rgba(92, 96, 104, ${alpha.toFixed(3)})`
-          : `rgba(240, 246, 252, ${alpha.toFixed(3)})`;
+      const radius = (puff.kind === 'dust' ? 3 + t * 6.5 : 4 + t * 11) * this.zoom;
+      const alpha = (1 - t) * (puff.kind === 'diesel' ? 0.58 : puff.kind === 'smoke' ? 0.46 : puff.kind === 'dust' ? 0.44 : 0.38);
+      if (puff.kind === 'diesel') {
+        ctx.fillStyle = `rgba(48, 50, 56, ${alpha.toFixed(3)})`;
+      } else if (puff.kind === 'smoke') {
+        ctx.fillStyle = `rgba(92, 96, 104, ${alpha.toFixed(3)})`;
+      } else if (puff.kind === 'dust') {
+        ctx.fillStyle = `rgba(218, 194, 152, ${alpha.toFixed(3)})`;
+      } else {
+        ctx.fillStyle = `rgba(240, 246, 252, ${alpha.toFixed(3)})`;
+      }
       ctx.beginPath();
       ctx.arc(p[0], p[1], radius, 0, Math.PI * 2);
       ctx.fill();
+    }
+  }
+
+  drawPulses(ctx, P, town) {
+    for (const pulse of this.pulses) {
+      const tile = town.get(pulse.u, pulse.v);
+      const z = tile ? tile.elev + 0.06 : 0.06;
+      const t = pulse.age / pulse.maxAge;
+      const fade = Math.max(0, 1 - Math.pow(t, 1.8));
+      const pal = PULSE_COLORS[pulse.tone] || PULSE_COLORS.growth;
+      const wave = (Math.sin(pulse.age * 6) + 1) * 0.5;
+      const expand = 0.08 + wave * 0.14;
+
+      ctx.save();
+      ctx.globalAlpha = fade;
+      poly(
+        ctx,
+        P,
+        [
+          [pulse.u - expand, pulse.v - expand, z],
+          [pulse.u + 1 + expand, pulse.v - expand, z],
+          [pulse.u + 1 + expand, pulse.v + 1 + expand, z],
+          [pulse.u - expand, pulse.v + 1 + expand, z],
+        ],
+        pal.fill,
+        pal.stroke,
+        2.4
+      );
+
+      // Crisp floating landmark badge above primary changed tile
+      if (pulse.label) {
+        const anchor = P(pulse.u + 0.5, pulse.v + 0.5, z + 2.8 + t * 0.35);
+        ctx.font = '600 11.5px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+        const tw = ctx.measureText(pulse.label).width;
+        const padX = 8;
+        const bw = tw + padX * 2;
+        const bh = 22;
+        const bx = anchor[0] - bw / 2;
+        const by = anchor[1] - bh / 2;
+
+        ctx.fillStyle = pal.badgeBg;
+        ctx.beginPath();
+        ctx.roundRect(bx, by, bw, bh, 999);
+        ctx.fill();
+        ctx.strokeStyle = pal.stroke;
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+
+        ctx.fillStyle = '#ffffff';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(pulse.label, anchor[0], anchor[1] + 0.5);
+      }
+      ctx.restore();
     }
   }
 

@@ -1,12 +1,13 @@
 import { hash2 } from './rng.js';
 import { computeVitality } from './state.js';
 
-export const GRID_SIZE = 16;
+export const GRID_SIZE = 18;
 
 const HOUSE_NAMES = [
   'Cedar St. Bungalow', 'Maple Ave. Porch House', 'Sycamore Cottage', 'Elmwood Duplex',
   'Oak Ridge Home', 'Riverbend Cottage', 'Pine Hollow House', 'Birch Ln. Family Home',
   'Walnut St. Craftsman', 'Clover Ct. Cottage', 'Summit View Home', 'Mill Creek House',
+  'Meadowbrook Duplex', 'West Creek Bungalow', 'Southside Porch Home', 'Willow Bend House',
 ];
 
 const SHOP_NAMES = [
@@ -21,36 +22,64 @@ const FARM_NAMES = [
 ];
 
 export function riverUForV(v) {
-  if (v <= 3) return 12;
-  if (v <= 9) return 12;
-  return 13;
-}
-
-export function isRoadTile(u, v) {
-  // Main Street running SW-NE across the valley & bridge
-  if (v === 7 && u >= 1 && u <= 15) return true;
-  // Cross Avenue running NW-SE
-  if (u === 7 && v >= 2 && v <= 13) return true;
-  // Secondary streets forming town blocks
-  if (v === 4 && u >= 4 && u <= 11) return true;
-  if (v === 10 && u >= 3 && u <= 11) return true;
-  if (u === 4 && v >= 3 && v <= 11) return true;
-  if (u === 11 && v >= 3 && v <= 11) return true;
-  // Ridge access spur up to Cedar Ridge plateau
-  if (u === 4 && v >= 1 && v <= 3) return true;
-  if (v === 3 && u >= 3 && u <= 4) return true;
-  return false;
+  return v <= 10 ? 14 : 15;
 }
 
 export function isRiverTile(u, v) {
-  const ru = riverUForV(v);
-  // Smooth 2-tile elbow at v=10 so the river bends organically without a gap
-  if (v === 10 && (u === 12 || u === 13)) return true;
-  return u === ru;
+  if (v === 11 && (u === 14 || u === 15)) return true;
+  return u === riverUForV(v);
 }
 
 export function isRidgeTile(u, v) {
-  return u <= 3 && v <= 3;
+  return u >= 1 && u <= 3 && v >= 1 && v <= 3;
+}
+
+export function roadRingForTile(u, v) {
+  // Ring 0: compact starter town roads (Day 1)
+  if (v === 8 && u >= 4 && u <= 16) return 0; // Main Street + bridge + farm stub
+  if (u === 8 && v >= 5 && v <= 12) return 0; // Cross Avenue
+  if (u === 5 && v >= 5 && v <= 12) return 0; // Mill Street
+  if (u === 12 && v >= 5 && v <= 12) return 0; // River Road
+  if (v === 5 && u >= 5 && u <= 12) return 0; // Oak Street
+  if (v === 12 && u >= 5 && u <= 12) return 0; // Maple Street
+  if (u === 4 && v >= 2 && v <= 8) return 0; // Ridge Spur
+  if (v === 3 && u === 3) return 0; // Ridge plateau gate
+
+  // Ring 1: Northside & West Creek expansion roads
+  if (v === 8 && u >= 1 && u <= 3) return 1; // West Main extension
+  if (u === 2 && v >= 5 && v <= 9) return 1; // West Creek Ave
+  if (v === 5 && u >= 2 && u <= 4) return 1; // Oak St West
+  if (v === 2 && u >= 5 && u <= 12) return 1; // Northside Blvd
+  if ((u === 5 || u === 8 || u === 12) && v >= 2 && v <= 4) return 1;
+
+  // Ring 2: South Meadows & Riverfront roads
+  if (v === 15 && u >= 4 && u <= 12) return 2; // South Meadow Ave
+  if ((u === 5 || u === 8 || u === 12) && v >= 13 && v <= 15) return 2;
+  if (v === 12 && u >= 2 && u <= 4) return 2; // Maple St West
+  if (v === 10 && u >= 1 && u <= 4) return 2; // Energy Meadow service lane
+
+  // Ring 3: Outer Valley Loop
+  if (u === 13 && v >= 2 && v <= 15) return 3; // Riverfront Promenade
+  if (v === 15 && u === 13) return 3;
+  if (u === 4 && v >= 13 && v <= 15) return 3;
+
+  return -1;
+}
+
+export function isRoadAtStage(u, v, roadStage = 0) {
+  const ring = roadRingForTile(u, v);
+  return ring >= 0 && ring <= roadStage;
+}
+
+export function isRoadTile(u, v, townOrStage = 0) {
+  if (typeof townOrStage === 'number') {
+    return isRoadAtStage(u, v, townOrStage);
+  }
+  if (townOrStage && typeof townOrStage.get === 'function') {
+    const t = townOrStage.get(u, v);
+    return Boolean(t && (t.kind === 'road' || t.kind === 'bridge'));
+  }
+  return isRoadAtStage(u, v, 0);
 }
 
 export function createTown(seed = 202603) {
@@ -63,7 +92,7 @@ export function createTown(seed = 202603) {
     for (let u = 0; u < GRID_SIZE; u++) {
       const s = hash2(u, v, seed);
       const river = isRiverTile(u, v);
-      const road = isRoadTile(u, v);
+      const roadRing = roadRingForTile(u, v);
       const ridge = isRidgeTile(u, v);
 
       let kind = 'grass';
@@ -71,9 +100,11 @@ export function createTown(seed = 202603) {
       let district = 'valley';
       let label = 'Valley Meadow';
       let owner = 'nature';
+      let expansionRing = 0;
+      let plannedRoadRing = roadRing;
       let lot = null;
 
-      if (river && road) {
+      if (river && roadRing === 0) {
         kind = 'bridge';
         elev = 0;
         label = 'Main St. River Bridge';
@@ -83,11 +114,17 @@ export function createTown(seed = 202603) {
         elev = -0.35;
         label = 'Cedar River';
         owner = 'nature';
-      } else if (road) {
+      } else if (roadRing === 0) {
         kind = 'road';
         elev = ridge ? 0.35 : 0;
-        label = v === 7 ? 'Main Street' : u === 7 ? 'Cross Avenue' : 'Valley Street';
+        label = v === 8 ? 'Main Street' : u === 8 ? 'Cross Avenue' : 'Valley Street';
         owner = 'town';
+      } else if (roadRing > 0) {
+        // Future expansion road — starts as open meadow / scattered trees!
+        kind = s > 0.68 ? 'trees' : 'grass';
+        elev = 0;
+        expansionRing = roadRing;
+        label = 'Open Valley Meadow';
       } else if (ridge) {
         elev = 0.55;
         district = 'ridge';
@@ -99,6 +136,7 @@ export function createTown(seed = 202603) {
             level: 0,
             condition: 'good',
             owner: 'nature',
+            archetype: 'woods',
             solar: false,
             cooling: 'none',
             power: 'none',
@@ -110,137 +148,196 @@ export function createTown(seed = 202603) {
           kind = 'trees';
           label = 'Cedar Ridge Pines';
         }
-      } else if (u >= 8 && u <= 9 && v >= 5 && v <= 6) {
-        // Town Square & Civic Hall
+      } else if (u >= 1 && u <= 3 && v === 11) {
+        // South-West Energy Meadow (Solar Microgrid + Batteries / Gas Peaker / Diesel Yard)
+        kind = 'lot';
+        district = 'energy';
+        lot = {
+          role: 'energy_site',
+          slotIndex: u - 1,
+          level: 0,
+          condition: 'good',
+          owner: 'nature',
+          archetype: 'meadow',
+          seed: s,
+          label: 'South Ridge Meadow',
+          statusText: 'Open sunny pasture near the valley substation',
+        };
+      } else if (u >= 9 && u <= 10 && v >= 6 && v <= 7) {
+        // Town Square & Civic Parcel
         kind = 'lot';
         district = 'square';
         lot = {
           role: 'civic_square',
-          slotIndex: (u - 8) + (v - 5) * 2,
-          level: 2,
+          slotIndex: (u - 9) + (v - 6) * 2,
+          level: 1,
           condition: 'good',
           owner: 'town',
+          archetype: 'town_hall',
           solar: false,
           seed: s,
-          label: u === 8 && v === 5 ? 'Cedar Valley Town Hall' : 'Town Square Commons',
-          statusText: 'Public green · quiet weekdays',
+          label: u === 9 && v === 6 ? 'Cedar Valley Town Hall' : 'Town Square Commons',
+          statusText: 'Quiet public green at the center of town',
         };
-      } else if (u >= 5 && u <= 6 && v >= 5 && v <= 6) {
-        // Old Rail Shed / Co-op Compute Hall site
+      } else if (u >= 6 && u <= 7 && v === 6) {
+        // Old Rail Shed / Co-op Compute Commons
         kind = 'lot';
         district = 'commons';
         lot = {
           role: 'coop_site',
-          slotIndex: (u - 5) + (v - 5) * 2,
+          slotIndex: u - 6,
           level: 1,
           condition: 'worn',
           owner: 'town',
+          archetype: 'rail_shed',
           solar: false,
           seed: s,
-          label: u === 5 && v === 5 ? 'Old Rail Shed' : 'Depot Yard',
+          label: u === 6 ? 'Old Rail Shed' : 'Rail Depot Yard',
           statusText: 'Town-owned brick shed waiting for a new purpose',
         };
-      } else if (u >= 8 && u <= 9 && v >= 8 && v <= 9) {
-        // School & Clinic block
+      } else if (u >= 9 && u <= 10 && v >= 9 && v <= 10) {
+        // School & Health/Park Corner
         kind = 'lot';
         district = 'civic';
-        const isSchool = v === 8;
+        const isSchool = v === 9;
         lot = {
           role: isSchool ? 'school' : 'clinic',
-          slotIndex: u - 8,
+          slotIndex: u - 9,
           level: isSchool ? 2 : 1,
           condition: 'good',
           owner: 'town',
+          archetype: isSchool ? 'school_base' : 'clinic_small',
           solar: false,
           seed: s,
           label: isSchool ? 'Cedar Valley High School' : 'Valley Health Corner',
-          statusText: isSchool ? 'Public school · 900 students' : 'Small local clinic lot',
+          statusText: isSchool ? 'Public school · 900 students' : 'Small town health corner',
         };
-      } else if (u >= 5 && u <= 6 && v >= 11 && v <= 12) {
-        // Robot Depot / Workshop block
+      } else if (u >= 6 && u <= 7 && v === 13) {
+        // Mill St. Industrial / Robot Depot / Makers Guild / Warehouses
         kind = 'lot';
         district = 'industrial';
         lot = {
           role: 'depot',
-          slotIndex: (u - 5) + (v - 11) * 2,
+          slotIndex: u - 6,
           level: 1,
           condition: 'worn',
           owner: 'resident',
+          archetype: 'machine_shop',
           solar: false,
           seed: s,
           label: 'Mill St. Machine Shop',
           statusText: 'Local fabrication & repair bay',
         };
-      } else if ((u >= 14 && v >= 1 && v <= 14) || (u >= 1 && u <= 3 && v >= 12 && v <= 14)) {
-        // Farmland along east river bank & southwest bottomland
+      } else if ((u >= 16 && v >= 2 && v <= 15 && !(u === 16 && v === 8)) || (u >= 1 && u <= 3 && v >= 14 && v <= 16)) {
+        // East bank & SW bottomland farms
         kind = 'lot';
         district = 'farm';
-        const isBarn = (u === 14 && (v === 3 || v === 10)) || (u === 2 && v === 13);
+        const isBarn = (u === 16 && (v === 4 || v === 11)) || (u === 2 && v === 15);
         lot = {
           role: isBarn ? 'farm_barn' : 'farm_field',
           slotIndex: farmIdx,
           level: 2,
           condition: 'good',
           owner: 'resident',
+          archetype: isBarn ? 'barn' : 'field',
           greenhouse: false,
           seed: s,
           label: FARM_NAMES[farmIdx % FARM_NAMES.length],
           statusText: 'Family valley farmland',
         };
         farmIdx++;
+      } else if (u === 13 && ((v >= 4 && v <= 6) || (v >= 10 && v <= 12))) {
+        // Riverfront strip (starts as quiet grassy bank; becomes Wetland Boardwalk Park or Riverfront Expansion)
+        kind = 'lot';
+        district = 'riverfront';
+        lot = {
+          role: 'wetland_bank',
+          slotIndex: v,
+          level: 0,
+          condition: 'good',
+          owner: 'nature',
+          archetype: 'bank',
+          seed: s,
+          label: 'Cedar Riverbank',
+          statusText: 'Grassy shoreline along Cedar River',
+        };
       } else if (
-        (v === 6 || v === 8) &&
-        ((u >= 2 && u <= 3) || (u >= 5 && u <= 6) || u === 10)
+        (v === 7 || v === 9) &&
+        ((u >= 6 && u <= 7) || u === 11 || (u >= 3 && u <= 4) || u === 13)
       ) {
-        // Main Street Commercial Strip
+        // Main Street Commercial Strip (core lots active Day 1, west/river lots expand over time)
+        const isCore = (u === 6 || u === 7 || u === 11);
+        const ring = isCore ? 0 : (u === 3 || u === 4) ? 1 : 2;
+        const startsEmpty = ring > 0 || (u === 11 && v === 9);
         kind = 'lot';
         district = 'main_street';
+        expansionRing = ring;
         lot = {
           role: 'commercial',
           slotIndex: shopIdx,
-          level: 2,
-          condition: 'good',
-          owner: 'resident',
+          expansionRing: ring,
+          startsEmpty,
+          level: startsEmpty ? 0 : 1,
+          condition: startsEmpty ? 'empty' : 'good',
+          owner: startsEmpty ? 'nature' : 'resident',
+          archetype: startsEmpty ? 'meadow' : 'shop',
           solar: false,
           awning: shopIdx % 4,
           seed: s,
-          label: SHOP_NAMES[shopIdx % SHOP_NAMES.length],
-          statusText: 'Locally owned shop on Main Street',
+          label: startsEmpty ? 'Open Main St. Lot' : SHOP_NAMES[shopIdx % SHOP_NAMES.length],
+          statusText: startsEmpty ? 'Unbuilt grassy lot along Main Street' : 'Locally owned shop on Main Street',
         };
         shopIdx++;
       } else if (
-        u >= 1 && u <= 11 && v >= 2 && v <= 13 &&
-        !(u <= 3 && v <= 4) &&
-        !(u === 1 && v === 15)
+        u >= 1 && u <= 13 && v >= 1 && v <= 16 &&
+        !(u <= 4 && v <= 4) &&
+        !(u <= 3 && v >= 10 && v <= 13)
       ) {
-        // Residential neighborhoods (with a few leafy park/tree corners)
-        if (s > 0.87 && !(u >= 5 && u <= 10 && v >= 5 && v <= 9)) {
-          kind = 'trees';
-          label = 'Neighborhood Grove';
+        // Residential parcels — Core (Ring 0) built Day 1; Outer Rings (1, 2, 3) start as open meadow/woods!
+        let ring = 3;
+        if (u >= 6 && u <= 11 && v >= 6 && v <= 11) {
+          ring = 0;
+        } else if ((u >= 6 && u <= 11 && v === 4) || (u === 4 && v >= 6 && v <= 11)) {
+          ring = 0;
+        } else if ((u >= 5 && u <= 12 && v === 3) || (u >= 1 && u <= 3 && v >= 5 && v <= 9)) {
+          ring = 1;
+        } else if ((u >= 4 && u <= 12 && v >= 13 && v <= 14) || (u === 13 && (v === 2 || v === 3 || v === 13 || v === 14))) {
+          ring = 2;
         } else {
+          ring = 3;
+        }
+
+        // Keep a few natural neighborhood tree groves in outer rings
+        if (ring > 0 && s > 0.88) {
+          kind = 'trees';
+          label = 'Valley Oak Grove';
+        } else {
+          // Even in Ring 0, leave ~3 open infill lots on Day 1 so growth is visible immediately
+          const startsEmpty = ring > 0 || s > 0.82;
           kind = 'lot';
           district = 'residential';
+          expansionRing = ring;
           lot = {
             role: 'residential',
             slotIndex: houseIdx,
-            level: s > 0.62 ? 2 : 1,
-            condition: 'good',
-            owner: 'resident',
+            expansionRing: ring,
+            startsEmpty,
+            level: startsEmpty ? 0 : 1,
+            condition: startsEmpty ? 'empty' : 'good',
+            owner: startsEmpty ? 'nature' : 'resident',
+            archetype: startsEmpty ? 'meadow' : 'cottage',
             solar: false,
-            garden: s > 0.45,
+            garden: !startsEmpty && s > 0.45,
             seed: s,
-            label: HOUSE_NAMES[houseIdx % HOUSE_NAMES.length],
-            statusText: 'Resident-owned family home',
+            label: startsEmpty ? 'Meadow Parcel' : HOUSE_NAMES[houseIdx % HOUSE_NAMES.length],
+            statusText: startsEmpty ? 'Open valley meadow ready to plat as the town grows' : 'Modest starter valley cottage',
           };
           houseIdx++;
         }
-      } else if (u === 0 || v === 0 || u === 15 || v === 15) {
-        kind = s > 0.35 ? 'trees' : 'grass';
-        elev = u <= 4 && v <= 4 ? 0.4 : 0;
-        label = 'Valley Edge Woods';
       } else {
-        kind = s > 0.55 ? 'trees' : 'grass';
-        label = 'Riverbank Trees';
+        kind = s > 0.35 ? 'trees' : 'grass';
+        elev = u <= 4 && v <= 4 ? 0.35 : 0;
+        label = 'Valley Edge Woods';
       }
 
       tiles.push({
@@ -251,6 +348,8 @@ export function createTown(seed = 202603) {
         district,
         label,
         owner,
+        expansionRing,
+        plannedRoadRing,
         seed: s,
         lot,
       });
@@ -267,34 +366,117 @@ export function createTown(seed = 202603) {
   };
 }
 
-export function evolveTown(town, state) {
+function getLotSignature(lot) {
+  return `${lot.role}:${lot.archetype}:${lot.level}:${lot.owner}:${lot.condition === 'ruin' || lot.condition === 'vacant_weeds' ? lot.condition : 'ok'}`;
+}
+
+export function tickConstruction(state) {
+  if (!state.tileMeta) state.tileMeta = {};
+  for (const meta of Object.values(state.tileMeta)) {
+    if (meta.buildMonthsLeft > 0) {
+      meta.buildMonthsLeft -= 1;
+      if (meta.buildMonthsLeft === 0) {
+        meta.phase = 'done';
+        meta.justFinishedMonth = state.month;
+      }
+    }
+  }
+}
+
+export function evolveTown(town, state, opts = {}) {
+  const isInit = Boolean(opts.isInit);
   const f = state.forces;
   const flags = state.flags;
   const vitality = computeVitality(state);
   const milestone = state.highestMilestone;
+  if (!state.tileMeta) state.tileMeta = {};
+
+  // 1. Determine dynamic road expansion stage (only expands when population / choices justify it; never shrinks roads once paved)
+  let targetRoadStage = state.roadStage || 0;
+  if (
+    state.population >= 12350 ||
+    flags.landTrust ||
+    flags.luxurySubdivisions ||
+    flags.solarCoop ||
+    (state.decisionsMade >= 3 && vitality >= 56)
+  ) {
+    targetRoadStage = Math.max(targetRoadStage, 1);
+  }
+  if (
+    state.population >= 15000 ||
+    milestone >= 1 ||
+    flags.landTrust ||
+    flags.luxurySubdivisions ||
+    (state.decisionsMade >= 7 && vitality >= 62)
+  ) {
+    targetRoadStage = Math.max(targetRoadStage, 2);
+  }
+  if (state.population >= 18600 || milestone >= 2 || (state.decisionsMade >= 12 && vitality >= 68)) {
+    targetRoadStage = Math.max(targetRoadStage, 3);
+  }
+
+  const changedSpots = [];
+  const prevRoadStage = state.roadStage || 0;
+  state.roadStage = targetRoadStage;
+
+  // Pave any newly unlocked expansion roads
+  let roadsCount = 0;
+  for (const tile of town.tiles) {
+    if (tile.plannedRoadRing >= 0 && tile.plannedRoadRing <= targetRoadStage && tile.kind !== 'bridge') {
+      if (tile.kind !== 'road') {
+        tile.kind = 'road';
+        tile.owner = 'town';
+        tile.label = tile.v === 8 ? 'West Main Street' : tile.v === 2 ? 'Northside Blvd' : tile.v === 15 ? 'South Meadow Ave' : 'New Valley Street';
+        if (!isInit && tile.plannedRoadRing > prevRoadStage) {
+          changedSpots.push({ u: tile.u, v: tile.v, priority: 2, tone: 'growth', label: 'New roads platted' });
+        }
+      }
+      roadsCount++;
+    } else if (tile.kind === 'bridge') {
+      roadsCount++;
+    }
+  }
 
   const hasKeystone = Boolean(flags.dcApproved);
   const hasKeystoneExpansion = Boolean(flags.keystoneExpanded);
-  const hasCoopCompute = Boolean(flags.coopCompute || flags.coopComputeSmall);
+  const hasCoopCompute = Boolean(flags.coopCompute);
+  const hasCoopSmall = Boolean(flags.coopComputeSmall);
   const hasCoopRobots = Boolean(flags.robotCrewsCoop);
   const hasCorpRobots = Boolean(flags.robotCrewsCorp);
   const hasSolarCoop = Boolean(flags.solarCoop);
   const hasDividend = Boolean(flags.dividendActive || flags.kidsTrust);
   const hasLandTrust = Boolean(flags.landTrust);
+  const hasLuxurySub = Boolean(flags.luxurySubdivisions);
   const hasCivicHall = Boolean(flags.civicHall);
+  const hasCorpEvent = Boolean(flags.corpEventCenter);
+  const hasStorage = Boolean(flags.storageUnits);
   const hasHybridClinic = Boolean(flags.hybridClinic);
   const hasAiOnlyClinic = Boolean(flags.aiOnlyClinic);
+  const hasParks = Boolean(flags.parksAndSports);
   const hasAgriCoop = Boolean(flags.agriCoop);
   const hasCoopMarket = Boolean(flags.coopMarket);
+  const hasLuxuryLofts = Boolean(flags.luxuryLofts);
+  const hasChains = Boolean(flags.franchiseChains);
+  const hasMakers = Boolean(flags.makersGuild);
+  const hasWarehouses = Boolean(flags.corpWarehouses);
+  const hasWetlands = Boolean(flags.wetlandsRestored);
+  const hasEnterpriseTowers = Boolean(flags.enterpriseTowers);
 
-  // Target fractions of houses/shops thriving vs boarded
-  const thriveScore = (vitality - 35) / 55; // ~0 at 35, ~1 at 90
-  const decayPressure = Math.max(0, (54 - vitality) / 42); // 0 above 54, approaches 1 near 12
+  const thriveScore = (vitality - 36) / 54;
+  const decayPressure = Math.max(0, (55 - vitality) / 44);
   const solarFraction = hasSolarCoop
-    ? Math.min(0.88, 0.45 + f.localOwnership * 0.005)
-    : Math.max(0, (f.localOwnership - 30) * 0.01);
+    ? Math.min(0.88, 0.48 + f.localOwnership * 0.005)
+    : Math.max(0, (f.localOwnership - 28) * 0.01);
+
+  // Growth fraction determines how many expansion lots fill in with new buildings!
+  const growthFill = Math.max(0, Math.min(1, (state.population - 11400) / 14500 + (vitality - 52) / 95));
 
   const summary = {
+    roadsCount,
+    activeBuildings: 0,
+    landmarksBuilt: 0,
+    underConstruction: 0,
+    demolishedOrEmpty: 0,
     housesTotal: 0,
     housesVibrant: 0,
     housesBoarded: 0,
@@ -303,11 +485,18 @@ export function evolveTown(town, state) {
     shopsShuttered: 0,
     solarRoofs: 0,
     buildingsUpgraded: 0,
+    plattedNewLots: 0,
   };
 
   for (const tile of town.tiles) {
     const lot = tile.lot;
     if (!lot) continue;
+
+    const key = `${tile.u},${tile.v}`;
+    const prevMeta = state.tileMeta[key];
+    let spotPriority = 1;
+    let spotTone = 'growth';
+    let spotLabel = '';
 
     if (lot.role === 'tech_plateau') {
       if (hasKeystone) {
@@ -317,294 +506,749 @@ export function evolveTown(town, state) {
           lot.owner = flags.equityDeal ? 'shared' : 'keystone';
           lot.cooling = flags.dcClosedLoop ? 'closed' : 'river';
           lot.power = flags.dcSolarPowered ? 'solar' : 'gas';
+          lot.archetype = `${lot.owner}_${lot.cooling}_${lot.power}`;
           lot.condition = flags.dcGasTurbines ? 'smoky' : 'active';
           lot.label = flags.equityDeal
             ? 'Cedar Ridge Compute Campus (Shared)'
             : 'Keystone Compute Campus';
-          const coolStr = flags.dcClosedLoop ? 'Closed-loop cooled' : 'Drawing heavy river water';
+          const coolStr = flags.dcClosedLoop ? 'Closed-loop cooled' : 'Evaporative river cooling';
           const pwrStr = flags.dcSolarPowered ? 'Solar microgrid' : 'Gas turbines humming';
           const ownStr = flags.equityDeal ? 'Town holds equity stake' : '100% Keystone-owned';
           lot.statusText = `${ownStr} · ${coolStr} · ${pwrStr}`;
+          summary.activeBuildings++;
+          if (lot.slotIndex === 0) summary.landmarksBuilt++;
+          spotPriority = 10;
+          spotTone = flags.equityDeal ? 'coop' : 'corp';
+          spotLabel = flags.equityDeal ? 'Shared Compute Campus' : 'Keystone Campus';
         } else {
           lot.level = 0;
           lot.owner = 'nature';
+          lot.archetype = 'woods';
           lot.label = 'Cedar Ridge Buffer Woods';
           lot.statusText = 'Protected treeline between campus and town';
         }
       } else {
         lot.level = 0;
         lot.owner = 'nature';
+        lot.archetype = 'woods';
         lot.cooling = 'none';
         lot.power = 'none';
         lot.label = flags.keystoneLeft ? 'Cedar Ridge Preserve' : 'Cedar Ridge Overlook';
         lot.statusText = flags.keystoneLeft
-          ? 'Keystone walked away · wooded hillside remains untouched'
+          ? 'Keystone walked away · wooded hillside stays untouched'
           : 'Proposed ridge site overlooking the valley';
       }
-      continue;
-    }
-
-    if (lot.role === 'coop_site') {
-      if (flags.coopCompute) {
+    } else if (lot.role === 'energy_site') {
+      if (flags.dieselEmergency) {
+        lot.level = 2;
+        lot.owner = 'keystone';
+        lot.archetype = 'diesel_yard';
+        lot.condition = 'smoky';
+        lot.label = 'Emergency Diesel Generator Yard';
+        lot.statusText = 'Containerized diesel gensets · heavy exhaust & drone';
+        summary.activeBuildings++;
+        if (lot.slotIndex === 0) summary.landmarksBuilt++;
+        spotPriority = 9;
+        spotTone = 'warn';
+        spotLabel = 'Diesel Generators';
+      } else if (hasSolarCoop) {
+        lot.level = 2;
+        lot.owner = 'coop';
+        lot.archetype = 'solar_field';
+        lot.condition = 'vibrant';
+        lot.solar = true;
+        lot.label = lot.slotIndex === 2 ? 'Town Megapack Battery Bank' : 'Municipal Solar Microgrid Field';
+        lot.statusText = 'Resident-owned solar arrays + grid-scale battery storage';
+        summary.activeBuildings++;
+        summary.solarRoofs++;
+        if (lot.slotIndex === 0) summary.landmarksBuilt++;
+        spotPriority = 9;
+        spotTone = 'coop';
+        spotLabel = 'Solar Microgrid & Batteries';
+      } else if (flags.gasUtilityLock) {
+        lot.level = 2;
+        lot.owner = 'keystone';
+        lot.archetype = 'gas_peaker';
+        lot.condition = 'smoky';
+        lot.label = 'Valley Natural Gas Peaker';
+        lot.statusText = '15-year utility gas turbines · rising bills & haze';
+        summary.activeBuildings++;
+        if (lot.slotIndex === 0) summary.landmarksBuilt++;
+        spotPriority = 9;
+        spotTone = 'corp';
+        spotLabel = 'Gas Peaker Station';
+      } else {
+        lot.level = 0;
+        lot.owner = 'nature';
+        lot.archetype = 'meadow';
+        lot.condition = 'good';
+        lot.label = 'South Ridge Meadow';
+        lot.statusText = 'Open sunny pasture near the valley substation';
+      }
+    } else if (lot.role === 'coop_site') {
+      if (hasCoopCompute) {
         lot.level = milestone >= 2 ? 3 : 2;
         lot.owner = 'coop';
-        lot.condition = vitality >= 50 ? 'vibrant' : 'good';
+        lot.archetype = 'coop_commons';
+        lot.condition = vitality >= 48 ? 'vibrant' : 'good';
         lot.solar = true;
         lot.label = 'Valley Co-op Compute Commons';
         lot.statusText = hasDividend
           ? 'Resident-owned AI hall · paying monthly Valley Dividends'
           : 'Resident-owned compute hall · open models & local tools';
-      } else if (flags.coopComputeSmall) {
+        summary.activeBuildings++;
+        summary.solarRoofs++;
+        if (lot.slotIndex === 0) summary.landmarksBuilt++;
+        spotPriority = 10;
+        spotTone = 'coop';
+        spotLabel = 'Co-op Compute Hall';
+      } else if (hasCoopSmall) {
         lot.level = 2;
         lot.owner = 'coop';
+        lot.archetype = 'coop_annex';
         lot.condition = 'good';
         lot.solar = hasSolarCoop;
         lot.label = 'Library Compute Annex';
         lot.statusText = 'Modest town-run AI racks & public terminals';
-      } else if (vitality < 42) {
+        summary.activeBuildings++;
+        if (lot.slotIndex === 0) summary.landmarksBuilt++;
+        spotPriority = 8;
+        spotTone = 'coop';
+        spotLabel = 'Library Compute Annex';
+      } else if (vitality < 30) {
+        lot.level = 0;
+        lot.owner = 'vacant';
+        lot.archetype = 'ruin';
+        lot.condition = 'ruin';
+        lot.label = 'Collapsed Rail Shed';
+        lot.statusText = 'Abandoned brick walls & weeds';
+        summary.demolishedOrEmpty++;
+      } else if (vitality < 45) {
         lot.level = 1;
         lot.owner = 'vacant';
+        lot.archetype = 'rail_shed';
         lot.condition = 'boarded';
         lot.label = 'Shuttered Rail Shed';
-        lot.statusText = 'Empty brick depot · weeds through the siding';
+        lot.statusText = 'Empty brick depot · boarded doors';
+        summary.activeBuildings++;
       } else {
         lot.level = 1;
         lot.owner = 'town';
+        lot.archetype = 'rail_shed';
         lot.condition = 'worn';
         lot.label = 'Old Rail Shed';
         lot.statusText = 'Town-owned depot awaiting community investment';
+        summary.activeBuildings++;
       }
-      continue;
-    }
-
-    if (lot.role === 'depot') {
+    } else if (lot.role === 'depot') {
       if (hasCoopRobots) {
         lot.level = milestone >= 2 ? 3 : 2;
         lot.owner = 'coop';
+        lot.archetype = 'robot_coop';
         lot.condition = 'vibrant';
-        lot.solar = hasSolarCoop || f.localOwnership >= 40;
+        lot.solar = hasSolarCoop || f.localOwnership >= 38;
         lot.label = 'Worker-Owned Robot Co-op';
         lot.statusText = 'Local tradespeople own & dispatch framing and repair bots';
+        summary.activeBuildings++;
+        if (lot.slotIndex === 0) summary.landmarksBuilt++;
+        spotPriority = 9;
+        spotTone = 'coop';
+        spotLabel = 'Robot Co-op Workshop';
+      } else if (hasWarehouses) {
+        lot.level = 2;
+        lot.owner = 'keystone';
+        lot.archetype = 'corp_warehouse';
+        lot.condition = 'active';
+        lot.solar = false;
+        lot.label = 'Automated Freight Warehouse';
+        lot.statusText = 'Windowless logistics hub · barely a dozen human guards';
+        summary.activeBuildings++;
+        if (lot.slotIndex === 0) summary.landmarksBuilt++;
+        spotPriority = 8;
+        spotTone = 'corp';
+        spotLabel = 'Automated Warehouse';
       } else if (hasCorpRobots) {
         lot.level = 2;
         lot.owner = 'keystone';
+        lot.archetype = 'robot_corp';
         lot.condition = flags.unionStrike ? 'tense' : 'active';
         lot.solar = false;
         lot.label = 'Keystone Automation Yard';
         lot.statusText = 'Corporate-leased robot fleet · profits leave the valley';
-      } else if (vitality < 44) {
+        summary.activeBuildings++;
+        if (lot.slotIndex === 0) summary.landmarksBuilt++;
+        spotPriority = 9;
+        spotTone = 'corp';
+        spotLabel = 'Keystone Robot Yard';
+      } else if (hasMakers) {
+        lot.level = 2;
+        lot.owner = 'coop';
+        lot.archetype = 'makers_guild';
+        lot.condition = 'vibrant';
+        lot.solar = true;
+        lot.label = 'Civic Makers & Repair Guild';
+        lot.statusText = 'Displaced machinists rebuilding homes, solar & local gear';
+        summary.activeBuildings++;
+        if (lot.slotIndex === 0) summary.landmarksBuilt++;
+        spotPriority = 9;
+        spotTone = 'coop';
+        spotLabel = 'Makers & Repair Guild';
+      } else if (vitality < 30) {
+        lot.level = 0;
+        lot.owner = 'vacant';
+        lot.archetype = 'ruin';
+        lot.condition = 'ruin';
+        lot.label = 'Demolished Machine Shop';
+        lot.statusText = 'Rusted steel ribs & broken slab';
+        summary.demolishedOrEmpty++;
+      } else if (vitality < 45) {
         lot.level = 1;
         lot.owner = 'vacant';
+        lot.archetype = 'machine_shop';
         lot.condition = 'boarded';
         lot.label = 'Closed Machine Shop';
-        lot.statusText = 'Laid off last winter · padlocked bays';
+        lot.statusText = 'Padlocked bays · weeds in the drive';
+        summary.activeBuildings++;
       } else {
         lot.level = 1;
         lot.owner = 'resident';
+        lot.archetype = 'machine_shop';
         lot.condition = 'good';
         lot.label = 'Mill St. Machine Shop';
         lot.statusText = 'Independent repair & fabrication bay';
+        summary.activeBuildings++;
       }
-      continue;
-    }
-
-    if (lot.role === 'civic_square') {
-      lot.solar = hasSolarCoop || f.localOwnership >= 45;
-      if (hasCivicHall || vitality >= 68) {
+    } else if (lot.role === 'civic_square') {
+      lot.solar = hasSolarCoop || f.localOwnership >= 42;
+      if (hasStorage && (lot.slotIndex === 1 || lot.slotIndex === 2)) {
+        lot.level = 2;
+        lot.owner = 'keystone';
+        lot.archetype = 'storage_units';
+        lot.condition = 'worn';
+        lot.label = 'Valley Self-Storage Units';
+        lot.statusText = 'Windowless beige storage bays beside the quiet square';
+        summary.activeBuildings++;
+        if (lot.slotIndex === 1) summary.landmarksBuilt++;
+        spotPriority = 9;
+        spotTone = 'warn';
+        spotLabel = 'Self-Storage Units';
+      } else if (hasCorpEvent && lot.slotIndex === 0) {
+        lot.level = 3;
+        lot.owner = 'keystone';
+        lot.archetype = 'corp_conference';
+        lot.condition = 'active';
+        lot.label = 'Valley Glass Event Center';
+        lot.statusText = 'Corporate-built mirrored conference cube';
+        summary.activeBuildings++;
+        summary.landmarksBuilt++;
+        spotPriority = 9;
+        spotTone = 'corp';
+        spotLabel = 'Glass Event Center';
+      } else if (hasCivicHall) {
         lot.level = milestone >= 2 ? 3 : 2;
-        lot.condition = 'vibrant';
         lot.owner = 'town';
-        lot.label = lot.slotIndex === 0 ? 'Cedar Valley Commons Hall' : 'Town Square Market';
-        lot.statusText = hasCivicHall
-          ? 'Neighbor-built workshops, repair cafés & bustling plaza'
-          : 'Crowded plaza · music, benches & shaded trees';
+        lot.archetype = 'commons_hall';
+        lot.condition = 'vibrant';
+        lot.label = lot.slotIndex === 0 ? 'Cedar Valley Commons Hall' : 'Town Square Market Plaza';
+        lot.statusText = 'Neighbor-built timber workshops, repair cafés & bustling tents';
+        summary.activeBuildings++;
+        if (lot.slotIndex === 0) summary.landmarksBuilt++;
+        spotPriority = 9;
+        spotTone = 'coop';
+        spotLabel = 'Valley Commons Hall';
       } else if (vitality < 44) {
         lot.level = 1;
+        lot.owner = 'town';
+        lot.archetype = 'town_hall';
         lot.condition = 'worn';
-        lot.owner = 'town';
         lot.label = lot.slotIndex === 0 ? 'Quiet Town Hall' : 'Empty Town Square';
-        lot.statusText = 'Few footsteps · dry fountain & peeling paint';
+        lot.statusText = 'Dry fountain · peeling paint & empty benches';
+        summary.activeBuildings++;
       } else {
-        lot.level = 2;
-        lot.condition = 'good';
+        lot.level = vitality >= 68 ? 2 : 1;
         lot.owner = 'town';
+        lot.archetype = 'town_hall';
+        lot.condition = vitality >= 68 ? 'vibrant' : 'good';
         lot.label = lot.slotIndex === 0 ? 'Cedar Valley Town Hall' : 'Town Square';
-        lot.statusText = 'Civic green at the heart of Main Street';
+        lot.statusText = vitality >= 68 ? 'Busy civic green · neighbors gathering' : 'Civic green at the heart of Main Street';
+        summary.activeBuildings++;
       }
-      continue;
-    }
-
-    if (lot.role === 'school') {
+    } else if (lot.role === 'school') {
       lot.solar = hasSolarCoop || f.localOwnership >= 40;
       if (flags.schoolLocalAi) {
         lot.level = 3;
-        lot.condition = 'vibrant';
         lot.owner = 'town';
+        lot.archetype = 'school_open_ai';
+        lot.condition = 'vibrant';
         lot.label = 'Cedar Valley High (Open AI Wing)';
         lot.statusText = 'Public school · open-source tutors on local compute';
+        summary.activeBuildings++;
+        if (lot.slotIndex === 0) summary.landmarksBuilt++;
+        spotPriority = 8;
+        spotTone = 'coop';
+        spotLabel = 'Open-AI School Wing';
       } else if (flags.schoolAiData) {
         lot.level = 2;
-        lot.condition = 'good';
         lot.owner = 'shared';
-        lot.label = 'Cedar Valley High (Helix Tablets)';
-        lot.statusText = 'Free Helix AI tutors · student data licensed externally';
-      } else if (vitality < 42) {
-        lot.level = 1;
-        lot.condition = 'worn';
-        lot.owner = 'town';
-        lot.label = 'Cedar Valley High';
-        lot.statusText = 'Shrinking enrollment · aging classrooms';
-      } else {
-        lot.level = 2;
+        lot.archetype = 'school_helix';
         lot.condition = 'good';
+        lot.label = 'Cedar Valley High (Helix Pavilion)';
+        lot.statusText = 'Free Helix AI tablets · student data licensed externally';
+        summary.activeBuildings++;
+        if (lot.slotIndex === 0) summary.landmarksBuilt++;
+        spotPriority = 8;
+        spotTone = 'corp';
+        spotLabel = 'Helix School Pavilion';
+      } else {
+        lot.level = vitality < 42 ? 1 : 2;
         lot.owner = 'town';
-        lot.label = 'Cedar Valley High';
-        lot.statusText = 'Public school · human-led classrooms';
+        lot.archetype = 'school_base';
+        lot.condition = vitality < 42 ? 'worn' : 'good';
+        lot.label = 'Cedar Valley High School';
+        lot.statusText = vitality < 42 ? 'Shrinking enrollment · aging classrooms' : 'Public school · human-led classrooms';
+        summary.activeBuildings++;
       }
-      continue;
-    }
-
-    if (lot.role === 'clinic') {
+    } else if (lot.role === 'clinic') {
       lot.solar = hasSolarCoop;
       if (hasHybridClinic) {
         lot.level = 3;
-        lot.condition = 'vibrant';
         lot.owner = 'coop';
+        lot.archetype = 'hybrid_clinic';
+        lot.condition = 'vibrant';
         lot.label = 'Valley Healing & Care Clinic';
         lot.statusText = 'Local nurses + open AI diagnostics · thriving community care';
+        summary.activeBuildings++;
+        if (lot.slotIndex === 0) summary.landmarksBuilt++;
+        spotPriority = 9;
+        spotTone = 'coop';
+        spotLabel = 'Healing & Care Clinic';
       } else if (hasAiOnlyClinic) {
         lot.level = 2;
-        lot.condition = 'active';
         lot.owner = 'keystone';
-        lot.label = 'Helix Kiosk Wellness Pod';
-        lot.statusText = 'Automated AI therapy booths · no nurses on staff';
-      } else if (vitality < 44) {
+        lot.archetype = 'ai_kiosk';
+        lot.condition = 'active';
+        lot.label = 'Helix AI Therapy Pods';
+        lot.statusText = 'Automated mental health kiosks · no nurses on staff';
+        summary.activeBuildings++;
+        if (lot.slotIndex === 0) summary.landmarksBuilt++;
+        spotPriority = 8;
+        spotTone = 'corp';
+        spotLabel = 'Helix AI Kiosks';
+      } else if (hasParks) {
+        lot.level = 2;
+        lot.owner = 'town';
+        lot.archetype = 'soccer_park';
+        lot.condition = 'vibrant';
+        lot.label = 'Valley Youth Soccer Park';
+        lot.statusText = 'Floodlit neighborhood pitch & walking paths';
+        summary.activeBuildings++;
+        if (lot.slotIndex === 0) summary.landmarksBuilt++;
+        spotPriority = 8;
+        spotTone = 'coop';
+        spotLabel = 'Youth Soccer Park';
+      } else if (vitality < 35) {
         lot.level = 1;
-        lot.condition = 'boarded';
         lot.owner = 'vacant';
+        lot.archetype = 'clinic_small';
+        lot.condition = 'boarded';
         lot.label = 'Closed Clinic Annex';
-        lot.statusText = 'Underfunded · nearest hospital is 30 miles out';
+        lot.statusText = 'Boarded clinic · nearest hospital 30 miles out';
+        summary.activeBuildings++;
       } else {
         lot.level = 1;
-        lot.condition = 'good';
         lot.owner = 'town';
+        lot.archetype = 'clinic_small';
+        lot.condition = 'good';
         lot.label = 'Valley Health Corner';
         lot.statusText = 'Small town clinic & pharmacy';
+        summary.activeBuildings++;
       }
-      continue;
-    }
-
-    if (lot.role === 'farm_barn' || lot.role === 'farm_field') {
-      lot.greenhouse = hasAgriCoop && lot.seed > 0.35;
+    } else if (lot.role === 'wetland_bank') {
+      if (hasWetlands) {
+        lot.level = 2;
+        lot.owner = 'town';
+        lot.archetype = 'wetland_park';
+        lot.condition = 'vibrant';
+        lot.label = 'Cedar River Wetland Boardwalk';
+        lot.statusText = 'Restored willow wetlands, trails & aquifer recharge';
+        if (lot.slotIndex === 5) summary.landmarksBuilt++;
+        spotPriority = 7;
+        spotTone = 'coop';
+        spotLabel = 'Riverfront Wetlands';
+      } else {
+        lot.level = 0;
+        lot.owner = 'nature';
+        lot.archetype = 'bank';
+        lot.condition = f.energyWater < 45 ? 'parched' : 'good';
+        lot.label = 'Cedar Riverbank';
+        lot.statusText = f.energyWater < 45 ? 'Dry silted shoreline' : 'Grassy river edge';
+      }
+    } else if (lot.role === 'farm_barn' || lot.role === 'farm_field') {
+      lot.greenhouse = hasAgriCoop && lot.seed > 0.32;
       if (f.energyWater < 40 || flags.farmsCutOff) {
         lot.level = 1;
-        lot.condition = 'parched';
         lot.owner = 'resident';
-        lot.statusText = 'Low river wells · dry soil & shrinking harvest';
-      } else if (hasAgriCoop && f.energyWater >= 55) {
+        lot.archetype = lot.role === 'farm_barn' ? 'barn_dry' : 'field_dry';
+        lot.condition = 'parched';
+        lot.statusText = 'Low river wells · parched earth & shrinking harvest';
+      } else if (hasAgriCoop && f.energyWater >= 52) {
         lot.level = 3;
-        lot.condition = 'vibrant';
         lot.owner = 'coop';
-        lot.statusText = 'Farmer-owned robot co-op · lush chemical-free harvest';
+        lot.archetype = lot.role === 'farm_barn' ? 'robot_barn' : lot.greenhouse ? 'greenhouse' : 'field_lush';
+        lot.condition = 'vibrant';
+        lot.label = lot.role === 'farm_barn' ? 'Farmers’ Robot Co-op Barn' : lot.greenhouse ? 'Valley Agri-Co-op Greenhouse' : lot.label;
+        lot.statusText = 'Farmer-owned robot co-op · glass greenhouses & clean runoff';
+        if (lot.slotIndex === 0) summary.landmarksBuilt++;
+        spotPriority = 8;
+        spotTone = 'coop';
+        spotLabel = 'Farmers’ Robot Co-op';
       } else if (flags.agriCorp) {
         lot.level = 2;
-        lot.condition = 'good';
         lot.owner = 'keystone';
+        lot.archetype = lot.role === 'farm_barn' ? 'agritech_silo' : 'field_corp';
+        lot.condition = 'good';
+        lot.label = lot.role === 'farm_barn' ? 'Agritech Industrial Silos' : 'Leased Corporate Monocrop';
         lot.statusText = 'Leased to agritech conglomerate · automated monocrop';
+        if (lot.slotIndex === 0) summary.landmarksBuilt++;
+        spotPriority = 7;
+        spotTone = 'corp';
+        spotLabel = 'Agritech Silos';
       } else {
         lot.level = 2;
-        lot.condition = f.energyWater >= 65 ? 'good' : 'worn';
         lot.owner = 'resident';
+        lot.archetype = lot.role === 'farm_barn' ? 'barn' : 'field';
+        lot.condition = f.energyWater >= 62 ? 'good' : 'worn';
         lot.statusText = 'Family valley farm fed by river wells';
       }
-      continue;
-    }
+      summary.activeBuildings++;
+    } else if (lot.role === 'commercial') {
+      const unlocked = lot.expansionRing <= targetRoadStage;
+      const shouldFill =
+        !lot.startsEmpty ||
+        (unlocked && (growthFill > lot.seed * 0.72 || hasCoopMarket || hasLuxuryLofts || hasChains || hasEnterpriseTowers));
 
-    if (lot.role === 'commercial') {
-      summary.shopsTotal++;
-      const threshold = lot.seed;
-      if (threshold < decayPressure * 0.92 && !hasCoopMarket) {
-        lot.level = 1;
-        lot.condition = 'boarded';
-        lot.owner = 'vacant';
+      if (!shouldFill) {
+        lot.level = 0;
+        lot.condition = 'empty';
+        lot.owner = 'nature';
+        lot.archetype = 'meadow';
         lot.solar = false;
-        lot.statusText = 'Shuttered storefront · for-lease sign in the dust';
-        summary.shopsShuttered++;
-      } else if (threshold < decayPressure * 0.55) {
-        lot.level = 1;
-        lot.condition = 'worn';
-        lot.owner = 'resident';
-        lot.solar = false;
-        lot.statusText = 'Quiet shop · hanging on through slow foot traffic';
-      } else if (thriveScore > threshold * 0.85 || (hasCoopMarket && threshold < 0.65)) {
-        lot.level = milestone >= 2 && lot.seed > 0.45 ? 4 : milestone >= 1 && lot.seed > 0.35 ? 3 : 2;
-        lot.condition = 'vibrant';
-        lot.owner = hasCoopMarket && lot.seed < 0.45 ? 'coop' : 'resident';
-        lot.solar = lot.seed < solarFraction;
-        lot.statusText = lot.owner === 'coop'
-          ? 'Co-op market & café · crowded sidewalks'
-          : lot.level >= 3
+        lot.label = 'Open Main St. Lot';
+        lot.statusText = 'Unbuilt grassy lot awaiting town growth';
+      } else {
+        summary.shopsTotal++;
+        if (lot.startsEmpty) summary.plattedNewLots++;
+
+        // Special decision-driven commercial landmarks on designated Main St. slots
+        if (hasEnterpriseTowers && lot.expansionRing === 2) {
+          lot.level = 4;
+          lot.owner = 'keystone';
+          lot.archetype = 'enterprise_tower';
+          lot.condition = 'active';
+          lot.solar = false;
+          lot.label = 'Enterprise Zone AI Tower';
+          lot.statusText = 'Gleaming corporate tower owned by outside capital';
+          summary.activeBuildings++;
+          summary.buildingsUpgraded++;
+          if (lot.slotIndex === 10) summary.landmarksBuilt++;
+          spotPriority = 9;
+          spotTone = 'corp';
+          spotLabel = 'Enterprise Tower';
+        } else if (hasLuxuryLofts && (lot.slotIndex === 2 || lot.slotIndex === 5)) {
+          lot.level = 4;
+          lot.owner = 'keystone';
+          lot.archetype = 'luxury_lofts';
+          lot.condition = 'active';
+          lot.solar = false;
+          lot.label = 'Investor Luxury Lofts';
+          lot.statusText = 'Tall glass investor condos replacing longtime Main St. shops';
+          summary.activeBuildings++;
+          summary.buildingsUpgraded++;
+          if (lot.slotIndex === 2) summary.landmarksBuilt++;
+          spotPriority = 9;
+          spotTone = 'corp';
+          spotLabel = 'Investor Luxury Lofts';
+        } else if (hasChains && (lot.slotIndex === 1 || lot.slotIndex === 4)) {
+          lot.level = 2;
+          lot.owner = 'keystone';
+          lot.archetype = 'chain_strip';
+          lot.condition = 'active';
+          lot.solar = false;
+          lot.label = 'National Franchise Strip';
+          lot.statusText = 'Big-box chain storefront · profits leave downtown';
+          summary.activeBuildings++;
+          if (lot.slotIndex === 1) summary.landmarksBuilt++;
+          spotPriority = 8;
+          spotTone = 'corp';
+          spotLabel = 'Franchise Chain Strip';
+        } else if (hasCoopMarket && (lot.slotIndex === 0 || lot.slotIndex === 3)) {
+          lot.level = milestone >= 2 ? 3 : 2;
+          lot.owner = 'coop';
+          lot.archetype = 'coop_market';
+          lot.condition = 'vibrant';
+          lot.solar = hasSolarCoop || true;
+          lot.label = 'Main St. Co-op Market Pavilion';
+          lot.statusText = 'Rent-capped stalls, local food makers & crowded sidewalks';
+          summary.activeBuildings++;
+          summary.shopsVibrant++;
+          summary.solarRoofs++;
+          if (lot.slotIndex === 0) summary.landmarksBuilt++;
+          spotPriority = 9;
+          spotTone = 'coop';
+          spotLabel = 'Main St. Co-op Market';
+        } else if (lot.seed < decayPressure * 0.45 && vitality < 28) {
+          lot.level = 0;
+          lot.condition = 'ruin';
+          lot.owner = 'vacant';
+          lot.archetype = 'ruin';
+          lot.solar = false;
+          lot.label = 'Demolished Storefront';
+          lot.statusText = 'Cleared rubble & cracked Main St. slab';
+          summary.shopsShuttered++;
+          summary.demolishedOrEmpty++;
+        } else if (lot.seed < decayPressure * 0.92 && !hasCoopMarket) {
+          lot.level = 1;
+          lot.condition = 'boarded';
+          lot.owner = 'vacant';
+          lot.archetype = 'shop';
+          lot.solar = false;
+          lot.statusText = 'Shuttered storefront · wooden boards & for-lease sign';
+          summary.shopsShuttered++;
+          summary.activeBuildings++;
+        } else if (lot.seed < decayPressure * 1.15) {
+          lot.level = 1;
+          lot.condition = 'worn';
+          lot.owner = 'resident';
+          lot.archetype = 'shop';
+          lot.solar = false;
+          lot.statusText = 'Quiet shop hanging on through slow foot traffic';
+          summary.activeBuildings++;
+        } else if (thriveScore > lot.seed * 0.78) {
+          const targetLvl =
+            milestone >= 3 && lot.seed > 0.3 ? 4 :
+            milestone >= 2 && lot.seed > 0.28 ? 3 :
+            milestone >= 1 && lot.seed > 0.45 ? 3 : 2;
+          lot.level = targetLvl;
+          lot.condition = 'vibrant';
+          lot.owner = hasCoopMarket && lot.seed < 0.4 ? 'coop' : 'resident';
+          lot.archetype = targetLvl >= 3 ? 'midrise_shop' : 'shop';
+          lot.solar = lot.seed < solarFraction;
+          lot.statusText = targetLvl >= 3
             ? 'Thriving Main Street mid-rise · bustling ground-floor shops'
-            : 'Locally owned shop · steady foot traffic & warm lights';
-        summary.shopsVibrant++;
-        if (lot.solar) summary.solarRoofs++;
-        if (lot.level >= 3) summary.buildingsUpgraded++;
-      } else {
-        lot.level = 2;
-        lot.condition = 'good';
-        lot.owner = 'resident';
-        lot.solar = lot.seed < solarFraction * 0.7;
-        lot.statusText = 'Locally owned Main Street business';
-        if (lot.solar) summary.solarRoofs++;
+            : 'Locally owned shop · bright awnings & busy sidewalks';
+          summary.activeBuildings++;
+          summary.shopsVibrant++;
+          if (lot.solar) summary.solarRoofs++;
+          if (targetLvl >= 3) summary.buildingsUpgraded++;
+        } else {
+          lot.level = 1;
+          lot.condition = 'good';
+          lot.owner = 'resident';
+          lot.archetype = 'shop';
+          lot.solar = lot.seed < solarFraction * 0.5;
+          lot.statusText = 'Locally owned Main Street business';
+          summary.activeBuildings++;
+          if (lot.solar) summary.solarRoofs++;
+        }
       }
-      continue;
+    } else if (lot.role === 'residential') {
+      const unlocked = lot.expansionRing <= targetRoadStage;
+      const ringBias = lot.expansionRing === 0 ? 0.15 : lot.expansionRing === 1 ? 0.24 : lot.expansionRing === 2 ? 0.45 : 0.68;
+      const shouldFill =
+        !lot.startsEmpty ||
+        (unlocked && (growthFill > ringBias + lot.seed * 0.25 || (hasLuxurySub && lot.expansionRing === 1 && lot.seed < 0.7) || (hasLandTrust && lot.expansionRing <= 2 && lot.seed < 0.65)));
+
+      const isRidgeBlock = tile.v <= 4 && tile.u <= 7;
+
+      if (!shouldFill) {
+        lot.level = 0;
+        lot.condition = 'empty';
+        lot.owner = 'nature';
+        lot.archetype = 'meadow';
+        lot.solar = false;
+        lot.garden = false;
+        lot.label = unlocked ? 'Platted Valley Lot' : 'Valley Meadow';
+        lot.statusText = unlocked ? 'Newly surveyed parcel ready for housing' : 'Open green meadow at the edge of town';
+      } else {
+        summary.housesTotal++;
+        if (lot.startsEmpty) summary.plattedNewLots++;
+
+        if (flags.ridgeBuyouts && isRidgeBlock) {
+          lot.level = 0;
+          lot.condition = 'vacant_weeds';
+          lot.owner = 'vacant';
+          lot.archetype = 'vacant_weeds';
+          lot.solar = false;
+          lot.garden = false;
+          lot.label = 'Keystone Buyout Lot';
+          lot.statusText = 'Home demolished after ridge noise buyout · tall weeds';
+          summary.housesBoarded++;
+          summary.demolishedOrEmpty++;
+        } else if (lot.seed < decayPressure * 0.42 && vitality < 28) {
+          lot.level = 0;
+          lot.condition = lot.seed < 0.18 ? 'vacant_weeds' : 'ruin';
+          lot.owner = 'vacant';
+          lot.archetype = lot.condition;
+          lot.solar = false;
+          lot.garden = false;
+          lot.label = lot.condition === 'ruin' ? 'Demolished Cottage Shell' : 'Overgrown Empty Lot';
+          lot.statusText = lot.condition === 'ruin'
+            ? 'Collapsed walls & debris after years of vacancy'
+            : 'Cracked foundation slab overgrown with weeds';
+          summary.housesBoarded++;
+          summary.demolishedOrEmpty++;
+        } else if (lot.seed < decayPressure * 0.88 || (flags.auctionLots && lot.seed < 0.35 && vitality < 50)) {
+          lot.level = 1;
+          lot.condition = 'boarded';
+          lot.owner = 'vacant';
+          lot.archetype = 'cottage';
+          lot.solar = false;
+          lot.garden = false;
+          lot.statusText = 'Boarded-up home · family moved away for work';
+          summary.housesBoarded++;
+          summary.activeBuildings++;
+        } else if (lot.seed < decayPressure * 1.15) {
+          lot.level = 1;
+          lot.condition = 'worn';
+          lot.owner = 'resident';
+          lot.archetype = 'cottage';
+          lot.solar = false;
+          lot.garden = false;
+          lot.statusText = 'Weathered home · tight household budget';
+          summary.activeBuildings++;
+        } else if (hasLuxurySub && lot.expansionRing >= 1 && lot.seed > 0.52) {
+          lot.level = 2;
+          lot.condition = 'active';
+          lot.owner = 'keystone';
+          lot.archetype = 'mcmansion';
+          lot.solar = lot.seed > 0.78;
+          lot.garden = false;
+          lot.label = 'Gated Investor Villa';
+          lot.statusText = 'Walled luxury cul-de-sac home owned by outside buyers';
+          summary.activeBuildings++;
+          if (lot.slotIndex % 9 === 0) summary.landmarksBuilt++;
+          spotPriority = 7;
+          spotTone = 'corp';
+          spotLabel = 'Luxury Subdivision';
+        } else if (thriveScore > lot.seed * 0.78 || (hasLandTrust && lot.seed < 0.6)) {
+          const denseBoost = milestone >= 3 ? 0.52 : milestone >= 2 ? 0.34 : milestone >= 1 ? 0.16 : 0;
+          const isApt = lot.expansionRing === 0 && lot.seed < denseBoost;
+          const isDuplex = !isApt && (lot.seed < 0.62 || milestone >= 1);
+          lot.level = isApt ? 3 : isDuplex ? 2 : 1;
+          lot.condition = 'vibrant';
+          lot.owner = hasLandTrust && lot.seed < 0.52 ? 'coop' : 'resident';
+          lot.archetype = isApt ? 'eco_apt' : lot.owner === 'coop' ? 'land_trust' : isDuplex ? 'duplex' : 'cottage';
+          lot.solar = lot.seed < solarFraction;
+          lot.garden = true;
+          lot.statusText = lot.owner === 'coop'
+            ? 'Community Land Trust home · permanently affordable & solar'
+            : isApt
+              ? 'Timber & glass neighborhood mid-rise · rooftop garden'
+              : lot.solar
+                ? 'Solar-roofed family home · flowering yard'
+                : 'Thriving neighborhood home';
+          summary.activeBuildings++;
+          summary.housesVibrant++;
+          if (lot.solar) summary.solarRoofs++;
+          if (lot.level >= 2) summary.buildingsUpgraded++;
+          if (hasLandTrust && lot.owner === 'coop') {
+            spotPriority = 7;
+            spotTone = 'coop';
+            spotLabel = 'Land Trust Cottages';
+          }
+        } else {
+          lot.level = lot.seed > 0.68 && milestone >= 1 ? 2 : 1;
+          lot.condition = 'good';
+          lot.owner = 'resident';
+          lot.archetype = lot.level >= 2 ? 'duplex' : 'cottage';
+          lot.solar = lot.seed < solarFraction * 0.55;
+          lot.garden = lot.seed > 0.45;
+          lot.statusText = 'Resident-owned family home';
+          summary.activeBuildings++;
+          if (lot.solar) summary.solarRoofs++;
+        }
+      }
     }
 
-    if (lot.role === 'residential') {
-      summary.housesTotal++;
-      const threshold = lot.seed;
-      if (threshold < decayPressure * 0.88) {
-        lot.level = 1;
-        lot.condition = 'boarded';
-        lot.owner = 'vacant';
-        lot.solar = false;
-        lot.garden = false;
-        lot.statusText = 'Boarded-up home · family moved out for work';
-        summary.housesBoarded++;
-      } else if (threshold < decayPressure * 1.18) {
-        lot.level = 1;
-        lot.condition = 'worn';
-        lot.owner = 'resident';
-        lot.solar = false;
-        lot.garden = false;
-        lot.statusText = 'Tight household budget · peeling porch paint';
-      } else if (thriveScore > threshold * 0.82) {
-        const denseBoost = milestone >= 3 ? 0.55 : milestone >= 2 ? 0.35 : milestone >= 1 ? 0.18 : 0;
-        lot.level = lot.seed < denseBoost ? 3 : 2;
-        lot.condition = 'vibrant';
-        lot.owner = hasLandTrust && lot.seed < 0.45 ? 'coop' : 'resident';
-        lot.solar = lot.seed < solarFraction;
-        lot.garden = true;
-        lot.statusText = lot.owner === 'coop'
-          ? 'Community Land Trust home · permanently affordable'
-          : lot.solar
-            ? 'Solar-roofed family home · thriving neighborhood'
-            : 'Well-kept family home · flowering yard';
-        summary.housesVibrant++;
-        if (lot.solar) summary.solarRoofs++;
-        if (lot.level >= 3) summary.buildingsUpgraded++;
+    // Track construction / teardown transitions cleanly per tile!
+    const sig = getLotSignature(lot);
+    if (isInit || !prevMeta) {
+      state.tileMeta[key] = {
+        sig,
+        level: lot.level,
+        archetype: lot.archetype,
+        buildMonthsLeft: 0,
+        buildTotal: 0,
+        phase: 'done',
+      };
+    } else if (prevMeta.sig !== sig) {
+      const wasEmptyOrLower =
+        (prevMeta.level === 0 && lot.level > 0) ||
+        (lot.level > prevMeta.level) ||
+        (prevMeta.archetype !== lot.archetype && lot.level > 0);
+      const isTeardown =
+        (prevMeta.level > 0 && lot.level === 0 && (lot.condition === 'ruin' || lot.condition === 'vacant_weeds'));
+
+      if (wasEmptyOrLower) {
+        const isBig = lot.level >= 3 || ['tech_plateau', 'coop_site', 'depot', 'energy_site', 'civic_square', 'clinic'].includes(lot.role);
+        const total = isBig ? 3 : 2;
+        state.tileMeta[key] = {
+          sig,
+          level: lot.level,
+          archetype: lot.archetype,
+          buildMonthsLeft: total,
+          buildTotal: total,
+          phase: 'constructing',
+        };
+        changedSpots.push({
+          u: tile.u,
+          v: tile.v,
+          priority: spotPriority + (isBig ? 2 : 0),
+          tone: spotTone,
+          label: spotLabel || lot.label,
+        });
+      } else if (isTeardown) {
+        state.tileMeta[key] = {
+          sig,
+          level: lot.level,
+          archetype: lot.archetype,
+          buildMonthsLeft: 1,
+          buildTotal: 1,
+          phase: 'teardown',
+        };
+        changedSpots.push({
+          u: tile.u,
+          v: tile.v,
+          priority: 4,
+          tone: 'warn',
+          label: lot.label,
+        });
       } else {
-        lot.level = threshold > 0.65 && milestone >= 1 ? 2 : 1;
-        lot.condition = 'good';
-        lot.owner = 'resident';
-        lot.solar = lot.seed < solarFraction * 0.6;
-        lot.garden = lot.seed > 0.4;
-        lot.statusText = 'Resident-owned family home';
-        if (lot.solar) summary.solarRoofs++;
+        state.tileMeta[key] = {
+          sig,
+          level: lot.level,
+          archetype: lot.archetype,
+          buildMonthsLeft: prevMeta.buildMonthsLeft || 0,
+          buildTotal: prevMeta.buildTotal || 0,
+          phase: prevMeta.buildMonthsLeft > 0 ? prevMeta.phase : 'done',
+        };
       }
+    }
+
+    // Attach current construction state onto the live lot object for the renderer
+    const curMeta = state.tileMeta[key];
+    lot.phase = curMeta.phase;
+    lot.buildMonthsLeft = curMeta.buildMonthsLeft;
+    lot.buildTotal = curMeta.buildTotal;
+    lot.buildProgress = curMeta.buildTotal > 0 && curMeta.buildMonthsLeft > 0
+      ? 1 - curMeta.buildMonthsLeft / (curMeta.buildTotal + 0.35)
+      : 1;
+    if (lot.phase === 'constructing') {
+      summary.underConstruction++;
     }
   }
 
   town.summary = summary;
-  return summary;
+  changedSpots.sort((a, b) => b.priority - a.priority);
+  return { summary, changedSpots };
 }
