@@ -593,16 +593,21 @@ Game.prototype.handleTool = function(data) {
   var layer = this.simulation.afterlight;
 
   // Afterlight: later-tier buildings wait for their discovery; cheap solar halves the solar farm's price
+  var showErr = function(msg) {
+    if (this.alUI && this.alUI.flashToolError) this.alUI.flashToolError(msg);
+    else $('#toolOutput').text(msg);
+  }.bind(this);
   if (!layer.isUnlocked(toolName)) {
-    $('#toolOutput').text(toolName === 'fusion' ? 'Fusion has not been invented yet' :
-                          toolName === 'dcCoop' ? 'A town-owned data center needs a co-op bond first' : 'Needs the Cure discovery first');
+    showErr(toolName === 'fusion' ? 'Fusion has not been invented yet' :
+            toolName === 'dcCoop' ? 'A town-owned data center needs a co-op bond first' : 'Needs the Cure discovery first');
     return;
   }
   if (toolName === 'solar' && layer.toolCostMultiplier('solar') < 1)
     tool = this.inputStatus.gameTools.solarCheap;
   if (toolName === 'dcHelix' || toolName === 'depotHelix') {
     if (!layer.s.policies.helixExpansion) {
-      $('#toolOutput').text('City Hall has blocked new Helix construction');
+      showErr(layer.festus() ? (toolName === 'dcHelix' ? 'Keystone builds through negotiated deals, not the toolbar' : 'City Hall does not build Keystone robot depots')
+                             : 'City Hall has blocked new ' + layer.dev().short + ' construction');
       return;
     }
   }
@@ -616,15 +621,16 @@ Game.prototype.handleTool = function(data) {
   tool.modifyIfEnoughFunding(budget);
   switch (tool.result) {
     case tool.TOOLRESULT_NEEDS_BULLDOZE:
-      $('#toolOutput').text(Text.toolMessages.needsDoze);
+      showErr(Text.toolMessages.needsDoze);
       break;
 
     case tool.TOOLRESULT_NO_MONEY:
-      $('#toolOutput').text(Text.toolMessages.noMoney);
+      showErr(Text.toolMessages.noMoney);
       break;
 
     default:
-      $('#toolOutput').html('Tools');
+      if (this.alUI && this.alUI.updateToolInfo) this.alUI.updateToolInfo();
+      else $('#toolOutput').html('Tools');
   }
 };
 

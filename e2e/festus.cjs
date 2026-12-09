@@ -705,6 +705,19 @@ const months = async (page, n) => {
       fail('Empty lot query wrong: ' + JSON.stringify(qTide.lot));
     if (qTide.res.title !== 'Residential block' || !/Residents & local/.test(qTide.res.card) || !qTide.res.classicVis)
       fail('Residential block query wrong: ' + JSON.stringify(qTide.res));
+    // Active-tool readout pill: hidden when idle, live discounted real-dollar cost, Keystone wording, re-click clears
+    await pg.evaluate(() => __AL.game.inputStatus.clearTool());
+    const idleHide = await pg.evaluate(() => document.getElementById('toolInfo').classList.contains('hidden'));
+    await pg.click('#residentialButton');
+    const resPill = await pg.evaluate(() => document.getElementById('toolOutput').textContent);
+    await pg.click('#dcHelixButton');
+    const devPill = await pg.evaluate(() => ({ text: document.getElementById('toolOutput').textContent, tip: document.getElementById('dcHelixButton').getAttribute('data-tip') }));
+    await pg.click('#dcHelixButton');
+    const retapCleared = await pg.evaluate(() => document.getElementById('toolInfo').classList.contains('hidden') && __AL.game.inputStatus.toolName === null);
+    console.log('tool pill', JSON.stringify({ idleHide, resPill, devPill, retapCleared }));
+    if (!idleHide || !/Homes \(R\)/.test(resPill) || !/50% off/.test(resPill)) fail('active-tool pill missing live discounted Festus readout: ' + resPill);
+    if (!/Keystone/.test(devPill.text) || /Helix/i.test(devPill.text + devPill.tip)) fail('Festus developer button still mentions Helix: ' + JSON.stringify(devPill));
+    if (!retapCleared) fail('re-clicking the active tool button did not clear the tool');
     if (run.errors.length) fail('console errors (tide run):\n' + run.errors.join('\n'));
     await pg.close();
   }

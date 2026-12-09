@@ -254,6 +254,14 @@ var canvasClickHandler = function(e) {
 
 
 var toolButtonHandler = function(e) {
+  var btn = e.currentTarget || e.target;
+  // Aftersight: re-tapping the selected tool clears it (helpful on phones where there is no Esc key)
+  if ($(btn).hasClass('selected')) {
+    this.clearTool();
+    e.preventDefault();
+    return;
+  }
+
   // Remove highlight from last tool button
   $('.selected').each(function() {
     $(this).removeClass('selected');
@@ -261,14 +269,17 @@ var toolButtonHandler = function(e) {
   });
 
   // Add highlight
-  $(e.target).removeClass('unselected');
-  $(e.target).addClass('selected');
+  $(btn).removeClass('unselected');
+  $(btn).addClass('selected');
 
-  this.toolName = $(e.target).attr('data-tool');
-  this.toolWidth = $(e.target).attr('data-size');
+  this.toolName = $(btn).attr('data-tool');
+  this.toolWidth = $(btn).attr('data-size');
   this.currentTool = this.gameTools[this.toolName];
-  this.toolColour = $(e.target).attr('data-colour');
-  $(toolOutputID).html('Tools');
+  this.toolColour = $(btn).attr('data-colour');
+  if (this.onToolChange)
+    this.onToolChange(this.toolName);
+  else
+    $(toolOutputID).html('Tools');
 
   if (this.toolName !== 'query') {
     $(this.canvasID).removeClass('helpPointer');
@@ -291,15 +302,16 @@ InputStatus.prototype.speedChangeHandler = function(e) {
 
 
 InputStatus.prototype.clearTool = function() {
-  if (this.toolName === 'query') {
-    $(this.canvasID).removeClass('helpPointer');
-    $(this.canvasID).addClass('pointer');
-  }
+  $(this.canvasID).removeClass('helpPointer pointer');
 
+  this.toolName = null;
   this.currentTool = null;
   this.toolWidth = 0;
   this.toolColour = '';
-  $('.selected').removeClass('selected');
+  $('.selected').removeClass('selected').addClass('unselected');
+  // Aftersight: let the UI hide the active-tool bar when no tool is selected
+  if (this.onToolChange)
+    this.onToolChange(null);
 };
 
 
