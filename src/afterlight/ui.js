@@ -8,7 +8,7 @@ import $ from "jquery";
 import { TOOL_CLICKED } from '../messages.ts';
 
 import { makeP, box, quad, line, tree, poly, cylinder } from './iso/art.js';
-import { money, moneyText, buildText, zoneScale } from './money.js';
+import { money, moneyText, buildText, buildScale, zoneScale } from './money.js';
 import * as B from './iso/buildings.js';
 
 // ---- toolbar icons: tiny iso renders of what each tool builds ----
@@ -98,6 +98,67 @@ function renderIcons() {
 var commas = function(n) { return ('' + Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ','); };
 var esc = function(t) { return $('<div>').text(t == null ? '' : '' + t).html(); };
 
+var TOOL_COST = {
+  bulldozer: 1, road: 10, rail: 20, wire: 5, park: 10,
+  residential: 100, commercial: 100, industrial: 100,
+  police: 500, fire: 500, stadium: 5000, port: 3000, airport: 10000,
+  coal: 3000, nuclear: 5000, solar: 1500, lab: 1500,
+  dcHelix: 100, dcCoop: 4000, depotHelix: 100, depotCoop: 2500, clinic: 1200, fusion: 8000
+};
+
+function toolReadout(layer, toolName) {
+  if (!toolName) return null;
+  var festus = layer.festus(), dev = layer.dev().short;
+  var scale = buildScale();
+  var priceOf = function(name, full, zone) {
+    var base = TOOL_COST[name] || 0;
+    if (name === 'solar' && layer.toolCostMultiplier('solar') < 1) base = Math.round(base * layer.toolCostMultiplier('solar'));
+    var n = Math.max(1, Math.round(base * (full ? 1 : scale) * (zone ? zoneScale() : 1)));
+    var s = money(n);
+    if (!full && scale < 1) s += ' (' + Math.round((1 - scale) * 100) + '% off)';
+    return s;
+  };
+  switch (toolName) {
+    case 'query': return { text: 'Query \u00b7 inspect any building or lot', tone: 'neutral' };
+    case 'bulldozer': return { text: 'Bulldoze \u00b7 ' + priceOf('bulldozer') + '/tile', tone: 'neutral' };
+    case 'road': return { text: 'Road \u00b7 ' + priceOf('road') + '/tile', tone: 'neutral' };
+    case 'rail': return { text: 'Rail \u00b7 ' + priceOf('rail') + '/tile', tone: 'neutral' };
+    case 'wire': return { text: 'Power line \u00b7 ' + priceOf('wire') + '/tile', tone: 'neutral' };
+    case 'park': return { text: 'Park \u00b7 ' + priceOf('park'), tone: 'neutral' };
+    case 'residential': return { text: (festus ? 'Homes (R)' : 'Residential') + ' \u00b7 ' + priceOf('residential', false, true) + (festus ? ' \u00b7 8 houses/block' : ''), tone: 'neutral' };
+    case 'commercial': return { text: (festus ? 'Shops (C)' : 'Commercial') + ' \u00b7 ' + priceOf('commercial', false, true), tone: 'neutral' };
+    case 'industrial': return { text: (festus ? 'Factories (I)' : 'Industrial') + ' \u00b7 ' + priceOf('industrial', false, true), tone: 'neutral' };
+    case 'police': return { text: 'Police \u00b7 ' + priceOf('police'), tone: 'neutral' };
+    case 'fire': return { text: 'Fire \u00b7 ' + priceOf('fire'), tone: 'neutral' };
+    case 'stadium': return { text: 'Stadium \u00b7 ' + priceOf('stadium'), tone: 'neutral' };
+    case 'port': return { text: 'Seaport \u00b7 ' + priceOf('port'), tone: 'neutral' };
+    case 'airport': return { text: 'Airport \u00b7 ' + priceOf('airport'), tone: 'neutral' };
+    case 'coal': return { text: 'Coal plant \u00b7 ' + priceOf('coal'), tone: 'neutral' };
+    case 'nuclear': return { text: 'Nuclear plant \u00b7 ' + priceOf('nuclear'), tone: 'neutral' };
+    case 'solar': return { text: 'Solar farm \u00b7 ' + priceOf('solar') + (layer.has('cheap_solar') ? ' \u00b7 3\u00d7 clean power' : ' \u00b7 clean power'), tone: 'good' };
+    case 'lab': return { text: 'Research Lab \u00b7 ' + priceOf('lab') + ' \u00b7 ' + (layer.labsOn() ? 'speeds breakthroughs' : 'brings breakthroughs'), tone: 'good' };
+    case 'dcCoop':
+      if (!layer.isUnlocked('dcCoop')) return { text: 'Co-op Data Center \u00b7 locked \u2014 needs a co-op bond', tone: 'warn' };
+      return { text: 'Co-op Data Center \u00b7 ' + priceOf('dcCoop', true) + (festus ? ' \u00b7 Festus Fund (' + layer.bondPermits() + ' bonded)' : ' \u00b7 town-owned compute'), tone: 'good' };
+    case 'dcHelix':
+      if (festus) return { text: dev + ' Data Center \u00b7 negotiated through Town Hall offers', tone: 'warn' };
+      if (!layer.s.policies.helixExpansion) return { text: dev + ' Data Center \u00b7 blocked by City Hall', tone: 'warn' };
+      return { text: dev + ' Data Center \u00b7 ' + priceOf('dcHelix', true) + ' \u00b7 ' + dev + ' keeps profits', tone: 'neutral' };
+    case 'depotHelix':
+      if (festus) return { text: dev + ' Robot Depot \u00b7 not built by City Hall', tone: 'warn' };
+      if (!layer.s.policies.helixExpansion) return { text: dev + ' Robot Depot \u00b7 blocked by City Hall', tone: 'warn' };
+      return { text: dev + ' Robot Depot \u00b7 ' + priceOf('depotHelix') + ' \u00b7 ' + dev + ' owns fleet', tone: 'neutral' };
+    case 'depotCoop': return { text: 'Co-op Robot Depot \u00b7 ' + priceOf('depotCoop') + ' \u00b7 town-owned robots', tone: 'good' };
+    case 'clinic':
+      if (!layer.isUnlocked('clinic')) return { text: 'Healing Clinic \u00b7 locked \u2014 research AI therapies', tone: 'warn' };
+      return { text: 'Healing Clinic \u00b7 ' + priceOf('clinic') + ' \u00b7 lifts Purpose & health', tone: 'good' };
+    case 'fusion':
+      if (!layer.isUnlocked('fusion')) return { text: 'Fusion Plant \u00b7 locked \u2014 research Compact fusion', tone: 'warn' };
+      return { text: 'Fusion Plant \u00b7 ' + priceOf('fusion') + ' \u00b7 6,000 clean power', tone: 'good' };
+    default: return { text: toolName, tone: 'neutral' };
+  }
+}
+
 function AfterlightUI(game) {
   this.game = game;
   this._last = 0;
@@ -142,7 +203,24 @@ function AfterlightUI(game) {
   // build tools keep their engine-dollar tip in data-tip0, so the price can follow the robot crews (panel.js)
   $('#controls .toolButton[data-tip]').not('[data-tool^="dc"]').each(function() {
     $(this).attr('data-tip0', $(this).attr('data-tip')).attr('data-tip', buildText($(this).attr('data-tip'), /^(residential|commercial|industrial)$/.test($(this).attr('data-tool')) ? zoneScale() : 1)); });
-  if (festus) $('[data-tip]:not([data-tip0])').each(function() { $(this).attr('data-tip', moneyText($(this).attr('data-tip'))); });
+  if (festus) {
+    $('[data-tip]:not([data-tip0])').each(function() { $(this).attr('data-tip', moneyText($(this).attr('data-tip'))); });
+    var dev = game.simulation.afterlight.dev().short;
+    $('#dcHelixButton').attr('data-tip', dev + ' data center \u00b7 built through negotiated Town Hall offers');
+    $('#depotHelixButton').removeAttr('data-tip0').attr('data-tip', dev + ' robot depot \u00b7 not built by City Hall');
+  }
+  // active-tool readout pill: hidden when idle; shows live name, price, status and a tap-to-clear button
+  this._toolErr = null;
+  this._toolErrTimer = null;
+  if (!$('#toolClear').length) {
+    $('#toolInfo').append('<button id="toolClear" type="button" aria-label="Clear tool" title="Clear tool (Esc)">&times;</button>');
+    $('#toolClear').on('click', function(e) { e.preventDefault(); e.stopPropagation(); game.inputStatus.clearTool(); });
+  }
+  game.inputStatus.onToolChange = function() {
+    self._clearToolErr();
+    self.updateToolInfo();
+  };
+  this.updateToolInfo();
   var compact = window.matchMedia && window.matchMedia('(max-width: 760px), (max-height: 500px)');
   if (compact && compact.matches) $('#alPanel').addClass('collapsed');
   // stop iOS page pinch and double-tap zoom over the game; the map has its own pinch
@@ -319,8 +397,40 @@ AfterlightUI.prototype.frame = function(force) {
     'Your approval. ' + (ne >= 0 ? 'Next election ' + L.monthName(ne) + ' (' + (ne - L.mi()) + ' months); under 50% and you\'re out.' : ''));
   if (L.s.card && !game.dialogOpen && !game.alNoPaper && game.alCards) game.alCards.open(L.s.card);
   if (this._ownershipOn) this._refreshOwnership();
+  if (!this._toolErr && game.inputStatus.toolName) this.updateToolInfo();
   var pop = $('#population').text().replace(/,/g, '');
   if (/^\d+$/.test(pop)) $('#population').text(commas(+pop));
+};
+
+AfterlightUI.prototype._clearToolErr = function() {
+  if (this._toolErrTimer) { clearTimeout(this._toolErrTimer); this._toolErrTimer = null; }
+  this._toolErr = null;
+};
+
+AfterlightUI.prototype.flashToolError = function(msg) {
+  var self = this;
+  this._clearToolErr();
+  this._toolErr = msg;
+  this.updateToolInfo();
+  this._toolErrTimer = setTimeout(function() {
+    self._toolErr = null;
+    self._toolErrTimer = null;
+    self.updateToolInfo();
+  }, 3200);
+};
+
+AfterlightUI.prototype.updateToolInfo = function() {
+  var info = $('#toolInfo');
+  var name = this.game.inputStatus.toolName;
+  if (!name && !this._toolErr) {
+    info.addClass('hidden').removeAttr('data-tone');
+    $('body').removeClass('alToolActive');
+    return;
+  }
+  var ro = this._toolErr ? { text: this._toolErr, tone: 'bad' } : toolReadout(this.game.simulation.afterlight, name);
+  $('#toolOutput').text(ro ? ro.text : '');
+  info.attr('data-tone', ro ? ro.tone : 'neutral').removeClass('hidden');
+  $('body').addClass('alToolActive');
 };
 
 AfterlightUI.prototype.renderQuery = function(x, y) {

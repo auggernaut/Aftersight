@@ -72,8 +72,20 @@ main#canvasContainer { top: 0; bottom: 34px !important; background: #3d5a66; }
   backdrop-filter: blur(8px);
 }
 #controls.initialHidden { display: none; }
-#toolInfo { position: absolute; left: 50%; top: -30px; transform: translateX(-50%); white-space: nowrap;
-  background: var(--glass); border: 1px solid var(--line); border-radius: 999px; padding: 4px 12px; font-size: 12px; color: var(--accent2); }
+#toolInfo { position: absolute; left: 50%; top: -38px; transform: translateX(-50%); white-space: nowrap;
+  display: inline-flex; align-items: center; gap: 8px; max-width: min(560px, calc(100vw - 36px));
+  background: rgba(17, 26, 34, 0.94); border: 1px solid rgba(255,255,255,0.16); border-radius: 999px;
+  padding: 5px 7px 5px 14px; font-size: 12.5px; font-weight: 600; color: var(--accent2);
+  box-shadow: 0 6px 20px rgba(0,0,0,0.4); backdrop-filter: blur(8px); }
+#toolInfo.hidden { display: none; }
+#toolOutput { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+#toolInfo[data-tone="good"] { border-color: rgba(70, 200, 110, 0.55); color: #a9efbd; }
+#toolInfo[data-tone="warn"] { border-color: rgba(242, 181, 68, 0.55); color: #ffd98a; }
+#toolInfo[data-tone="bad"] { background: rgba(58, 20, 20, 0.96); border-color: rgba(240, 96, 84, 0.78); color: #ffb8b0; }
+#toolClear { flex: none; width: 22px; height: 22px; padding: 0; border: none; border-radius: 50%;
+  background: rgba(255,255,255,0.12); color: #eef2f4; font-size: 15px; line-height: 1; cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center; touch-action: manipulation; }
+#toolClear:hover { background: rgba(255,255,255,0.24); }
 #buttons { display: flex; gap: 6px; align-items: flex-end; }
 .toolGroup { display: flex; gap: 3px; padding: 14px 6px 0; position: relative; border-left: 1px solid var(--line); }
 .toolGroup:first-child { border-left: none; }
@@ -241,7 +253,8 @@ button, input, label, a, .toolButton { touch-action: manipulation; }
   header#header { height: 44px; padding: 0 6px; padding-left: max(6px, env(safe-area-inset-left)); padding-right: max(6px, env(safe-area-inset-right)); gap: 6px; }
   #brand .alSub { display: none; }
   body.inGame #title, body.inGame #headerLinks { display: none; }
-  body:has(#alPanel:not(.collapsed)) #zoomButtons, body:has(#alPanel:not(.collapsed)) #hint { display: none; }
+  body:has(#alPanel:not(.collapsed)) #zoomButtons, body:has(#alPanel:not(.collapsed)) #hint, body:has(#alPanel:not(.collapsed)) #toolInfo { display: none; }
+  body.alToolActive #hint { display: none; }
   #hud { flex: 1 1 auto; min-width: 0; margin-left: 0; gap: 4px; overflow-x: auto; scrollbar-width: none; }
   #hud::-webkit-scrollbar { display: none; }
   .hudItem { padding: 2px 7px; min-width: 0; height: 34px; flex: none; }
@@ -273,7 +286,10 @@ button, input, label, a, .toolButton { touch-action: manipulation; }
   #controls .toolButton { width: 52px; height: 52px; flex: none; }
   #controls .toolButton:hover { transform: none; }
   .tbIcon { width: 42px; height: 42px; }
-  #toolInfo { top: -26px; font-size: 11px; padding: 3px 10px; max-width: 70vw; overflow: hidden; text-overflow: ellipsis; }
+  #toolInfo { top: auto; bottom: calc(100% + 54px); left: 8px; right: 58px; transform: none; max-width: none;
+    justify-content: space-between; font-size: 12px; padding: 6px 6px 6px 12px; border-radius: 12px; white-space: normal; }
+  #toolOutput { white-space: normal; line-height: 1.25; }
+  #toolClear { width: 28px; height: 28px; font-size: 17px; }
 
   #zoomButtons { right: 8px; bottom: 120px; }
   #zoomButtons button { width: 42px; height: 42px; }
@@ -335,6 +351,7 @@ button, input, label, a, .toolButton { touch-action: manipulation; }
   #controls .toolButton { width: 48px; height: 46px; }
   .tbIcon { width: 38px; height: 38px; }
   #alPanel { bottom: 56px; left: auto; right: max(0px, env(safe-area-inset-right)); width: min(380px, 60vw); max-height: calc(100% - 70px); }
+  #toolInfo { bottom: calc(100% + 6px); left: 8px; right: auto; max-width: min(420px, calc(100vw - min(380px, 60vw) - 16px)); }
   #zoomButtons { bottom: 100px; }
   #hint { bottom: 100px; }
   #splash .alignCenter { margin: 0; }

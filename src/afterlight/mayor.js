@@ -796,8 +796,9 @@ export function installMayor(L) {
     if (pull.crews) why.push('construction crews');
     if (pull.jobs) why.push(s.deal ? 'jobs at the campus' : 'jobs at the town\'s own employers');
     if (pull.dividend > 5) why.push('the Fund\'s dividend');
+    var hl = this.homesLine();
     return {
-      res: 'Homes (R): demand ' + r + '. ' + this.homesLine() + '.' + (why.length ? ' Drawing people in: ' + why.join(', ') + '.' : '') +
+      res: 'Homes (R): demand ' + r + '.' + (hl ? ' ' + hl + '.' : '') + (why.length ? ' Drawing people in: ' + why.join(', ') + '.' : '') +
            ' Zone homes on empty lots next to a road and a power line; a block holds eight houses.',
       com: 'Shops (C): demand ' + c + '. Shops follow what households spend: income is ' + pct(this.incomeIndex()) + ' of a normal year. ' +
            'New shops add jobs, though machines do ' + pct(s.automation || 0) + ' of the work.',

@@ -174,19 +174,34 @@ async function play(browser, url, phone) {
     if (nb[1] !== 0) fail(who, 'one tap should lay exactly one road tile, neighbours are ' + nb);
     const res = await tapTile('residential', open.x + 1, open.y);
     if (res.v !== 244) fail(who, 'tap with the residential tool did not zone (tile ' + res.v + ')');
+    const ti = await page.evaluate(() => {
+      const a = document.getElementById('toolInfo').getBoundingClientRect();
+      const p = document.getElementById('alPanel').getBoundingClientRect();
+      const z = document.getElementById('zoomButtons').getBoundingClientRect();
+      const hit = document.elementFromPoint(a.left + a.width / 2, a.top + a.height / 2);
+      const ov = (x, y) => !(x.right <= y.left + 1 || x.left >= y.right - 1 || x.bottom <= y.top + 1 || x.top >= y.bottom - 1);
+      return { text: document.getElementById('toolOutput').textContent, hidden: document.getElementById('toolInfo').classList.contains('hidden'),
+        overPanel: ov(a, p), overZoom: ov(a, z), topId: hit && hit.id };
+    });
+    if (ti.hidden || !/Residential/.test(ti.text) || ti.overPanel || ti.overZoom || !['toolInfo', 'toolOutput', 'toolClear'].includes(ti.topId))
+      fail(who, 'selected-tool pill hidden or covered on phone: ' + JSON.stringify(ti));
     await shot('3-built');
   }
 
   // City pulse sheet: open, look, close
   await page.tap('#alCollapse');
   await page.waitForTimeout(300);
-  const openSheet = await page.evaluate(() => { const p = document.getElementById('alPanel'); const r = p.getBoundingClientRect(); return { collapsed: p.classList.contains('collapsed'), top: r.top, bottom: r.bottom, h: innerHeight }; });
+  const openSheet = await page.evaluate(() => { const p = document.getElementById('alPanel'); const r = p.getBoundingClientRect(); return { collapsed: p.classList.contains('collapsed'), top: r.top, bottom: r.bottom, h: innerHeight, toolHidden: getComputedStyle(document.getElementById('toolInfo')).display === 'none' }; });
   if (openSheet.collapsed) fail(who, 'sheet did not open');
+  if (!openSheet.toolHidden) fail(who, 'selected-tool pill should hide while City pulse sheet is open');
   if (openSheet.bottom > openSheet.h + 1 || openSheet.top < 40) fail(who, 'sheet does not fit: ' + JSON.stringify(openSheet));
   await shot('4-pulse-sheet');
   await page.tap('#alCollapse');
   await page.waitForTimeout(200);
   if (!(await page.evaluate(() => document.getElementById('alPanel').classList.contains('collapsed')))) fail(who, 'sheet did not close');
+  await page.tap('#toolClear');
+  if (!(await page.evaluate(() => document.getElementById('toolInfo').classList.contains('hidden') && __AL.game.inputStatus.toolName === null)))
+    fail(who, 'tapping #toolClear did not clear the active tool');
 
   // menu and newspaper
   await page.tap('#menuToggle');
