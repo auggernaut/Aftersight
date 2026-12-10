@@ -392,27 +392,31 @@ export function evolveTown(town, state, opts = {}) {
   if (!state.tileMeta) state.tileMeta = {};
 
   // 1. Determine dynamic road expansion stage (only expands when population / choices justify it; never shrinks roads once paved)
+  const treasury = typeof state.treasury === 'number' ? state.treasury : 12;
+  const fiscalFreeze = treasury <= -10 || Boolean(flags.austerityActive);
   let targetRoadStage = state.roadStage || 0;
-  if (
-    state.population >= 12350 ||
-    flags.landTrust ||
-    flags.luxurySubdivisions ||
-    flags.solarCoop ||
-    (state.decisionsMade >= 3 && vitality >= 56)
-  ) {
-    targetRoadStage = Math.max(targetRoadStage, 1);
-  }
-  if (
-    state.population >= 15000 ||
-    milestone >= 1 ||
-    flags.landTrust ||
-    flags.luxurySubdivisions ||
-    (state.decisionsMade >= 7 && vitality >= 62)
-  ) {
-    targetRoadStage = Math.max(targetRoadStage, 2);
-  }
-  if (state.population >= 18600 || milestone >= 2 || (state.decisionsMade >= 12 && vitality >= 68)) {
-    targetRoadStage = Math.max(targetRoadStage, 3);
+  if (!fiscalFreeze) {
+    if (
+      state.population >= 12350 ||
+      flags.landTrust ||
+      flags.luxurySubdivisions ||
+      flags.solarCoop ||
+      (state.decisionsMade >= 3 && vitality >= 56)
+    ) {
+      targetRoadStage = Math.max(targetRoadStage, 1);
+    }
+    if (
+      state.population >= 15000 ||
+      milestone >= 1 ||
+      flags.landTrust ||
+      flags.luxurySubdivisions ||
+      (state.decisionsMade >= 7 && vitality >= 62)
+    ) {
+      targetRoadStage = Math.max(targetRoadStage, 2);
+    }
+    if (state.population >= 18600 || milestone >= 2 || (state.decisionsMade >= 12 && vitality >= 68)) {
+      targetRoadStage = Math.max(targetRoadStage, 3);
+    }
   }
 
   const changedSpots = [];
@@ -770,7 +774,14 @@ export function evolveTown(town, state, opts = {}) {
         lot.archetype = 'town_hall';
         lot.condition = vitality >= 68 ? 'vibrant' : 'good';
         lot.label = lot.slotIndex === 0 ? 'Cedar Valley Town Hall' : 'Town Square';
-        lot.statusText = vitality >= 68 ? 'Busy civic green · neighbors gathering' : 'Civic green at the heart of Main Street';
+        lot.statusText =
+          lot.slotIndex === 0 && treasury <= -6
+            ? 'Municipal budget in deficit · balancing co-op debt'
+            : lot.slotIndex === 0 && flags.austerityActive
+              ? 'Spending freeze · holding maintenance while reserves rebuild'
+              : vitality >= 68
+                ? 'Busy civic green · neighbors gathering'
+                : 'Civic green at the heart of Main Street';
         summary.activeBuildings++;
       }
     } else if (lot.role === 'school') {

@@ -84,6 +84,8 @@ export class GameEngine {
         parsed.roadStage = parsed.roadStage || 0;
         parsed.tileMeta = parsed.tileMeta || {};
       }
+      if (typeof parsed.treasury !== 'number') parsed.treasury = 12;
+      if (typeof parsed.monthlyNet !== 'number') parsed.monthlyNet = 0;
       this.state = parsed;
       this.town = createTown(this.state.seed || 202603);
       this.agents = createAgentWorld(this.town);
@@ -94,7 +96,7 @@ export class GameEngine {
       syncAgentCounts(this.agents, this.state, this.town);
       this.onStateChange(this.state, this.town);
       if (this.state.activeCardId && CARD_BY_ID[this.state.activeCardId]) {
-        this.onCardOpen(CARD_BY_ID[this.state.activeCardId]);
+        this.onCardOpen(CARD_BY_ID[this.state.activeCardId], this.state);
       }
       return true;
     } catch {
@@ -125,6 +127,60 @@ export class GameEngine {
         break;
       }
     }
+  }
+
+  computeMonthlyCashflow(state) {
+    const f = state.forces;
+    const fl = state.flags;
+
+    // Modest local tax base tied to population & household economic health
+    const popBase = ((state.population - 10500) / 10000) * 0.22;
+    const econBase = (f.jobs * 0.45 + f.wealthSpread * 0.55 - 55) * 0.0055;
+    let net = popBase + econBase;
+
+    // Data-center revenue depends on deal structure and vesting
+    if (fl.dcApproved) {
+      if (fl.bigEquity) {
+        net += fl.equityRevenueActive ? 0.85 : -0.26;
+      } else {
+        net += 0.24 + (fl.equityRevenueActive ? 0.30 : 0);
+      }
+    }
+    if (fl.keystoneExpanded) {
+      net += fl.equityDeal ? 0.32 : 0.16;
+    }
+
+    // Productive locally owned assets earn ongoing revenue once built/mature
+    if (fl.coopComputeMature) net += 0.28;
+    else if (fl.coopComputeSmall) net += 0.10;
+    if (fl.solarCoopMature) net += 0.24;
+    if (fl.robotCrewsCoop) net += 0.15;
+    if (fl.agriCoop) net += 0.12;
+    if (fl.openLicenseRevenue) net += 0.38;
+    if (fl.coopProManagers) net += 0.18;
+    if (fl.curbFeeActive) net += 0.14;
+
+    // Ongoing public services & dividends carry real monthly upkeep
+    if (fl.dividendActive) net -= fl.kidsTrust ? 0.45 : 0.62;
+    if (fl.hybridClinic) net -= 0.18;
+    if (fl.makersGuild) net -= 0.14;
+    if (fl.civicHall) net -= 0.12;
+    if (fl.landTrust) net -= 0.12;
+    if (fl.coopMarket) net -= 0.08;
+    if (fl.schoolLocalAi) net -= 0.09;
+    if (fl.austerityActive) net += 0.34;
+
+    // Environmental & remediation strain from polluting designs
+    if (fl.dcRiverCooling && !fl.farmWaterProtected) net -= 0.14;
+    if (fl.dieselEmergency) net -= 0.15;
+
+    // Municipal bond interest when borrowing in deficit
+    const treasury = typeof state.treasury === 'number' ? state.treasury : 12;
+    if (treasury < 0) {
+      net -= Math.min(0.65, Math.abs(treasury) * 0.038);
+    }
+
+    return +net.toFixed(2);
   }
 
   advanceOneMonth() {
@@ -160,41 +216,57 @@ export class GameEngine {
       }
     }
 
-    // 2. Underlying systemic drift (singularity wave + ownership vs. enclosure dynamics)
+    // 2. Underlying systemic drift (singularity wave + ownership vs. enclosure + treasury)
     const f = s.forces;
     const years = s.month / 12;
 
     const automationDrag = years > 1 ? -0.35 - Math.min(0.45, years * 0.06) : -0.15;
     const corpBotDrag = s.flags.robotCrewsCorp && !s.flags.robotCrewsCoop ? -0.45 : 0;
-    const localWorkLift = (s.flags.makersGuild ? 0.35 : 0) + (s.flags.robotCrewsCoop ? 0.3 : 0);
+    const localWorkLift = (s.flags.makersGuild ? 0.30 : 0) + (s.flags.robotCrewsCoop ? 0.25 : 0);
     f.jobs = clamp(f.jobs + automationDrag + corpBotDrag + localWorkLift);
 
-    const ownershipDividend = (f.localOwnership - 28) * 0.022;
+    const ownershipDividend = (f.localOwnership - 36) * 0.011;
     const corporateDrain = Math.max(0, f.corporatePresence - f.localOwnership * 1.1) * 0.018;
-    const dividendBonus = s.flags.dividendActive ? 0.45 : 0;
-    const kidsTrustBonus = s.flags.kidsTrust ? 0.28 : 0;
+    const dividendBonus = s.flags.dividendActive ? 0.22 : 0;
+    const kidsTrustBonus = s.flags.kidsTrust ? 0.14 : 0;
 
     f.wealthSpread = clamp(f.wealthSpread + ownershipDividend - corporateDrain + dividendBonus);
 
-    let envDrift = 0.05;
+    let envDrift = 0.04;
     if (s.flags.dcRiverCooling && !s.flags.farmWaterProtected) envDrift -= 0.42;
     if (s.flags.dcGasTurbines) envDrift -= 0.38;
     if (s.flags.dieselEmergency) envDrift -= 0.32;
-    if (s.flags.solarCoop) envDrift += 0.35;
-    if (s.flags.agriCoop) envDrift += 0.18;
+    if (s.flags.solarCoop) envDrift += 0.28;
+    if (s.flags.agriCoop) envDrift += 0.14;
     f.energyWater = clamp(f.energyWater + envDrift);
 
-    const incomeFloor = Math.min(100, f.jobs * 0.5 + f.wealthSpread * 0.45 + f.localOwnership * 0.35);
-    const moodTarget = incomeFloor * 0.55 + f.trust * 0.25 + f.energyWater * 0.20 + (s.flags.civicHall ? 6 : 0) + (s.flags.hybridClinic ? 5 : 0);
-    f.mood = clamp(f.mood + (moodTarget - f.mood) * 0.09 + kidsTrustBonus * 0.5);
+    // Monthly municipal cashflow & debt tension
+    s.monthlyNet = this.computeMonthlyCashflow(s);
+    const prevTreasury = typeof s.treasury === 'number' ? s.treasury : 12;
+    s.treasury = clamp(+(prevTreasury + s.monthlyNet).toFixed(2), -40, 80);
+
+    if (s.treasury <= -2 && !s.flags._inDeficit) {
+      s.flags._inDeficit = true;
+      this.onToast('Town treasury dipped into deficit—municipal borrowing costs rising.', 'delayed');
+    } else if (s.treasury >= 2 && s.flags._inDeficit) {
+      delete s.flags._inDeficit;
+      this.onToast('Cedar Valley’s treasury is back in the black.', 'delayed');
+    }
+
+    const fiscalMoodDrag = s.treasury < -5 ? -0.35 : s.flags.austerityActive ? -0.25 : 0;
+    const fiscalTrustDrag = s.treasury < -5 ? -0.25 : 0;
+
+    const incomeFloor = Math.min(100, f.jobs * 0.5 + f.wealthSpread * 0.45 + f.localOwnership * 0.32);
+    const moodTarget = incomeFloor * 0.55 + f.trust * 0.25 + f.energyWater * 0.20 + (s.flags.civicHall ? 5 : 0) + (s.flags.hybridClinic ? 4 : 0);
+    f.mood = clamp(f.mood + (moodTarget - f.mood) * 0.08 + kidsTrustBonus * 0.45 + fiscalMoodDrag);
 
     const trustTarget = f.mood * 0.48 + f.wealthSpread * 0.32 + f.localOwnership * 0.20 - (s.flags.unionStrike ? 12 : 0);
-    f.trust = clamp(f.trust + (trustTarget - f.trust) * 0.06);
+    f.trust = clamp(f.trust + (trustTarget - f.trust) * 0.055 + fiscalTrustDrag);
 
     const vitality = computeVitality(s);
-    let popDelta = (vitality - 50) * 6.5;
-    if (s.flags.kidsTrust) popDelta += 32;
-    if (s.flags.landTrust) popDelta += 22;
+    let popDelta = (vitality - 50) * 6.0;
+    if (s.flags.kidsTrust) popDelta += 26;
+    if (s.flags.landTrust) popDelta += 18;
     if (s.flags.keystoneLeft && f.localOwnership < 28) popDelta -= 35;
     s.population = Math.max(4800, Math.min(38000, Math.round(s.population + popDelta)));
 
@@ -213,7 +285,7 @@ export class GameEngine {
       const nextCard = this.pickNextCard();
       if (nextCard) {
         s.activeCardId = nextCard.id;
-        this.onCardOpen(nextCard);
+        this.onCardOpen(nextCard, s);
       } else {
         s.nextCardMonth = s.month + 3;
       }
@@ -269,6 +341,9 @@ export class GameEngine {
         if ((s.forces[k] ?? 100) > maxVal) return false;
       }
     }
+    const treasury = typeof s.treasury === 'number' ? s.treasury : 12;
+    if (typeof c.minTreasury === 'number' && treasury < c.minTreasury) return false;
+    if (typeof c.maxTreasury === 'number' && treasury > c.maxTreasury) return false;
     return true;
   }
 

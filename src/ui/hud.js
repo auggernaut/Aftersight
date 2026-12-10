@@ -1,4 +1,4 @@
-import { MILESTONES, formatMonth, formatPop } from '../sim/state.js';
+import { MILESTONES, formatMonth, formatPop, formatTreasury } from '../sim/state.js';
 
 export class HudView {
   constructor({ onSpeedChange, onResetCamera, onToggleDayCycle, onNewGame }) {
@@ -12,6 +12,7 @@ export class HudView {
     this.barOwn = document.getElementById('barOwn');
     this.barWealth = document.getElementById('barWealth');
     this.barLand = document.getElementById('barLand');
+    this.fundsVal = document.getElementById('fundsVal');
 
     this.toastStack = document.getElementById('toastStack');
     this.lotTip = document.getElementById('lotTip');
@@ -78,6 +79,12 @@ export class HudView {
     this.setBar(this.barOwn, state.forces.localOwnership);
     this.setBar(this.barWealth, state.forces.wealthSpread);
     this.setBar(this.barLand, state.forces.energyWater);
+
+    if (this.fundsVal) {
+      const treasury = typeof state.treasury === 'number' ? state.treasury : 12;
+      this.fundsVal.textContent = formatTreasury(treasury);
+      this.fundsVal.dataset.level = treasury >= 8 ? 'high' : treasury >= 0 ? 'mid' : 'low';
+    }
 
     for (const btn of this.speedButtons) {
       btn.classList.toggle('active', Number(btn.dataset.speed) === speed);

@@ -216,6 +216,26 @@ body,
   background: #e06353;
 }
 
+.pulse-funds {
+  padding-left: 8px;
+  border-left: 1px solid rgba(255, 255, 255, 0.16);
+}
+
+.funds-val {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: #5ce0af;
+}
+
+.funds-val[data-level='mid'] {
+  color: #f0c259;
+}
+
+.funds-val[data-level='low'] {
+  color: #ff8270;
+}
+
 /* Toasts */
 .toast-stack {
   position: fixed;
@@ -441,10 +461,43 @@ body,
   transform: scale(0.99);
 }
 
+.choice-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+}
+
 .choice-label {
   font-size: 13.5px;
   font-weight: 600;
   line-height: 1.25;
+}
+
+.choice-cost {
+  flex: 0 0 auto;
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  padding: 2px 6px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.choice-cost.gain {
+  background: rgba(37, 135, 104, 0.14);
+  color: #196b50;
+}
+
+.choice-cost.cost {
+  background: rgba(207, 138, 41, 0.16);
+  color: #8a560f;
+}
+
+.choice-cost.debt {
+  background: rgba(201, 78, 63, 0.15);
+  color: #a33325;
 }
 
 .choice-hint {
@@ -599,13 +652,21 @@ body,
 
   .pulse-strip {
     top: calc(max(10px, env(safe-area-inset-top)) + 43px);
-    gap: 7px;
-    padding: 4px 10px;
+    gap: 6px;
+    padding: 4px 9px;
     font-size: 10px;
   }
 
+  .pulse-item {
+    gap: 4px;
+  }
+
   .pulse-track {
-    width: 24px;
+    width: 19px;
+  }
+
+  .pulse-funds {
+    padding-left: 6px;
   }
 
   .card-host {

@@ -28,6 +28,8 @@ export function createInitialState(seed = 202603) {
     seed,
     month: 0, // months elapsed since Mar 2026
     population: 11800,
+    treasury: 12, // municipal reserves in $M (can dip negative on bonds)
+    monthlyNet: 0,
     highestMilestone: 0,
     roadStage: 0,
     tileMeta: {},
@@ -74,15 +76,29 @@ export function formatPop(pop) {
   return rounded.toLocaleString('en-US');
 }
 
+export function formatTreasury(amount) {
+  const n = Math.round(amount ?? 0);
+  if (n < 0) return `-$${Math.abs(n)}M`;
+  return `$${n}M`;
+}
+
 export function applyForceDeltas(state, deltas) {
   if (!deltas) return;
   for (const key of FORCE_KEYS) {
     if (typeof deltas[key] === 'number') {
-      state.forces[key] = clamp(state.forces[key] + deltas[key], 0, 100);
+      let d = deltas[key];
+      // Diminishing returns near the ceiling so top bars stay earned, not pegged at 100 in year 2
+      if (d > 0 && state.forces[key] > 88) d *= 0.35;
+      else if (d > 0 && state.forces[key] > 76) d *= 0.6;
+      state.forces[key] = clamp(state.forces[key] + d, 0, 100);
     }
   }
   if (typeof deltas.population === 'number') {
     state.population = Math.max(4200, Math.min(42000, Math.round(state.population + deltas.population)));
+  }
+  if (typeof deltas.treasury === 'number') {
+    const cur = typeof state.treasury === 'number' ? state.treasury : 12;
+    state.treasury = clamp(+(cur + deltas.treasury).toFixed(2), -40, 80);
   }
 }
 
@@ -90,11 +106,14 @@ export function computeVitality(state) {
   const f = state.forces;
   // Shared abundance (localOwnership + wealthSpread) buffers traditional job automation
   const effectiveSecurity = Math.min(100, f.jobs * 0.55 + f.wealthSpread * 0.35 + f.localOwnership * 0.35);
+  const treasury = typeof state.treasury === 'number' ? state.treasury : 12;
+  const debtDrag = treasury < -6 ? Math.min(14, (Math.abs(treasury) - 6) * 0.9) : 0;
   return clamp(
     f.mood * 0.34 +
     effectiveSecurity * 0.30 +
     f.trust * 0.20 +
-    f.energyWater * 0.16,
+    f.energyWater * 0.16 -
+    debtDrag,
     0,
     100
   );

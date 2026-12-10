@@ -55,6 +55,8 @@ function findChrome() {
 const THRIVING_PICKS = {
   keystone_arrival: 'demand_terms',
   keystone_counter: 'big_equity_waiver',
+  tax_waiver_squeeze: 'bridge_notes',
+  bond_crunch: 'raise_local_tax',
   coop_compute_fund: 'full_coop',
   school_ai_tutors: 'open_local_tutors',
   robot_crews_construction: 'worker_robot_coop',
@@ -63,6 +65,7 @@ const THRIVING_PICKS = {
   displaced_worker_clinic: 'makers_guild',
   solar_microgrid: 'solar_coop',
   ai_therapy_clinic: 'hybrid_clinic',
+  coop_growing_pains: 'hire_pro_managers',
   main_street_vacancies: 'coop_market',
   dividend_debate: 'split_kids_trust',
   agri_robotics_coop: 'finance_agri_coop',
@@ -177,9 +180,13 @@ async function run() {
     console.log('Early town snapshot:', {
       date: startSnap.date,
       pop: startSnap.population,
+      treasury: startSnap.treasury,
       roadStage: startSnap.roadStage,
       summary: startSnap.summary,
     });
+    assert.strictEqual(startSnap.treasury, 12, 'Town should start with $12M treasury');
+    const startFundsText = await page.locator('#fundsVal').innerText();
+    assert.strictEqual(startFundsText, '$12M', 'HUD should display starting $12M treasury');
 
     // Save BEFORE screenshot (early compact valley town in Mar 2026)
     const earlyShot = await saveShot(page, 'v2-evolve-early.png');
@@ -191,15 +198,23 @@ async function run() {
     const tipText = await page.locator('#lotTip').innerText();
     assert(tipText.length > 3, 'Expected building inspector tooltip text');
 
-    // Track construction phases & highlight pulses triggered by choices
+    // Track construction phases, highlight pulses, and co-op fiscal tension cards
     let sawConstruction = false;
     let sawHighlightPulse = false;
     let savedConstructionShot = false;
+    let sawTaxWaiverSqueeze = false;
+    let sawBondCrunch = false;
+    let sawCoopGrowingPains = false;
+    let minTreasurySeen = startSnap.treasury;
 
     const thrivingDecisions = await playYears(page, THRIVING_PICKS, 54, {
       onAfterChoice: async (cardId, s) => {
         if (s.summary.underConstruction > 0) sawConstruction = true;
         if (s.activePulses > 0) sawHighlightPulse = true;
+        if (cardId === 'tax_waiver_squeeze') sawTaxWaiverSqueeze = true;
+        if (cardId === 'bond_crunch') sawBondCrunch = true;
+        if (cardId === 'coop_growing_pains') sawCoopGrowingPains = true;
+        if (s.treasury < minTreasurySeen) minTreasurySeen = s.treasury;
         if (!savedConstructionShot && s.summary.underConstruction >= 3 && s.activePulses > 0 && s.month >= 14) {
           savedConstructionShot = true;
           await page.waitForTimeout(350);
@@ -229,6 +244,10 @@ async function run() {
     assert(thrivingDecisions >= 12, `Expected >=12 decisions, got ${thrivingDecisions}`);
     assert(sawConstruction, 'Answering cards & growing town must trigger visible construction phases');
     assert(sawHighlightPulse, 'Answering cards must trigger highlight pulses on changed spots');
+    assert(sawTaxWaiverSqueeze, 'Big equity tax waiver should trigger early budget squeeze card');
+    assert(sawBondCrunch, 'Spending aggressively on co-ops before equity vests should trigger municipal bond crunch');
+    assert(sawCoopGrowingPains, 'High local ownership should trigger co-op governance tension card');
+    assert(minTreasurySeen < 0, `Aggressive co-op spending should dip treasury into deficit, min seen: ${minTreasurySeen}`);
     assert(thrivingSnap.roadStage >= 2, `Expected roads to expand to stage >= 2, got ${thrivingSnap.roadStage}`);
     assert(
       thrivingSnap.summary.roadsCount > startSnap.summary.roadsCount + 15,
@@ -307,6 +326,7 @@ async function run() {
 
     assert(decliningDecisions >= 12, `Expected >=12 decisions on declining path, got ${decliningDecisions}`);
     assert(decliningSnap.vitality < 35, `Expected low vitality on declining path, got ${decliningSnap.vitality}`);
+    assert(decliningSnap.treasury >= 40, `Corporate extraction path should end rich-and-empty (treasury >= 40), got ${decliningSnap.treasury}`);
     assert(decliningSnap.population < startSnap.population - 1000, 'Declining town should lose population');
     assert(decliningSnap.summary.housesBoarded >= 10, `Expected many boarded/empty homes, got ${decliningSnap.summary.housesBoarded}`);
     assert(decliningSnap.summary.demolishedOrEmpty >= 5, `Expected demolished shells & overgrown lots, got ${decliningSnap.summary.demolishedOrEmpty}`);
@@ -348,18 +368,26 @@ async function run() {
 
     const layout = await mPage.evaluate(() => {
       const hud = document.getElementById('hud').getBoundingClientRect();
+      const pulse = document.getElementById('pulseStrip').getBoundingClientRect();
       const card = document.querySelector('.decision-card').getBoundingClientRect();
+      const costBadges = document.querySelectorAll('.choice-cost').length;
       return {
         overflowX: document.documentElement.scrollWidth > window.innerWidth,
         hudWidth: hud.width,
         hudBottom: hud.bottom,
+        pulseWidth: pulse.width,
+        pulseRight: pulse.right,
         cardTop: card.top,
         cardBottom: card.bottom,
+        viewportW: window.innerWidth,
         viewportH: window.innerHeight,
+        costBadges,
       };
     });
     console.log('Mobile layout check:', layout);
     assert(!layout.overflowX, 'Mobile layout should have zero horizontal overflow');
+    assert(layout.pulseRight <= layout.viewportW, 'Pulse strip with Funds readout must fit within phone width');
+    assert(layout.costBadges >= 1, 'Decision card should show treasury cost/gain pills');
     assert(layout.cardTop > layout.hudBottom + 140, 'Upper half of phone screen should stay open for the town');
     assert(layout.cardBottom <= layout.viewportH + 2, 'Decision card should fit inside phone viewport');
 
