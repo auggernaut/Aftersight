@@ -49,8 +49,8 @@ engine = new GameEngine({
   onStateChange: (state) => {
     hud.update(state, engine.speed);
   },
-  onCardOpen: (card) => {
-    cardView.open(card);
+  onCardOpen: (card, state) => {
+    cardView.open(card, state);
     renderer.setCardOpen(true);
   },
   onCardClose: () => {
@@ -118,6 +118,8 @@ window.__AS = {
     month: engine.state.month,
     date: formatMonth(engine.state.month),
     population: engine.state.population,
+    treasury: engine.state.treasury,
+    monthlyNet: engine.state.monthlyNet,
     milestone: engine.state.highestMilestone,
     roadStage: engine.state.roadStage,
     vitality: Math.round(computeVitality(engine.state)),

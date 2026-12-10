@@ -6,18 +6,29 @@ export class CardView {
     this.onChoose = onChoose;
   }
 
-  open(card) {
+  open(card, state) {
     if (!card) return;
     const portrait = renderPortraitSVG(card.speaker.portrait);
+    const treasury = state && typeof state.treasury === 'number' ? state.treasury : 12;
 
     const optionsHtml = card.options
-      .map(
-        (opt) => `
+      .map((opt) => {
+        const delta = opt.effects && typeof opt.effects.treasury === 'number' ? opt.effects.treasury : 0;
+        let costBadge = '';
+        if (delta !== 0) {
+          const sign = delta > 0 ? '+' : '-';
+          const cls = delta > 0 ? 'gain' : treasury + delta < 0 ? 'debt' : 'cost';
+          costBadge = `<span class="choice-cost ${cls}">${sign}$${Math.abs(delta)}M</span>`;
+        }
+        return `
         <button class="choice-btn" type="button" data-option="${escapeHtml(opt.id)}">
-          <span class="choice-label">${escapeHtml(opt.label)}</span>
+          <span class="choice-top">
+            <span class="choice-label">${escapeHtml(opt.label)}</span>
+            ${costBadge}
+          </span>
           ${opt.hint ? `<span class="choice-hint">${escapeHtml(opt.hint)}</span>` : ''}
-        </button>`
-      )
+        </button>`;
+      })
       .join('');
 
     this.host.innerHTML = `
