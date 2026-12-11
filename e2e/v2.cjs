@@ -77,10 +77,25 @@ const THRIVING_PICKS = {
   regional_grid_blackout: 'shed_industrial',
   automation_wave_2030: 'short_week_equity',
   valley_charter_future: 'commons_charter',
+  contractor_petition: 'public_retrofit_bond',
+  rival_campus_offer: 'meridian_clean_equity',
+  ridge_health_fallout: 'mandate_retrofit',
+  keystone_civic_takeover: 'municipal_fiber',
+  valley_transit_bots: 'coop_shuttles',
+  elder_care_bots: 'assisted_bot_coop',
+  local_gazette_ai: 'reader_newsroom',
+  valley_ai_assistant: 'private_valley_agent',
+  dividend_residency: 'civic_hours_vest',
+  teen_ai_companions: 'afterschool_guilds',
+  regional_grid_export: 'cost_solidarity',
+  civic_ai_oversight: 'open_permit_tools',
+  abundance_arts_commons: 'arts_conservatory',
   pulse_youth_robotics: 'host_fair',
   pulse_river_cleanup: 'restore_wetlands',
   pulse_small_biz_grant: 'fund_microgrants',
   pulse_housing_repair: 'barn_raising',
+  pulse_harvest_festival: 'street_festival',
+  pulse_grid_upgrade: 'canopy_batteries',
 };
 
 const DECLINING_PICKS = {
@@ -103,10 +118,25 @@ const DECLINING_PICKS = {
   regional_grid_blackout: 'diesel_generators',
   automation_wave_2030: 'deregulate_wages',
   valley_charter_future: 'enterprise_zone',
+  contractor_petition: 'hold_budget',
+  rival_campus_offer: 'meridian_river_gas',
+  ridge_health_fallout: 'pr_air_study',
+  keystone_civic_takeover: 'hand_over_poles',
+  valley_transit_bots: 'corp_robotaxis',
+  elder_care_bots: 'corp_care_sub',
+  local_gazette_ai: 'sell_ai_feed',
+  valley_ai_assistant: 'commercial_superapps',
+  dividend_residency: 'five_year_vest',
+  teen_ai_companions: 'hands_off_screens',
+  regional_grid_export: 'market_export',
+  civic_ai_oversight: 'deploy_drones',
+  abundance_arts_commons: 'keep_reserves',
   pulse_youth_robotics: 'corp_sponsor',
   pulse_river_cleanup: 'defer_audit',
   pulse_small_biz_grant: 'invite_chains',
   pulse_housing_repair: 'auction_lots',
+  pulse_harvest_festival: 'expo_booths',
+  pulse_grid_upgrade: 'patch_transformers',
 };
 
 async function playYears(page, picks, targetMonths = 54, { onAfterChoice } = {}) {
@@ -269,6 +299,14 @@ async function run() {
     assert(thrivingSnap.milestone >= 2, `Expected milestone >= 2, got ${thrivingSnap.milestone}`);
     assert(thrivingSnap.summary.solarRoofs > 10, 'Thriving town should show solar roofs');
     assert(thrivingSnap.summary.housesBoarded === 0, 'Thriving town should have no boarded homes');
+
+    // Verify newly constructed homes & shops get real names instead of stale "Platted Valley Lot" labels
+    const staleBuiltLabels = await page.evaluate(() =>
+      window.__AS.engine.town.tiles.filter(
+        (t) => t.lot && t.lot.level > 0 && /Platted|Open Main St/.test(t.lot.label)
+      ).length
+    );
+    assert.strictEqual(staleBuiltLabels, 0, `Built lots should not keep empty-lot labels, found ${staleBuiltLabels}`);
 
     // Verify permanent milestone never flips back
     const permanentCheck = await page.evaluate(() => {

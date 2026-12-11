@@ -715,6 +715,24 @@ function drawClinicLot(ctx, P, u, v, z, lot, season, dusk) {
 }
 
 function drawWetlandBankLot(ctx, P, u, v, z, lot, season) {
+  if (lot.archetype === 'arts_conservatory' || lot.archetype === 'science_lab') {
+    const isScience = lot.archetype === 'science_lab';
+    quad(ctx, P, u + 0.04, v + 0.04, u + 0.96, v + 0.96, '#76b56d', z + 0.01);
+    quad(ctx, P, u + 0.1, v + 0.1, u + 0.9, v + 0.9, '#ddd5c5', z + 0.02);
+    groundShadow(ctx, P, u + 0.14, v + 0.16, u + 0.86, v + 0.82, z, 2.2);
+    box(ctx, P, u + 0.14, v + 0.16, u + 0.86, v + 0.82, z, z + 1.55, isScience ? '#e6eff2' : '#f2e6d3', { noTop: true });
+    gable(ctx, P, u + 0.1, v + 0.12, u + 0.9, v + 0.86, z + 1.55, 0.72, isScience ? '#2b889c' : '#c96545', '#f2e6d3', 'u');
+    drawSlopedSolarPanel(ctx, P, u + 0.12, v + 0.14, u + 0.88, v + 0.84, z + 1.55, 0.72, 'u');
+    // Sunlit glass atrium window overlooking the river
+    poly(
+      ctx,
+      P,
+      [[u + 0.24, v + 0.83, z + 0.18], [u + 0.76, v + 0.83, z + 0.18], [u + 0.76, v + 0.83, z + 1.2], [u + 0.24, v + 0.83, z + 1.2]],
+      isScience ? '#7dd4df' : '#ffd88a'
+    );
+    return;
+  }
+
   if (lot.archetype === 'wetland_park') {
     // Lush willow marsh + wooden boardwalk trail along Cedar River
     quad(ctx, P, u + 0.05, v + 0.05, u + 0.95, v + 0.95, '#60a862', z + 0.01);

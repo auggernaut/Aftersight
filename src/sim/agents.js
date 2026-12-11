@@ -68,22 +68,19 @@ export function syncAgentCounts(world, state, town) {
   const vitality = computeVitality(state);
   const hasCoopBots = Boolean(state.flags.robotCrewsCoop || state.flags.agriCoop);
   const hasCorpBots = Boolean(state.flags.robotCrewsCorp || state.flags.dcApproved);
+  const hasCoopShuttles = Boolean(state.flags.shuttleCoop);
+  const hasCorpTaxis = Boolean(state.flags.corpRobotaxis);
   const stageBonus = (state.roadStage || 0) * 2;
 
-  const targetCars = Math.max(3, Math.min(24, Math.round(4 + (vitality / 100) * 14 + stageBonus)));
+  const targetCars = Math.max(3, Math.min(24, Math.round(4 + (vitality / 100) * 14 + stageBonus - (hasCoopShuttles ? 3 : 0))));
   const targetBots = (hasCoopBots ? 5 : 0) + (hasCorpBots ? 3 : 0);
-  const targetVehicles = targetCars + targetBots;
-  const targetWalkers = Math.max(3, Math.min(38, Math.round(3 + Math.pow(vitality / 100, 1.35) * 32 + stageBonus)));
+  const targetCoopShuttles = hasCoopShuttles ? 3 : 0;
+  const targetCorpTaxis = hasCorpTaxis ? 3 : 0;
+  const targetWalkers = Math.max(3, Math.min(38, Math.round(3 + Math.pow(vitality / 100, 1.35) * 32 + stageBonus + (hasCoopShuttles ? 4 : 0))));
 
-  while (world.vehicles.length < targetVehicles && world.roadTiles.length > 0) {
+  const spawnVehicle = (kind, botOwner = 'coop') => {
     const tile = world.roadTiles[Math.floor(Math.random() * world.roadTiles.length)];
     const dir = pickNextRoadDir(tile.u, tile.v, 0, 0, town);
-    const isBot = world.vehicles.length >= targetCars;
-    let botOwner = 'coop';
-    if (isBot) {
-      if (hasCoopBots && hasCorpBots) botOwner = Math.random() < 0.6 ? 'coop' : 'keystone';
-      else if (hasCorpBots) botOwner = 'keystone';
-    }
     world.vehicles.push({
       u: tile.u + 0.5,
       v: tile.v + 0.5,
@@ -91,16 +88,49 @@ export function syncAgentCounts(world, state, town) {
       tv: tile.v + dir.dv + 0.5,
       du: dir.du,
       dv: dir.dv,
-      speed: isBot ? 0.85 + Math.random() * 0.35 : 1.15 + Math.random() * 0.55,
-      kind: isBot ? 'bot' : 'car',
+      speed: kind === 'shuttle' ? 1.05 + Math.random() * 0.25 : kind === 'bot' ? 0.85 + Math.random() * 0.35 : 1.15 + Math.random() * 0.55,
+      kind,
       botOwner,
-      color: isBot
-        ? (botOwner === 'coop' ? '#29b885' : '#8b4be0')
-        : CAR_COLORS[Math.floor(Math.random() * CAR_COLORS.length)],
+      color: kind === 'shuttle'
+        ? (botOwner === 'coop' ? '#25a87e' : '#9c54f0')
+        : kind === 'bot'
+          ? (botOwner === 'coop' ? '#29b885' : '#8b4be0')
+          : CAR_COLORS[Math.floor(Math.random() * CAR_COLORS.length)],
     });
-  }
-  if (world.vehicles.length > targetVehicles) {
-    world.vehicles.length = targetVehicles;
+  };
+
+  if (world.roadTiles.length > 0) {
+    let cars = world.vehicles.filter((v) => v.kind === 'car');
+    let bots = world.vehicles.filter((v) => v.kind === 'bot');
+    let coopShuttles = world.vehicles.filter((v) => v.kind === 'shuttle' && v.botOwner === 'coop');
+    let corpTaxis = world.vehicles.filter((v) => v.kind === 'shuttle' && v.botOwner === 'keystone');
+
+    if (cars.length > targetCars) cars = cars.slice(0, targetCars);
+    if (bots.length > targetBots) bots = bots.slice(0, targetBots);
+    if (coopShuttles.length > targetCoopShuttles) coopShuttles = coopShuttles.slice(0, targetCoopShuttles);
+    if (corpTaxis.length > targetCorpTaxis) corpTaxis = corpTaxis.slice(0, targetCorpTaxis);
+
+    world.vehicles = [...cars, ...bots, ...coopShuttles, ...corpTaxis];
+
+    while (cars.length < targetCars) {
+      spawnVehicle('car');
+      cars.push(world.vehicles[world.vehicles.length - 1]);
+    }
+    while (bots.length < targetBots) {
+      let botOwner = 'coop';
+      if (hasCoopBots && hasCorpBots) botOwner = Math.random() < 0.6 ? 'coop' : 'keystone';
+      else if (hasCorpBots) botOwner = 'keystone';
+      spawnVehicle('bot', botOwner);
+      bots.push(world.vehicles[world.vehicles.length - 1]);
+    }
+    while (coopShuttles.length < targetCoopShuttles) {
+      spawnVehicle('shuttle', 'coop');
+      coopShuttles.push(world.vehicles[world.vehicles.length - 1]);
+    }
+    while (corpTaxis.length < targetCorpTaxis) {
+      spawnVehicle('shuttle', 'keystone');
+      corpTaxis.push(world.vehicles[world.vehicles.length - 1]);
+    }
   }
 
   while (world.walkers.length < targetWalkers && world.mainStreetTiles.length > 0) {
