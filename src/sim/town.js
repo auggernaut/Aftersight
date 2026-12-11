@@ -246,13 +246,13 @@ export function createTown(seed = 202603) {
           statusText: 'Family valley farmland',
         };
         farmIdx++;
-      } else if (u === 13 && ((v >= 4 && v <= 6) || (v >= 10 && v <= 12))) {
-        // Riverfront strip (starts as quiet grassy bank; becomes Wetland Boardwalk Park or Riverfront Expansion)
+      } else if ((u === 14 && v >= 12 && v <= 15) || (u === 15 && v >= 5 && v <= 7)) {
+        // Riverfront strip (starts as quiet grassy bank; becomes Wetland Boardwalk Park or Riverfront Arts/Science Pavilion)
         kind = 'lot';
         district = 'riverfront';
         lot = {
           role: 'wetland_bank',
-          slotIndex: v,
+          slotIndex: u === 14 ? v : v + 20,
           level: 0,
           condition: 'good',
           owner: 'nature',
@@ -537,10 +537,16 @@ export function evolveTown(town, state, opts = {}) {
         lot.archetype = 'woods';
         lot.cooling = 'none';
         lot.power = 'none';
-        lot.label = flags.keystoneLeft ? 'Cedar Ridge Preserve' : 'Cedar Ridge Overlook';
-        lot.statusText = flags.keystoneLeft
-          ? 'Keystone walked away · wooded hillside stays untouched'
-          : 'Proposed ridge site overlooking the valley';
+        lot.label = flags.ridgePreserve
+          ? 'Cedar Ridge Woodland Preserve'
+          : flags.keystoneLeft
+            ? 'Cedar Ridge Preserve'
+            : 'Cedar Ridge Overlook';
+        lot.statusText = flags.ridgePreserve
+          ? 'Permanently protected hillside forest above Cedar Valley'
+          : flags.keystoneLeft
+            ? 'Keystone walked away · wooded hillside stays untouched'
+            : 'Proposed ridge site overlooking the valley';
       }
     } else if (lot.role === 'energy_site') {
       if (flags.dieselEmergency) {
@@ -875,14 +881,30 @@ export function evolveTown(town, state, opts = {}) {
         summary.activeBuildings++;
       }
     } else if (lot.role === 'wetland_bank') {
-      if (hasWetlands) {
+      if ((flags.civicArtsCommons || flags.openScienceLab) && lot.slotIndex === 13) {
+        const isScience = Boolean(flags.openScienceLab && !flags.civicArtsCommons);
+        lot.level = 2;
+        lot.owner = 'coop';
+        lot.archetype = isScience ? 'science_lab' : 'arts_conservatory';
+        lot.condition = 'vibrant';
+        lot.solar = true;
+        lot.label = isScience ? 'Riverfront Open Science Lab' : 'Riverfront Arts Conservatory';
+        lot.statusText = isScience
+          ? 'Citizen-run bio, soil & battery lab beside Cedar River'
+          : 'Timber-and-glass theater, craft hall & music pavilion by the river';
+        summary.activeBuildings++;
+        summary.landmarksBuilt++;
+        spotPriority = 9;
+        spotTone = 'coop';
+        spotLabel = isScience ? 'Open Science Lab' : 'Arts Conservatory';
+      } else if (hasWetlands) {
         lot.level = 2;
         lot.owner = 'town';
         lot.archetype = 'wetland_park';
         lot.condition = 'vibrant';
         lot.label = 'Cedar River Wetland Boardwalk';
         lot.statusText = 'Restored willow wetlands, trails & aquifer recharge';
-        if (lot.slotIndex === 5) summary.landmarksBuilt++;
+        if (lot.slotIndex === 12) summary.landmarksBuilt++;
         spotPriority = 7;
         spotTone = 'coop';
         spotLabel = 'Riverfront Wetlands';
@@ -1023,6 +1045,7 @@ export function evolveTown(town, state, opts = {}) {
           lot.owner = 'vacant';
           lot.archetype = 'shop';
           lot.solar = false;
+          lot.label = 'Shuttered Main St. Shop';
           lot.statusText = 'Shuttered storefront · wooden boards & for-lease sign';
           summary.shopsShuttered++;
           summary.activeBuildings++;
@@ -1032,6 +1055,7 @@ export function evolveTown(town, state, opts = {}) {
           lot.owner = 'resident';
           lot.archetype = 'shop';
           lot.solar = false;
+          lot.label = SHOP_NAMES[lot.slotIndex % SHOP_NAMES.length];
           lot.statusText = 'Quiet shop hanging on through slow foot traffic';
           summary.activeBuildings++;
         } else if (thriveScore > lot.seed * 0.78) {
@@ -1044,6 +1068,7 @@ export function evolveTown(town, state, opts = {}) {
           lot.owner = hasCoopMarket && lot.seed < 0.4 ? 'coop' : 'resident';
           lot.archetype = targetLvl >= 3 ? 'midrise_shop' : 'shop';
           lot.solar = lot.seed < solarFraction;
+          lot.label = SHOP_NAMES[lot.slotIndex % SHOP_NAMES.length];
           lot.statusText = targetLvl >= 3
             ? 'Thriving Main Street mid-rise · bustling ground-floor shops'
             : 'Locally owned shop · bright awnings & busy sidewalks';
@@ -1057,6 +1082,7 @@ export function evolveTown(town, state, opts = {}) {
           lot.owner = 'resident';
           lot.archetype = 'shop';
           lot.solar = lot.seed < solarFraction * 0.5;
+          lot.label = SHOP_NAMES[lot.slotIndex % SHOP_NAMES.length];
           lot.statusText = 'Locally owned Main Street business';
           summary.activeBuildings++;
           if (lot.solar) summary.solarRoofs++;
@@ -1115,6 +1141,7 @@ export function evolveTown(town, state, opts = {}) {
           lot.archetype = 'cottage';
           lot.solar = false;
           lot.garden = false;
+          lot.label = 'Boarded Valley Home';
           lot.statusText = 'Boarded-up home · family moved away for work';
           summary.housesBoarded++;
           summary.activeBuildings++;
@@ -1125,6 +1152,7 @@ export function evolveTown(town, state, opts = {}) {
           lot.archetype = 'cottage';
           lot.solar = false;
           lot.garden = false;
+          lot.label = HOUSE_NAMES[lot.slotIndex % HOUSE_NAMES.length];
           lot.statusText = 'Weathered home · tight household budget';
           summary.activeBuildings++;
         } else if (hasLuxurySub && lot.expansionRing >= 1 && lot.seed > 0.52) {
@@ -1151,6 +1179,11 @@ export function evolveTown(town, state, opts = {}) {
           lot.archetype = isApt ? 'eco_apt' : lot.owner === 'coop' ? 'land_trust' : isDuplex ? 'duplex' : 'cottage';
           lot.solar = lot.seed < solarFraction;
           lot.garden = true;
+          lot.label = isApt
+            ? 'Cedar Valley Eco-Flats'
+            : lot.owner === 'coop'
+              ? 'Valley Land Trust Home'
+              : HOUSE_NAMES[lot.slotIndex % HOUSE_NAMES.length];
           lot.statusText = lot.owner === 'coop'
             ? 'Community Land Trust home · permanently affordable & solar'
             : isApt
@@ -1173,7 +1206,8 @@ export function evolveTown(town, state, opts = {}) {
           lot.owner = 'resident';
           lot.archetype = lot.level >= 2 ? 'duplex' : 'cottage';
           lot.solar = lot.seed < solarFraction * 0.55;
-          lot.garden = lot.seed > 0.45;
+          lot.garden = lot.seed > 0.45 || Boolean(flags.streetCanopy);
+          lot.label = HOUSE_NAMES[lot.slotIndex % HOUSE_NAMES.length];
           lot.statusText = 'Resident-owned family home';
           summary.activeBuildings++;
           if (lot.solar) summary.solarRoofs++;

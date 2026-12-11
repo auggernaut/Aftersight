@@ -11,6 +11,9 @@ const SPEAKERS = {
   samira: { bg: '#26444a', skin: '#aa7350', hair: '#1c181b', shirt: '#eef4f5', collar: '#2e9e7e', style: 'bob' },
   hector: { bg: '#4a3529', skin: '#c48a65', hair: '#3b3330', shirt: '#9c4c38', apron: '#4a3a2f', style: 'short' },
   clara:  { bg: '#3b3a4a', skin: '#e8bca0', hair: '#cfd2d9', shirt: '#6f5c8a', glasses: true, style: 'bob' },
+  priya:  { bg: '#472d3c', skin: '#b37855', hair: '#1c171c', shirt: '#9c435a', collar: '#f0dec4', glasses: true, style: 'curly' },
+  walter: { bg: '#334239', skin: '#e3b89a', hair: '#d4d6dc', shirt: '#566d52', collar: '#e8e2d3', beard: true, style: 'short' },
+  lin:    { bg: '#253c47', skin: '#e6c1a3', hair: '#1d1e24', shirt: '#2b6f80', collar: '#dcebf0', style: 'bob' },
 };
 
 export function renderPortraitSVG(key) {

@@ -430,7 +430,15 @@ export class TownRenderer {
       ctx.ellipse(p[0], p[1] + 1.5 * this.zoom, r * 1.15, r * 0.65, 0, 0, Math.PI * 2);
       ctx.fill();
 
-      if (veh.kind === 'bot') {
+      if (veh.kind === 'shuttle') {
+        const sr = 4.1 * this.zoom;
+        ctx.fillStyle = veh.botOwner === 'coop' ? '#f5efe2' : '#2a2e38';
+        ctx.fillRect(p[0] - sr, p[1] - sr * 0.95, sr * 2, sr * 1.15);
+        ctx.fillStyle = veh.color;
+        ctx.fillRect(p[0] - sr, p[1] - sr * 0.35, sr * 2, sr * 0.38);
+        ctx.fillStyle = 'rgba(210,242,255,0.85)';
+        ctx.fillRect(p[0] - sr * 0.72, p[1] - sr * 0.82, sr * 1.44, sr * 0.36);
+      } else if (veh.kind === 'bot') {
         ctx.fillStyle = '#e8eef2';
         ctx.fillRect(p[0] - r, p[1] - r * 1.1, r * 2, r * 1.35);
         ctx.fillStyle = veh.color;

@@ -159,6 +159,9 @@ export class GameEngine {
     if (fl.openLicenseRevenue) net += 0.38;
     if (fl.coopProManagers) net += 0.18;
     if (fl.curbFeeActive) net += 0.14;
+    if (fl.muniFiber) net += 0.16;
+    if (fl.gridExportProfit) net += 0.22;
+    if (fl.openScienceLab) net += 0.18;
 
     // Ongoing public services & dividends carry real monthly upkeep
     if (fl.dividendActive) net -= fl.kidsTrust ? 0.45 : 0.62;
@@ -168,6 +171,11 @@ export class GameEngine {
     if (fl.landTrust) net -= 0.12;
     if (fl.coopMarket) net -= 0.08;
     if (fl.schoolLocalAi) net -= 0.09;
+    if (fl.shuttleCoop) net -= 0.10;
+    if (fl.elderCareCoop) net -= 0.12;
+    if (fl.valleyAssistant) net -= 0.10;
+    if (fl.localNewsroom) net -= 0.05;
+    if (fl.civicArtsCommons) net -= 0.10;
     if (fl.austerityActive) net += 0.34;
 
     // Environmental & remediation strain from polluting designs
