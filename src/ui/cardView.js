@@ -12,7 +12,7 @@ export class CardView {
     const treasury = state && typeof state.treasury === 'number' ? state.treasury : 12;
 
     const optionsHtml = card.options
-      .map((opt) => {
+      .map((opt, i) => {
         const delta = opt.effects && typeof opt.effects.treasury === 'number' ? opt.effects.treasury : 0;
         let costBadge = '';
         if (delta !== 0) {
@@ -22,6 +22,7 @@ export class CardView {
         }
         return `
         <button class="choice-btn" type="button" data-option="${escapeHtml(opt.id)}">
+          <span class="choice-id" aria-hidden="true">${String.fromCharCode(65 + i)}</span>
           <span class="choice-top">
             <span class="choice-label">${escapeHtml(opt.label)}</span>
             ${costBadge}

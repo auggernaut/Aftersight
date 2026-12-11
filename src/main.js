@@ -17,6 +17,7 @@ let engine;
 
 hud = new HudView({
   onSpeedChange: (speed) => engine.setSpeed(speed),
+  onZoom: (factor) => renderer.zoomBy(factor),
   onResetCamera: () => renderer.resetCamera(),
   onToggleDayCycle: () => renderer.toggleDayCycle(),
   onNewGame: () => {
@@ -35,6 +36,7 @@ cardView = new CardView({
 });
 
 renderer = new TownRenderer(canvas, {
+  cardHost: cardView.host,
   onTapTile: (u, v, cx, cy) => {
     if (u < 0 || v < 0) {
       hud.showLotTip(null);
@@ -72,6 +74,8 @@ if (engine.hasSavedGame()) {
 
 function enterGame(continueSave) {
   titleScreen.classList.add('hidden');
+  renderer.title = false;
+  renderer.clock = 0;
   hud.setVisible(true);
   if (continueSave && engine.loadSavedGame()) {
     hud.update(engine.state, engine.speed);
@@ -79,7 +83,7 @@ function enterGame(continueSave) {
     engine.newGame(202603);
     hud.update(engine.state, engine.speed);
   }
-  renderer.resize();
+  renderer.fitCamera(true);
 }
 
 btnStart.addEventListener('click', () => enterGame(false));
@@ -101,6 +105,7 @@ window.__AS = {
   renderer,
   startNew: (seed = 202603) => {
     titleScreen.classList.add('hidden');
+    renderer.title = false;
     hud.setVisible(true);
     cardView.close();
     renderer.setCardOpen(false);

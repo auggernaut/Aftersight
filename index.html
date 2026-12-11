@@ -24,7 +24,9 @@
           <span id="stageBadge" class="stage-badge" title="Town milestone">Valley Town</span>
         </div>
         <div class="hud-center">
+          <svg aria-hidden="true" class="status-icon" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18M8 15h2m4 0h2"/></svg>
           <span id="dateLabel" class="date-label">Mar 2026</span>
+          <svg aria-hidden="true" class="status-icon population" viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M2 20c0-8 14-8 14 0M16 5a3.5 3.5 0 0 1 0 7m2 3q4 0 4 5"/></svg>
           <span id="popLabel" class="pop-label" title="Town population">11.8k</span>
         </div>
         <div class="hud-right">
@@ -47,25 +49,37 @@
 
       <div id="pulseStrip" class="pulse-strip hidden" aria-label="Town pulse">
         <div class="pulse-item" data-metric="mood" title="Community spirit &amp; purpose">
-          <span class="pulse-dot"></span><span class="pulse-label">Mood</span>
+          <span class="pulse-label">Mood</span>
           <span class="pulse-track"><i id="barMood"></i></span>
         </div>
         <div class="pulse-item" data-metric="localOwnership" title="Local ownership of AI, robots &amp; power">
-          <span class="pulse-dot"></span><span class="pulse-label">Owned</span>
+          <span class="pulse-label"><span class="long-label">Local ownership</span><span class="short-label">Owned</span></span>
           <span class="pulse-track"><i id="barOwn"></i></span>
         </div>
         <div class="pulse-item" data-metric="wealthSpread" title="Shared prosperity across households">
-          <span class="pulse-dot"></span><span class="pulse-label">Broad</span>
+          <span class="pulse-label"><span class="long-label">Shared wealth</span><span class="short-label">Wealth</span></span>
           <span class="pulse-track"><i id="barWealth"></i></span>
         </div>
         <div class="pulse-item" data-metric="energyWater" title="River water, clean air &amp; power grid">
-          <span class="pulse-dot"></span><span class="pulse-label">Land</span>
+          <span class="pulse-label">Land</span>
           <span class="pulse-track"><i id="barLand"></i></span>
         </div>
         <div class="pulse-item pulse-funds" data-metric="treasury" title="Town treasury (millions)">
           <span class="pulse-label">Funds</span>
           <span id="fundsVal" class="funds-val" data-level="high">$12M</span>
         </div>
+      </div>
+
+      <div id="camera" class="camera hidden" role="group" aria-label="Town view">
+        <button id="zoomIn" title="Zoom in" aria-label="Zoom in">
+          <svg viewBox="0 0 24 24"><path d="M4 12h16M12 4v16"/></svg>
+        </button>
+        <button id="zoomOut" title="Zoom out" aria-label="Zoom out">
+          <svg viewBox="0 0 24 24"><path d="M4 12h16"/></svg>
+        </button>
+        <button id="fitView" title="Fit town" aria-label="Fit town">
+          <svg viewBox="0 0 24 24"><path d="M3 9V4h5m8 0h5v5m0 6v5h-5M8 20H3v-5"/><circle cx="12" cy="12" r="3"/></svg>
+        </button>
       </div>
 
       <div id="toastStack" class="toast-stack" aria-live="polite"></div>
@@ -82,13 +96,14 @@
 
       <section id="titleScreen" class="title-screen" aria-label="Welcome to AfterSight">
         <div class="title-card">
+          <div class="title-place">Cedar Valley <span>✦</span> 2026</div>
           <h1 class="title-name">AfterSight</h1>
-          <p class="title-sub">Cedar Valley, 2026. AI and robots are arriving. You're the mayor&mdash;watch the town, make the calls, see what it becomes.</p>
+          <p class="title-sub">You’re the mayor. Shape a small town as AI and robots arrive.</p>
           <div class="title-actions">
             <button id="btnContinue" class="btn-primary hidden" type="button">Continue</button>
             <button id="btnStart" class="btn-primary" type="button">Begin term</button>
           </div>
-          <p class="title-hint">Tap any building to inspect &middot; Drag to pan &middot; Pinch or scroll to zoom</p>
+          <p class="title-hint"><span>Click a building to inspect &nbsp; · &nbsp; </span>Drag to pan &nbsp; · &nbsp; Pinch or scroll to zoom</p>
         </div>
       </section>
     </div>

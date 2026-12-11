@@ -1,7 +1,7 @@
 import { MILESTONES, formatMonth, formatPop, formatTreasury } from '../sim/state.js';
 
 export class HudView {
-  constructor({ onSpeedChange, onResetCamera, onToggleDayCycle, onNewGame }) {
+  constructor({ onSpeedChange, onResetCamera, onZoom, onToggleDayCycle, onNewGame }) {
     this.hud = document.getElementById('hud');
     this.pulseStrip = document.getElementById('pulseStrip');
     this.stageBadge = document.getElementById('stageBadge');
@@ -59,10 +59,16 @@ export class HudView {
       onNewGame();
     });
 
+    this.camera = document.getElementById('camera');
+    document.getElementById('zoomIn').addEventListener('click', () => onZoom(1.3));
+    document.getElementById('zoomOut').addEventListener('click', () => onZoom(1 / 1.3));
+    document.getElementById('fitView').addEventListener('click', onResetCamera);
+
     this.tipTimer = null;
   }
 
   setVisible(visible) {
+    this.camera.classList.toggle('hidden', !visible);
     this.hud.classList.toggle('hidden', !visible);
     this.pulseStrip.classList.toggle('hidden', !visible);
   }

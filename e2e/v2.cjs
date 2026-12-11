@@ -198,6 +198,8 @@ async function run() {
 
     await page.goto(url, { waitUntil: 'networkidle' });
     await page.waitForSelector('#titleScreen', { state: 'visible' });
+    await page.evaluate(() => document.fonts.ready);
+    await saveShot(page, 'v2-title.png');
     await page.click('#btnStart');
     await page.waitForSelector('#hud', { state: 'visible' });
     await page.evaluate(() => {
@@ -221,6 +223,17 @@ async function run() {
     // Save BEFORE screenshot (early compact valley town in Mar 2026)
     const earlyShot = await saveShot(page, 'v2-evolve-early.png');
     console.log('Saved early town shot:', earlyShot);
+
+    // The camera must return to the same framing without advancing the town.
+    const zoom = () => page.evaluate(() => window.__AS.renderer.zoom);
+    const fitted = await zoom();
+    await page.click('#zoomIn');
+    assert((await zoom()) > fitted, 'Zoom in should enlarge the town');
+    await page.click('#zoomOut');
+    assert(Math.abs((await zoom()) - fitted) < 0.001, 'Zoom out should undo a zoom step');
+    await page.click('#zoomIn');
+    await page.click('#fitView');
+    assert.strictEqual(await zoom(), fitted, 'Fit should restore the initial framing');
 
     // Verify building tap inspector works
     await page.mouse.click(640, 400);
@@ -397,12 +410,14 @@ async function run() {
     mPage.on('pageerror', (err) => errors.push(`mobile pageerror: ${err.message}`));
 
     await mPage.goto(url, { waitUntil: 'networkidle' });
+    await saveShot(mPage, 'v2-mobile-title.png');
     await mPage.click('#btnStart');
     await mPage.evaluate(() => window.__AS.setDaylight(true));
 
     await mPage.evaluate(() => window.__AS.fastForward(2));
     await mPage.waitForSelector('.decision-card', { state: 'visible', timeout: 3000 });
-    await mPage.waitForTimeout(260);
+    await mPage.waitForTimeout(550);
+    await saveShot(mPage, 'v2-mobile-card.png');
 
     const layout = await mPage.evaluate(() => {
       const hud = document.getElementById('hud').getBoundingClientRect();

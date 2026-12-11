@@ -1,24 +1,15 @@
-import {
-  TILE_H,
-  TILE_W,
-  drawTree,
-  line3,
-  makeProjector,
-  mixColor,
-  poly,
-  quad,
-  screenToTile,
-  shade,
-} from './iso.js';
+import { paintValley, drawBirds } from './valley.js';
+import { hash2 } from '../sim/rng.js';
+import { TILE_H, TILE_W, box, drawTree, line3, makeProjector, mixColor, poly, quad, screenToTile, shade } from './iso.js';
 import { drawLot } from './buildings.js';
 import { GRID_SIZE, isRoadTile } from '../sim/town.js';
 import { computeVitality, getSeason } from '../sim/state.js';
 
 const SEASON_GRASS = {
-  spring: { lush: '#7cb558', dry: '#9d976a', skyTop: '#9fd0e8', skyBot: '#e3f1f5' },
-  summer: { lush: '#6ea84c', dry: '#a69662', skyTop: '#7cbbe3', skyBot: '#d9edf5' },
-  autumn: { lush: '#89a350', dry: '#9e885d', skyTop: '#a4bdd6', skyBot: '#edd9bf' },
-  winter: { lush: '#b9ccd1', dry: '#a8a69e', skyTop: '#a8bdcf', skyBot: '#dde7ed' },
+  spring: { lush: '#9dc95d', dry: '#bf9e63' },
+  summer: { lush: '#80ba54', dry: '#b09758' },
+  autumn: { lush: '#d1b354', dry: '#aa834e' },
+  winter: { lush: '#e1eff3', dry: '#babbad' },
 };
 
 const PULSE_COLORS = {
@@ -29,8 +20,10 @@ const PULSE_COLORS = {
 };
 
 export class TownRenderer {
-  constructor(canvas, { onTapTile } = {}) {
+  constructor(canvas, { onTapTile, cardHost } = {}) {
     this.canvas = canvas;
+    this.cardHost = cardHost;
+    this.reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
     this.ctx = canvas.getContext('2d');
     this.onTapTile = onTapTile || (() => {});
 
@@ -47,6 +40,10 @@ export class TownRenderer {
     this.targetNudgeY = 0;
     this.nudgeHold = 0;
 
+    this.title = true;
+    this.backdrop = document.createElement('canvas');
+    this.land = document.createElement('canvas');
+    this.buildings = document.createElement('canvas');
     this.hasManualCamera = false;
     this.cardOpen = false;
 
@@ -67,9 +64,7 @@ export class TownRenderer {
 
   setCardOpen(open) {
     this.cardOpen = open;
-    if (!this.hasManualCamera) {
-      this.fitCamera();
-    }
+    this.fitCamera(true);
   }
 
   toggleDayCycle() {
@@ -107,7 +102,7 @@ export class TownRenderer {
     }
 
     // Gentle camera nudge toward the primary changed landmark (clamped so valley stays framed)
-    if (!this.hasManualCamera) {
+    if (!this.hasManualCamera && !this.reducedMotion.matches) {
       const lead = top[0];
       const hw = (TILE_W / 2) * this.zoom;
       const hh = (TILE_H / 2) * this.zoom;
@@ -128,22 +123,48 @@ export class TownRenderer {
     this.height = Math.max(1, rect.height);
     this.canvas.width = Math.round(this.width * this.dpr);
     this.canvas.height = Math.round(this.height * this.dpr);
-    if (!this.hasManualCamera) {
-      this.fitCamera();
-    }
+    this.backdrop.width = this.canvas.width;
+    this.backdrop.height = this.canvas.height;
+    const bg = this.backdrop.getContext('2d');
+    bg.scale(this.dpr, this.dpr);
+    paintValley(bg, this.width, this.height);
+    this.fitCamera();
   }
 
-  fitCamera() {
-    const isPhone = this.width < 640;
-    const mapW = GRID_SIZE * TILE_W;
-    const mapH = GRID_SIZE * TILE_H;
-    const availH = isPhone && this.cardOpen ? this.height * 0.50 : this.height * 0.80;
-    const availW = this.width * 0.94;
+  fitCamera(animate = false) {
+    const { width, height, title } = this;
+    const sheet = this.cardOpen && width < 840;
+    const side = this.cardOpen && !sheet ? (this.cardHost?.offsetWidth || 410) + 20 : 0;
+    const bottom = sheet ? this.cardHost?.offsetHeight || height * 0.5 : 0;
+    const top = width < 840 ? 80 : 112;
+    const centerX = side / 2;
+    const centerY = title ? height * 0.043 : sheet ? (top - bottom) / 2 - 4 : Math.min(47, 23 + Math.max(0, 760 - height) * 0.07);
+    const availH = title ? height * 0.51 : Math.min(height * 0.74, (height - top - bottom) * 0.91);
+    const availW = width * (!title && width < 640 ? 1.46 : 0.97) - side;
+    const fit = Math.min(availW / (GRID_SIZE * TILE_W), availH / (GRID_SIZE * TILE_H), 2.2);
+    // Keep the player's chosen view centered in the unobstructed area.
+    const prev = this.cameraTarget || this;
+    const target = this.hasManualCamera
+      ? {
+          zoom: prev.zoom,
+          panX: prev.panX + centerX - this.centerX,
+          panY: prev.panY + centerY - this.centerY,
+        }
+      : { zoom: Math.max(0.18, fit), panX: centerX, panY: centerY };
+    this.centerX = centerX;
+    this.centerY = centerY;
+    this.cameraTarget = null;
+    if (animate && !this.reducedMotion.matches) this.cameraTarget = target;
+    else Object.assign(this, target);
+  }
 
-    const zoomFit = Math.min(availW / mapW, availH / mapH);
-    this.zoom = Math.max(0.45, Math.min(1.45, zoomFit * (isPhone ? 1.08 : 0.98)));
-    this.panX = 0;
-    this.panY = isPhone && this.cardOpen ? -this.height * 0.18 : isPhone ? 10 : 28;
+  zoomBy(factor, x = this.width / 2 + this.centerX, y = this.height / 2 + this.centerY) {
+    this.cameraTarget = null;
+    this.hasManualCamera = true;
+    const old = this.zoom;
+    this.zoom = Math.max(0.18, Math.min(3.2, old * factor));
+    this.panX += (x - this.width / 2 - this.panX - this.nudgeX) * (1 - this.zoom / old);
+    this.panY += (y - this.height / 2 - this.panY - this.nudgeY) * (1 - this.zoom / old);
   }
 
   getOrigin() {
@@ -163,6 +184,7 @@ export class TownRenderer {
       this.movedDuringTap = false;
 
       if (this.pointers.size === 1) {
+        this.cameraTarget = null;
         this.dragStart = { x: e.clientX, y: e.clientY, panX: this.panX, panY: this.panY };
       } else if (this.pointers.size === 2) {
         const pts = [...this.pointers.values()];
@@ -191,7 +213,11 @@ export class TownRenderer {
         this.hasManualCamera = true;
         const pts = [...this.pointers.values()];
         const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
-        this.zoom = Math.max(0.45, Math.min(2.4, this.pinchStartZoom * (dist / this.pinchStartDist)));
+        this.zoomBy(
+          (this.pinchStartZoom * dist) / (this.pinchStartDist * this.zoom),
+          (pts[0].x + pts[1].x) / 2,
+          (pts[0].y + pts[1].y) / 2,
+        );
       }
     });
 
@@ -228,15 +254,27 @@ export class TownRenderer {
         e.preventDefault();
         this.hasManualCamera = true;
         const factor = e.deltaY > 0 ? 0.9 : 1.11;
-        this.zoom = Math.max(0.45, Math.min(2.4, this.zoom * factor));
+        this.zoomBy(factor, e.clientX, e.clientY);
       },
-      { passive: false }
+      { passive: false },
     );
   }
 
   render(town, agents, state, dt) {
     const stepDt = Math.min(dt, 0.08);
     this.clock += stepDt;
+
+    if (this.cameraTarget) {
+      const k = 1 - Math.exp(-stepDt * 15);
+      for (const key of ['zoom', 'panX', 'panY']) this[key] += (this.cameraTarget[key] - this[key]) * k;
+      if (
+        Math.abs(this.zoom - this.cameraTarget.zoom) < 0.001 &&
+        Math.abs(this.panX - this.cameraTarget.panX) + Math.abs(this.panY - this.cameraTarget.panY) < 0.5
+      ) {
+        Object.assign(this, this.cameraTarget);
+        this.cameraTarget = null;
+      }
+    }
 
     // Smooth camera nudge glide & return
     if (this.nudgeHold > 0) {
@@ -265,71 +303,80 @@ export class TownRenderer {
     const vitality = computeVitality(state);
     const waterHealth = state.forces.energyWater;
     const hazeFactor =
-      Math.max(0, (52 - waterHealth) / 52) +
-      (state.flags.dcGasTurbines ? 0.2 : 0) +
-      (state.flags.dieselEmergency ? 0.18 : 0);
+      Math.max(0, (52 - waterHealth) / 52) + (state.flags.dcGasTurbines ? 0.2 : 0) + (state.flags.dieselEmergency ? 0.18 : 0);
 
-    const cycleWave = this.autoDayCycle ? (Math.sin(this.clock * 0.16 - 0.6) + 1) / 2 : 0;
+    const cycleWave = this.autoDayCycle && !this.title ? (Math.sin(this.clock * 0.16 - 0.6) + 1) / 2 : 0;
     const dusk = this.autoDayCycle ? Math.max(0, (cycleWave - 0.52) / 0.48) * 0.72 : 0;
 
     const pal = SEASON_GRASS[season];
-    const skyTop = dusk > 0.15 ? mixColor(pal.skyTop, '#24344d', dusk) : hazeFactor > 0.2 ? mixColor(pal.skyTop, '#a8a293', Math.min(0.55, hazeFactor)) : pal.skyTop;
-    const skyBot = dusk > 0.15 ? mixColor(pal.skyBot, '#5c4b61', dusk * 0.85) : hazeFactor > 0.2 ? mixColor(pal.skyBot, '#cbc0ab', Math.min(0.6, hazeFactor)) : pal.skyBot;
-    const grad = ctx.createLinearGradient(0, 0, 0, this.height);
-    grad.addColorStop(0, skyTop);
-    grad.addColorStop(1, skyBot);
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, this.width, this.height);
+    ctx.drawImage(this.backdrop, 0, 0, this.width, this.height);
+    drawBirds(ctx, this.width, this.height, this.reducedMotion.matches ? 0 : this.clock);
+    if (dusk > 0) {
+      ctx.fillStyle = `rgba(43, 30, 89, ${dusk})`;
+      ctx.fillRect(0, 0, this.width, this.height);
+      for (let i = 0; i < 95; i++) {
+        ctx.fillStyle = `rgba(255,249,200,${dusk * (0.64 + 0.35 * Math.cos(this.clock + i))})`;
+        ctx.fillRect(hash2(i, 1) * this.width, hash2(i, 2) * this.height * 0.21, 1.6, 1.6);
+      }
+    }
 
     const { ox, oy } = this.getOrigin();
     const P = makeProjector(ox, oy, this.zoom);
 
-    this.drawValleySkirt(ctx, P);
-
-    const dryBlend = Math.max(0, Math.min(1, (65 - vitality) / 50));
-    const baseGrass = mixColor(pal.lush, pal.dry, dryBlend);
-    const riverCol = mixColor('#3e98c4', '#70775e', Math.max(0, Math.min(1, (70 - waterHealth) / 55)));
-    const env = { season, dusk, vitality, waterHealth };
-
-    for (let sum = 0; sum <= (GRID_SIZE - 1) * 2; sum++) {
-      for (let u = 0; u < GRID_SIZE; u++) {
-        const v = sum - u;
-        if (v < 0 || v >= GRID_SIZE) continue;
-        const tile = town.get(u, v);
-        if (!tile) continue;
-
-        this.drawGroundTile(ctx, P, tile, town, baseGrass, riverCol, dusk);
-
-        if (tile.kind === 'lot') {
-          drawLot(ctx, P, tile, env);
-        } else if (tile.kind === 'trees') {
-          const isPine = tile.elev > 0.2 || tile.seed > 0.55;
-          drawTree(ctx, P, u + 0.35, v + 0.42, tile.elev, 0.76, season, isPine, tile.seed);
-          if (tile.seed > 0.42) {
-            drawTree(ctx, P, u + 0.7, v + 0.72, tile.elev, 0.64, season, isPine, tile.seed + 0.3);
-          }
-        }
-
-        if (this.selectedTile && this.selectedTile.u === u && this.selectedTile.v === v) {
-          poly(
-            ctx,
-            P,
-            [[u, v, tile.elev + 0.04], [u + 1, v, tile.elev + 0.04], [u + 1, v + 1, tile.elev + 0.04], [u, v + 1, tile.elev + 0.04]],
-            'rgba(255,232,140,0.22)',
-            '#ffe580',
-            1.8
-          );
-        }
-      }
+    // Cache the painted town independently of traffic and camera movement.
+    // Window lights switch on in two stages. The sky and water animate every frame.
+    const light = dusk > 0.35 ? 0.6 : dusk > 0.2 ? 0.23 : 0;
+    // Reuse the same raster during the camera glide, and cap GPU memory on phones.
+    const resolution = (this.cameraTarget?.zoom ?? this.zoom) * this.dpr;
+    const scale = Math.min(2.5, Math.max(1, Math.ceil(resolution * 2) / 2));
+    const key = [state.month, state.decisionsMade, light, scale].join('/');
+    if (town !== this.lastTown || this.landKey !== key) {
+      this.landKey = key;
+      this.lastTown = town;
+      this.land.width = Math.ceil((GRID_SIZE * TILE_W + 64) * scale);
+      this.land.height = Math.ceil((GRID_SIZE * TILE_H + 160) * scale);
+      this.buildings.width = this.land.width;
+      this.buildings.height = this.land.height;
+      const foreground = this.buildings.getContext('2d');
+      foreground.scale(scale, scale);
+      const terrain = this.land.getContext('2d');
+      terrain.scale(scale, scale);
+      const project = makeProjector((GRID_SIZE * TILE_W) / 2 + 32, 96, 1);
+      const base = mixColor(pal.lush, pal.dry, (65 - vitality) / 50);
+      const river = mixColor('#27b8ce', '#767d58', (70 - waterHealth) / 55);
+      this.paintTown(terrain, foreground, project, town, base, river, { season, dusk: light, vitality, waterHealth });
     }
-
+    const bounds = [
+      ox - ((GRID_SIZE * TILE_W) / 2 + 32) * this.zoom,
+      oy - 96 * this.zoom,
+      (this.land.width * this.zoom) / scale,
+      (this.land.height * this.zoom) / scale,
+    ];
+    ctx.drawImage(this.land, ...bounds);
+    this.drawCurrent(ctx, P, town);
     this.drawAgents(ctx, P, agents, dusk);
+    ctx.drawImage(this.buildings, ...bounds);
+    if (this.selectedTile) {
+      const { u, v } = this.selectedTile;
+      const z = town.get(u, v).elev + 0.04;
+      poly(
+        ctx,
+        P,
+        [
+          [u, v, z],
+          [u + 1, v, z],
+          [u + 1, v + 1, z],
+          [u, v + 1, z],
+        ],
+        '#ffe88c4a',
+        '#fff5af',
+        2,
+      );
+    }
     this.drawPuffs(ctx, P, agents);
-    this.drawPulses(ctx, P, town);
-    this.drawClouds(ctx, P, agents, dusk);
 
     if (dusk > 0.05) {
-      ctx.fillStyle = `rgba(18, 28, 52, ${(dusk * 0.24).toFixed(3)})`;
+      ctx.fillStyle = `rgba(18, 28, 52, ${(dusk * 0.53).toFixed(3)})`;
       ctx.fillRect(0, 0, this.width, this.height);
     }
     if (hazeFactor > 0.25) {
@@ -337,44 +384,206 @@ export class TownRenderer {
       ctx.fillRect(0, 0, this.width, this.height);
     }
 
+    if (dusk > 0.2) {
+      ctx.globalCompositeOperation = 'lighter';
+      for (const [x, y, size] of this.lights) {
+        const radius = size * this.zoom;
+        const px = ox + x * this.zoom,
+          py = oy + y * this.zoom;
+        const glow = ctx.createRadialGradient(px, py, 0, px, py, radius);
+        glow.addColorStop(0, '#ffc457');
+        glow.addColorStop(0.18, '#ffa43e6e');
+        glow.addColorStop(1, '#ff762600');
+        ctx.globalAlpha = (dusk - 0.2) * 1.25;
+        ctx.fillStyle = glow;
+        ctx.fillRect(px - radius, py - radius, 2 * radius, 2 * radius);
+      }
+      ctx.globalAlpha = 1;
+      ctx.globalCompositeOperation = 'source-over';
+    }
+    this.drawPulses(ctx, P, town);
     ctx.restore();
   }
 
-  drawValleySkirt(ctx, P) {
+  paintTown(ctx, foreground, P, town, grass, river, env) {
     const n = GRID_SIZE;
-    const depth = -1.35;
-    poly(ctx, P, [[0, n, 0], [n, n, 0], [n, n, depth], [0, n, depth]], '#6e5c4b', '#4d3f33', 1);
-    poly(ctx, P, [[n, 0, 0], [n, n, 0], [n, n, depth], [n, 0, depth]], '#544639', '#3d3228', 1);
+    ctx.lineJoin = 'round';
+    // Strata along the cut faces, with a narrow grass lip and a cast shadow.
+    for (const [depth, left, right] of [
+      [4.1, '#0f495b55', '#0f495b55'],
+      [3.45, '#604746', '#3c3943'],
+      [2.8, '#995f45', '#69474a'],
+      [1.85, '#bc8052', '#87584b'],
+      [0.85, '#7b542f', '#564039'],
+      [0.48, '#648936', '#3e6941'],
+    ]) {
+      poly(
+        ctx,
+        P,
+        [
+          [0, n, 0],
+          [n, n, 0],
+          [n, n, -depth],
+          [0, n, -depth],
+        ],
+        left,
+      );
+      poly(
+        ctx,
+        P,
+        [
+          [n, 0, 0],
+          [n, n, 0],
+          [n, n, -depth],
+          [n, 0, -depth],
+        ],
+        right,
+      );
+    }
+    for (let i = 0; i < 230; i++) {
+      const pos = hash2(i, 7) * n;
+      const z = -0.7 - hash2(i, 9) * 2.45;
+      const a = i % 2 ? [pos, n, z] : [n, pos, z];
+      const b = i % 2 ? [pos + 0.13, n, z] : [n, pos + 0.13, z];
+      line3(ctx, P, a, b, i % 3 ? '#40272e50' : '#ffe39861', 1 + hash2(i, 8) * 2);
+    }
+    this.lights = [];
+    const origin = P(0, 0);
+    const light = (u, v, z, size) => {
+      const [x, y] = P(u, v, z);
+      this.lights.push([x - origin[0], y - origin[1], size]);
+    };
+    const tiles = [...town.tiles].sort((a, b) => a.u + a.v - b.u - b.v);
+    for (const tile of tiles) this.drawGroundTile(ctx, P, tile, town, grass, river);
+    // Traffic belongs behind buildings and trees, even when their roofs overhang a road.
+    ctx = foreground;
+    ctx.lineJoin = 'round';
+    for (const tile of tiles) {
+      const { u, v, seed, elev } = tile;
+      if (tile.kind === 'lot') {
+        drawLot(ctx, P, tile, env);
+        const lot = tile.lot;
+        if (
+          lot.level &&
+          lot.condition !== 'boarded' &&
+          lot.phase !== 'constructing' &&
+          ['commercial', 'residential', 'civic_square', 'school', 'clinic'].includes(lot.role)
+        ) {
+          light(u + 0.58, v + 0.76, elev + 0.65, 15);
+        }
+      }
+      if (tile.kind === 'road' && (u + v) % 3 === 0) {
+        const a = u + 0.09,
+          b = v + 0.13;
+        line3(ctx, P, [a, b, elev], [a, b, elev + 1.24], '#293e4d', 1.6);
+        box(ctx, P, a - 0.04, b - 0.04, a + 0.04, b + 0.04, elev + 1.18, elev + 1.48, env.dusk ? '#ffdb73' : '#fff8d7');
+        light(a, b, elev + 1.33, 23);
+      }
+      if (tile.kind === 'trees' || tile.kind === 'grass') {
+        const wooded = tile.kind === 'trees';
+        const count = wooded ? 3 + Math.floor(seed * 3) : seed > 0.55 ? 1 : 0;
+        for (let i = 0; i < count; i++) {
+          const r = hash2(u + i * 24, v, 42);
+          const a = 0.18 + 0.68 * r;
+          const b = 0.14 + 0.72 * ((i + 0.5) / count);
+          drawTree(
+            ctx,
+            P,
+            u + a,
+            v + b,
+            elev,
+            (wooded ? 0.86 : 0.67) + 0.6 * hash2(v, u, i),
+            env.season,
+            elev > 0.2 || r > 0.4,
+            r,
+          );
+        }
+      }
+    }
+    // Water falls down the exposed south bank.
+    for (const { u, v, kind } of tiles) {
+      if (kind !== 'water' || v !== n - 1) continue;
+      for (let i = 0; i < 12; i++) {
+        const a = u + i / 12,
+          b = a + 0.095;
+        poly(
+          ctx,
+          P,
+          [
+            [a, n, -0.3],
+            [b, n, -0.3],
+            [b, n, -3.8],
+            [a, n, -3.8],
+          ],
+          shade(river, 1 + hash2(i, 3) * 0.64),
+        );
+        const [x, y] = P(a, n, -3.7);
+        ctx.fillStyle = '#d7ffffc9';
+        ctx.beginPath();
+        ctx.ellipse(x, y, 5, 2 + hash2(i, 4) * 2.4, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
   }
 
-  drawGroundTile(ctx, P, tile, town, baseGrass, riverCol, dusk) {
+  drawCurrent(ctx, P, town) {
+    for (const { kind, u, v } of town.tiles) {
+      if (kind !== 'water') continue;
+      for (let i = 0; i < 4; i++) {
+        const a = u + 0.14 + i * 0.2;
+        const b = v + 0.1 + ((this.clock * 0.42 + hash2(i, v)) % 1) * 0.74;
+        const alpha = 0.36 + Math.sin(this.clock * 2 + v + i) * 0.32;
+        line3(ctx, P, [a, b, -0.31], [a, b + 0.14, -0.31], `rgba(232,255,255,${alpha})`, this.zoom);
+        if (v === GRID_SIZE - 1) {
+          const z = -0.36 - ((this.clock * 1.6 + hash2(i, 4)) % 1) * 2.4;
+          line3(ctx, P, [a, v + 1, z], [a, v + 1, z - 0.7], '#ecffffbb', 1.6 * this.zoom);
+        }
+      }
+    }
+  }
+
+  drawGroundTile(ctx, P, tile, town, baseGrass, riverCol) {
     const { u, v, elev: z, kind, seed } = tile;
 
     if (z > 0.05) {
-      poly(ctx, P, [[u, v + 1, 0], [u + 1, v + 1, 0], [u + 1, v + 1, z], [u, v + 1, z]], '#786e5c');
-      poly(ctx, P, [[u + 1, v, 0], [u + 1, v + 1, 0], [u + 1, v + 1, z], [u + 1, v, z]], '#615849');
+      poly(
+        ctx,
+        P,
+        [
+          [u, v + 1, 0],
+          [u + 1, v + 1, 0],
+          [u + 1, v + 1, z],
+          [u, v + 1, z],
+        ],
+        '#786e5c',
+      );
+      poly(
+        ctx,
+        P,
+        [
+          [u + 1, v, 0],
+          [u + 1, v + 1, 0],
+          [u + 1, v + 1, z],
+          [u + 1, v, z],
+        ],
+        '#615849',
+      );
     }
 
     if (kind === 'water') {
-      poly(ctx, P, [[u, v, 0], [u + 1, v, 0], [u + 1, v, z], [u, v, z]], '#7f725c');
-      poly(ctx, P, [[u, v, 0], [u, v + 1, 0], [u, v + 1, z], [u, v, z]], '#6e624e');
-      quad(ctx, P, u, v, u + 1, v + 1, riverCol, z);
-      const wave = (Math.sin(this.clock * 2.2 + v * 0.9 + u) + 1) * 0.5;
-      if (wave > 0.4) {
-        line3(
-          ctx,
-          P,
-          [u + 0.25, v + 0.2 + wave * 0.3, z + 0.02],
-          [u + 0.72, v + 0.3 + wave * 0.3, z + 0.02],
-          'rgba(230,248,255,0.42)',
-          1.1
-        );
+      quad(ctx, P, u, v, u + 1, v + 1, riverCol, z, riverCol);
+      for (const side of [-1, 1]) {
+        if (['water', 'bridge'].includes(town.get(u + side, v)?.kind)) continue;
+        const a = side < 0 ? u : u + 1;
+        const b = a - side * 0.15;
+        quad(ctx, P, a, v, b, v + 1, shade(riverCol, side < 0 ? 0.78 : 1.31), z);
+        line3(ctx, P, [a, v, z], [a, v + 1, z], '#d4f4cf', 1.5);
       }
       return;
     }
 
     if (kind === 'bridge') {
-      quad(ctx, P, u, v, u + 1, v + 1, riverCol, -0.35);
+      quad(ctx, P, u, v, u + 1, v + 1, riverCol, -0.35, riverCol);
       quad(ctx, P, u, v + 0.08, u + 1, v + 0.92, '#7b7c80', 0.1, '#4c4d52');
       line3(ctx, P, [u, v + 0.08, 0.26], [u + 1, v + 0.08, 0.26], '#dad4c8', 1.6);
       line3(ctx, P, [u, v + 0.92, 0.26], [u + 1, v + 0.92, 0.26], '#dad4c8', 1.6);
@@ -383,41 +592,40 @@ export class TownRenderer {
     }
 
     if (kind === 'road') {
-      quad(ctx, P, u, v, u + 1, v + 1, '#beb8aa', z);
-      quad(ctx, P, u + 0.1, v + 0.1, u + 0.9, v + 0.9, '#575a61', z + 0.01);
-      if (isRoadTile(u + 1, v, town)) quad(ctx, P, u + 0.88, v + 0.1, u + 1, v + 0.9, '#575a61', z + 0.01);
-      if (isRoadTile(u - 1, v, town)) quad(ctx, P, u, v + 0.1, u + 0.12, v + 0.9, '#575a61', z + 0.01);
-      if (isRoadTile(u, v + 1, town)) quad(ctx, P, u + 0.1, v + 0.88, u + 0.9, v + 1, '#575a61', z + 0.01);
-      if (isRoadTile(u, v - 1, town)) quad(ctx, P, u + 0.1, v, u + 0.9, v + 0.12, '#575a61', z + 0.01);
+      quad(ctx, P, u, v, u + 1, v + 1, '#e7d4ad', z);
+      quad(ctx, P, u + 0.1, v + 0.1, u + 0.9, v + 0.9, '#586070', z + 0.01);
+      if (isRoadTile(u + 1, v, town)) quad(ctx, P, u + 0.88, v + 0.1, u + 1, v + 0.9, '#586070', z + 0.01);
+      if (isRoadTile(u - 1, v, town)) quad(ctx, P, u, v + 0.1, u + 0.12, v + 0.9, '#586070', z + 0.01);
+      if (isRoadTile(u, v + 1, town)) quad(ctx, P, u + 0.1, v + 0.88, u + 0.9, v + 1, '#586070', z + 0.01);
+      if (isRoadTile(u, v - 1, town)) quad(ctx, P, u + 0.1, v, u + 0.9, v + 0.12, '#586070', z + 0.01);
 
-      if (v === 8 && u % 2 === 0) {
-        line3(ctx, P, [u + 0.25, v + 0.5, z + 0.02], [u + 0.75, v + 0.5, z + 0.02], '#e5cd77', 1);
-      } else if (u === 8 && v % 2 === 0) {
-        line3(ctx, P, [u + 0.5, v + 0.25, z + 0.02], [u + 0.5, v + 0.75, z + 0.02], '#e5cd77', 1);
-      }
-
-      if (v === 8 && u % 2 === 1 && u >= 2 && u <= 13) {
-        const lampBase = P(u + 0.14, v + 0.12, z);
-        const lampTop = P(u + 0.14, v + 0.12, z + 0.95);
-        ctx.strokeStyle = '#3b424d';
-        ctx.lineWidth = 1.2;
-        ctx.beginPath();
-        ctx.moveTo(lampBase[0], lampBase[1]);
-        ctx.lineTo(lampTop[0], lampTop[1]);
-        ctx.stroke();
-        if (dusk > 0.2) {
-          ctx.fillStyle = `rgba(255, 224, 130, ${(dusk * 0.75).toFixed(2)})`;
-          ctx.beginPath();
-          ctx.arc(lampTop[0], lampTop[1], 5.5 * this.zoom, 0, Math.PI * 2);
-          ctx.fill();
+      const alongU = isRoadTile(u - 1, v, town) || isRoadTile(u + 1, v, town);
+      const alongV = isRoadTile(u, v - 1, town) || isRoadTile(u, v + 1, town);
+      if (alongU && alongV) {
+        for (let i = 0; i < 5; i++) {
+          const a = 0.2 + i * 0.14;
+          if (isRoadTile(u + 1, v, town)) quad(ctx, P, u + 0.8, v + a, u + 0.96, v + a + 0.068, '#e3dec9', z + 0.02);
+          if (isRoadTile(u, v + 1, town)) quad(ctx, P, u + a, v + 0.8, u + a + 0.068, v + 0.96, '#e3dec9', z + 0.02);
+        }
+      } else {
+        for (const a of [0.08, 0.58]) {
+          const color = v === 8 || u === 8 ? '#ffc856' : '#b6b8b8';
+          if (alongU) line3(ctx, P, [u + a, v + 0.5, z + 0.02], [u + a + 0.29, v + 0.5, z + 0.02], color, 1.1);
+          if (alongV) line3(ctx, P, [u + 0.5, v + a, z + 0.02], [u + 0.5, v + a + 0.29, z + 0.02], color, 1.1);
         }
       }
       return;
     }
 
-    const variance = (seed - 0.5) * 0.08 + ((u + v) % 2 === 0 ? 0.015 : -0.015);
-    const tileCol = shade(baseGrass, 1 + variance);
-    quad(ctx, P, u, v, u + 1, v + 1, tileCol, z, 'rgba(30,45,25,0.06)');
+    const tileCol = shade(baseGrass, 1 + (seed - 0.5) * 0.095);
+    quad(ctx, P, u, v, u + 1, v + 1, tileCol, z, tileCol);
+    for (let i = 0; i < 11; i++) {
+      const a = u + 0.08 + 0.84 * hash2(u, v, i);
+      const b = v + 0.08 + 0.84 * hash2(u, v, 35 + i);
+      const [x, y] = P(a, b, z);
+      ctx.fillStyle = i === 0 ? '#fff9bc' : i % 3 ? '#44793442' : '#ffffdb60';
+      ctx.fillRect(x, y, i % 2 ? 1.8 : 3, 1.4);
+    }
   }
 
   drawAgents(ctx, P, agents, dusk) {
@@ -430,41 +638,32 @@ export class TownRenderer {
       ctx.ellipse(p[0], p[1] + 1.5 * this.zoom, r * 1.15, r * 0.65, 0, 0, Math.PI * 2);
       ctx.fill();
 
-      if (veh.kind === 'shuttle') {
-        const sr = 4.1 * this.zoom;
-        ctx.fillStyle = veh.botOwner === 'coop' ? '#f5efe2' : '#2a2e38';
-        ctx.fillRect(p[0] - sr, p[1] - sr * 0.95, sr * 2, sr * 1.15);
-        ctx.fillStyle = veh.color;
-        ctx.fillRect(p[0] - sr, p[1] - sr * 0.35, sr * 2, sr * 0.38);
-        ctx.fillStyle = 'rgba(210,242,255,0.85)';
-        ctx.fillRect(p[0] - sr * 0.72, p[1] - sr * 0.82, sr * 1.44, sr * 0.36);
-      } else if (veh.kind === 'bot') {
-        ctx.fillStyle = '#e8eef2';
-        ctx.fillRect(p[0] - r, p[1] - r * 1.1, r * 2, r * 1.35);
-        ctx.fillStyle = veh.color;
-        ctx.fillRect(p[0] - r * 0.7, p[1] - r * 0.9, r * 1.4, r * 0.55);
-      } else {
-        ctx.fillStyle = veh.color;
+      const shuttle = veh.kind === 'shuttle';
+      const bot = veh.kind === 'bot';
+      const length = shuttle ? 0.24 : bot ? 0.07 : 0.15;
+      const w = bot ? 0.061 : 0.09;
+      const dx = veh.du ? length : w,
+        dy = veh.du ? w : length;
+      const { u, v } = veh;
+      const trim = shuttle && veh.botOwner === 'corp' ? '#413953' : '#f9eed9';
+      box(ctx, P, u - dx, v - dy, u + dx, v + dy, 0.06, 0.34, veh.color, { edge: null });
+      box(ctx, P, u - dx * 0.76, v - dy * 0.76, u + dx * 0.76, v + dy * 0.76, 0.34, shuttle ? 0.78 : 0.55, '#23495d', {
+        top: bot || shuttle ? trim : '#b7e0f1',
+        edge: null,
+      });
+      if (dusk > 0.2) {
+        ctx.fillStyle = '#fff1ae';
+        const [x, y] = P(u + veh.du * length, v + veh.dv * length, 0.19);
         ctx.beginPath();
-        ctx.ellipse(p[0], p[1] - r * 0.2, r * 1.15, r * 0.68, 0, 0, Math.PI * 2);
+        ctx.arc(x, y, 1.8 * this.zoom, 0, Math.PI * 2);
         ctx.fill();
-        ctx.fillStyle = 'rgba(235,245,255,0.75)';
-        ctx.beginPath();
-        ctx.ellipse(p[0], p[1] - r * 0.45, r * 0.58, r * 0.34, 0, 0, Math.PI * 2);
-        ctx.fill();
-        if (dusk > 0.25) {
-          ctx.fillStyle = 'rgba(255, 240, 165, 0.7)';
-          ctx.beginPath();
-          ctx.arc(p[0] + veh.du * 3 * this.zoom, p[1] + veh.dv * 1.5 * this.zoom, 2.2 * this.zoom, 0, Math.PI * 2);
-          ctx.fill();
-        }
       }
     }
 
     for (const w of agents.walkers) {
       const bob = Math.abs(Math.sin(w.bobPhase)) * 0.08;
       const p = P(w.u, w.v, 0.08 + bob);
-      const sz = Math.max(1.8, 2.1 * this.zoom);
+      const sz = Math.max(1.1, 2.1 * this.zoom);
 
       ctx.fillStyle = w.color;
       ctx.fillRect(p[0] - sz * 0.45, p[1] - sz * 1.7, sz * 0.9, sz * 1.4);
@@ -519,7 +718,7 @@ export class TownRenderer {
         ],
         pal.fill,
         pal.stroke,
-        2.4
+        2.4,
       );
 
       // Crisp floating landmark badge above primary changed tile
@@ -547,18 +746,6 @@ export class TownRenderer {
         ctx.fillText(pulse.label, anchor[0], anchor[1] + 0.5);
       }
       ctx.restore();
-    }
-  }
-
-  drawClouds(ctx, P, agents, dusk) {
-    ctx.fillStyle = dusk > 0.3 ? 'rgba(215, 196, 218, 0.14)' : 'rgba(255, 255, 255, 0.28)';
-    for (const c of agents.clouds) {
-      const p = P(c.u, c.v, 7.2);
-      const rx = 28 * c.size * this.zoom;
-      const ry = 10 * c.size * this.zoom;
-      ctx.beginPath();
-      ctx.ellipse(p[0], p[1], rx, ry, 0, 0, Math.PI * 2);
-      ctx.fill();
     }
   }
 }

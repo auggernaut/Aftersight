@@ -13,7 +13,7 @@ import {
 } from './iso.js';
 
 const HOUSE_WALLS = ['#efe4cf', '#f4efe2', '#e4d0b5', '#d5dde3', '#ead4bf', '#dfe6db'];
-const HOUSE_ROOFS = ['#944132', '#525b66', '#a85d34', '#4a554c', '#7a4d3b', '#634347'];
+const HOUSE_ROOFS = ['#cf4f37', '#37637b', '#e47c39', '#225b62', '#ab4536', '#8f4751'];
 const AWNING_COLS = ['#cf543e', '#2f8c7a', '#d89b32', '#3c77b4'];
 
 export function drawLot(ctx, P, tile, env) {
@@ -245,7 +245,7 @@ function drawHouseLot(ctx, P, u, v, z, lot, season, dusk) {
   }
 
   // Starter cottage (L1) or 2-story Duplex / Land Trust home (L2)
-  const h = lot.level >= 2 ? 1.65 : 1.08;
+  const h = lot.level >= 2 ? 1.96 : 1.21;
   const u0 = lot.level >= 2 ? u + 0.15 : u + 0.22;
   const u1 = lot.level >= 2 ? u + 0.85 : u + 0.78;
   const v0 = lot.level >= 2 ? v + 0.18 : v + 0.24;
@@ -281,6 +281,14 @@ function drawHouseLot(ctx, P, u, v, z, lot, season, dusk) {
 
   if (lot.solar && !boarded) {
     drawSlopedSolarPanel(ctx, P, u0 - 0.02, v0 - 0.02, u1 + 0.02, v1 + 0.02, z + h, 0.82, axis);
+  }
+
+  if (!boarded) {
+    // A sheltered porch with a painted lintel and two posts.
+    box(ctx, P, u + 0.36, v1, u + 0.64, v1 + 0.13, z + 0.71, z + 0.81, roofColor);
+    for (const x of [u + 0.39, u + 0.61]) {
+      line3(ctx, P, [x, v1 + 0.11, z], [x, v1 + 0.11, z + 0.72], '#fff4d7', 1.2);
+    }
   }
 
   if (lot.garden && !boarded) {
@@ -365,7 +373,9 @@ function drawShopLot(ctx, P, u, v, z, lot, season, dusk) {
 
   groundShadow(ctx, P, u0, v0, u1, v1, z, h);
   box(ctx, P, u0, v0, u1, v1, z, z + h, brick);
-  box(ctx, P, u0 - 0.02, v0 - 0.02, u1 + 0.02, v1 + 0.02, z + h, z + h + 0.2, shade(brick, 0.82));
+  box(ctx, P, u0 - 0.02, v0 - 0.02, u1 + 0.02, v1 + 0.02, z + h, z + h + 0.2, '#f5d6a5');
+  quad(ctx,P,u0+0.04,v0+0.04,u1-0.04,v1-0.04,'#78675a',z+h+0.21);
+  if (!lot.solar) box(ctx,P,u0+0.09,v0+0.14,u0+0.3,v0+0.34,z+h+0.22,z+h+0.52,'#d4d1bd');
 
   const shopGlass = boarded ? '#5c5853' : dusk > 0.25 ? '#ffd67a' : '#85b3cb';
   poly(
@@ -385,6 +395,10 @@ function drawShopLot(ctx, P, u, v, z, lot, season, dusk) {
       [[u0 + 0.04, v1, z + 0.98], [u1 - 0.04, v1, z + 0.98], [u1 - 0.04, v1 + 0.14, z + 0.76], [u0 + 0.04, v1 + 0.14, z + 0.76]],
       awningCol
     );
+    for (let i = 0; i < 4; i++) {
+      const a = u0 + 0.09 + i * 0.18;
+      poly(ctx, P, [[a,v1,z+0.99],[a+0.08,v1,z+0.99],[a+0.08,v1+0.14,z+0.77],[a,v1+0.14,z+0.77]], '#fff3d8');
+    }
   }
 
   if (h > 1.8) {
@@ -578,6 +592,10 @@ function drawDepotLot(ctx, P, u, v, z, lot) {
   }
 
   box(ctx, P, u + 0.14, v + 0.18, u + 0.86, v + 0.78, z, z + 1.25, boarded ? '#7b756d' : '#a88f76');
+  gable(ctx, P, u + 0.1, v + 0.14, u + 0.9, v + 0.82, z + 1.25, 0.65, '#416076', '#dba56a');
+  for (const a of [u + 0.22, u + 0.56]) {
+    poly(ctx, P, [[a,v+0.79,z],[a+0.22,v+0.79,z],[a+0.22,v+0.79,z+0.92],[a,v+0.79,z+0.92]], '#354452', '#f4d288');
+  }
   if (boarded) {
     line3(ctx, P, [u + 0.25, v + 0.79, z + 0.15], [u + 0.75, v + 0.79, z + 0.9], '#3c2c1f', 1.4);
   }
@@ -622,7 +640,36 @@ function drawCivicSquareLot(ctx, P, u, v, z, lot, season, dusk, vitality) {
     const h = lot.archetype === 'commons_hall' ? 2.65 : vibrant ? 2.3 : 1.75;
     groundShadow(ctx, P, u + 0.12, v + 0.14, u + 0.88, v + 0.84, z, h);
     box(ctx, P, u + 0.12, v + 0.14, u + 0.88, v + 0.84, z, z + h, lot.archetype === 'commons_hall' ? '#f5efe2' : '#dad2c2');
-    box(ctx, P, u + 0.36, v + 0.36, u + 0.64, v + 0.64, z + h, z + h + 0.95, lot.archetype === 'commons_hall' ? '#278f74' : '#7b6c5a');
+    // The square's copper clock tower is visible above the shop roofs.
+    const roof = lot.archetype === 'commons_hall' ? '#178168' : '#235667';
+    const floor = z + h;
+    box(ctx, P, u+0.09,v+0.11,u+0.91,v+0.87,floor,floor+0.22,roof);
+    box(ctx, P, u+0.30,v+0.29,u+0.70,v+0.69,floor+0.22,floor+2.25,'#f6dcaa');
+    box(ctx, P, u+0.26,v+0.25,u+0.74,v+0.73,floor+2.15,floor+2.4,roof);
+    for (const [a,b,dir] of [[0.50,0.70,1],[0.71,0.49,-1]]) {
+      ctx.save();
+      ctx.translate(...P(u+a,v+b,floor+1.36));
+      ctx.transform(1,dir*0.5,0,1,0,0);
+      ctx.fillStyle = dusk > 0.2 ? '#ffdb70' : '#fff9e2';
+      ctx.strokeStyle = '#28424d';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.arc(0,0,4.9,0,2*Math.PI);
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(-2.7,-1.2);
+      ctx.lineTo(0,0);
+      ctx.lineTo(1,-3.4);
+      ctx.stroke();
+      ctx.restore();
+    }
+    const tip = [u+0.50,v+0.49,floor+4.04];
+    const corner = [u+0.74,v+0.73,floor+2.4];
+    poly(ctx,P,[[u+0.26,v+0.73,floor+2.4],corner,tip],'#3b9690');
+    poly(ctx,P,[[u+0.74,v+0.25,floor+2.4],corner,tip],roof);
+    line3(ctx,P,tip,[u+0.5,v+0.49,floor+5.15],'#825332',1.4);
+    poly(ctx,P,[[u+0.5,v+0.49,floor+5.15],[u+0.85,v+0.49,floor+5.1],[u+0.5,v+0.49,floor+4.48]],'#fc653a');
     drawWindowGrid(ctx, P, u + 0.12, v + 0.14, u + 0.88, v + 0.84, z + 0.25, z + h - 0.15, {
       floors: 2,
       colsU: 3,
@@ -709,6 +756,12 @@ function drawClinicLot(ctx, P, u, v, z, lot, season, dusk) {
   }
 
   box(ctx, P, u + 0.2, v + 0.22, u + 0.8, v + 0.78, z, z + 1.2, boarded ? '#8f8980' : '#ebe6db');
+  if (!boarded) {
+    drawWindowGrid(ctx, P, u+0.2, v+0.22, u+0.8, v+0.78, z+0.1, z+1.1, {floors:1, colsU:3, dusk});
+    box(ctx, P, u+0.16,v+0.18,u+0.84,v+0.82,z+1.2,z+1.41,'#328595');
+    quad(ctx, P, u+0.28,v+0.44,u+0.72,v+0.56,'#fffcdd',z+1.43);
+    quad(ctx, P, u+0.44,v+0.28,u+0.56,v+0.72,'#fffcdd',z+1.43);
+  }
   if (boarded) {
     line3(ctx, P, [u + 0.3, v + 0.79, z + 0.15], [u + 0.7, v + 0.79, z + 0.85], '#3d2c1e', 1.3);
   }
@@ -756,7 +809,7 @@ function drawFarmLot(ctx, P, u, v, z, lot, season) {
         ? '#c6a24b'
         : vibrant
           ? '#6eb348'
-          : '#87b556';
+          : lot.seed > 0.38 ? '#ebbc4f' : '#84b04a';
 
   quad(ctx, P, u + 0.04, v + 0.04, u + 0.96, v + 0.96, soilCol, z + 0.01);
 
@@ -773,6 +826,10 @@ function drawFarmLot(ctx, P, u, v, z, lot, season) {
     const isRobotBarn = lot.archetype === 'robot_barn';
     box(ctx, P, u + 0.16, v + 0.2, u + 0.72, v + 0.76, z, z + 1.15, parched ? '#8f5246' : '#a83c32', { noTop: true });
     gable(ctx, P, u + 0.13, v + 0.17, u + 0.75, v + 0.79, z + 1.15, 0.75, isRobotBarn ? '#2a8f71' : '#4b4c52', '#a83c32', 'u');
+    const front = v + 0.77;
+    poly(ctx, P, [[u+0.29,front,z],[u+0.58,front,z],[u+0.58,front,z+0.84],[u+0.29,front,z+0.84]], '#943831', '#ffe4be', 1.4);
+    line3(ctx, P, [u+0.29,front,z],[u+0.58,front,z+0.84],'#ffe4be',1.2);
+    line3(ctx, P, [u+0.58,front,z],[u+0.29,front,z+0.84],'#ffe4be',1.2);
     if (isRobotBarn) {
       drawSlopedSolarPanel(ctx, P, u + 0.15, v + 0.19, u + 0.73, v + 0.77, z + 1.15, 0.75, 'u');
       // Friendly teal farm bot parked beside barn
@@ -795,6 +852,14 @@ function drawFarmLot(ctx, P, u, v, z, lot, season) {
   const stripeCol = parched ? '#998258' : season === 'autumn' ? '#ad8632' : shade(soilCol, 0.85);
   for (let i = 0; i < 4; i++) {
     const off = 0.16 + i * 0.2;
-    line3(ctx, P, [u + 0.12, v + off, z + 0.03], [u + 0.88, v + off, z + 0.03], stripeCol, 1.3);
+    line3(ctx, P, [u + 0.12, v + off, z + 0.03], [u + 0.88, v + off, z + 0.03], stripeCol, 2.7);
+    line3(ctx,P,[u+0.12,v+off,z+0.12],[u+0.88,v+off,z+0.12],shade(soilCol,1.3),1);
+  }
+  if (v === 2 || v === 14 || v === 16) {
+    for (let i = 0; i < 4; i++) {
+      const a = u + 0.08 + i * 0.28;
+      line3(ctx,P,[a,v+0.92,z],[a,v+0.92,z+0.56],'#915b36',1.8);
+    }
+    line3(ctx,P,[u,v+0.92,z+0.4],[u+1,v+0.92,z+0.4],'#ffecb7',1.4);
   }
 }

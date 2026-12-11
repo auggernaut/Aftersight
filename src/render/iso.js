@@ -195,78 +195,46 @@ export function groundShadow(ctx, P, u0, v0, u1, v1, z, height) {
 }
 
 export function drawTree(ctx, P, u, v, z, scale = 1, season = 'spring', pine = false, seed = 0.5) {
-  const trunkH = 0.45 * scale;
-  const base = P(u, v, z);
-  const top = P(u, v, z + trunkH);
-
-  // Soft ground shadow
-  ctx.fillStyle = 'rgba(20,28,20,0.18)';
+  const [x,y] = P(u,v,z);
+  ctx.save();
+  ctx.translate(x,y);
+  ctx.scale(scale,scale);
+  ctx.fillStyle = '#19383740';
   ctx.beginPath();
-  ctx.ellipse(base[0] + 3 * scale, base[1] + 1 * scale, 5.5 * scale, 2.7 * scale, 0, 0, Math.PI * 2);
+  ctx.ellipse(5, 0, 10, 3.8, 0, 0, Math.PI * 2);
   ctx.fill();
-
-  // Trunk
-  ctx.strokeStyle = '#634733';
-  ctx.lineWidth = Math.max(1.2, 2.2 * scale);
-  ctx.beginPath();
-  ctx.moveTo(base[0], base[1]);
-  ctx.lineTo(top[0], top[1]);
-  ctx.stroke();
-
-  let leafCol = '#4d8f46';
+  ctx.fillStyle = '#684633';
+  ctx.fillRect(-1.3,-11,2.6,11);
+  const winter = season === 'winter';
   if (pine) {
-    leafCol = season === 'winter' ? '#3d6356' : '#356a45';
-  } else if (season === 'autumn') {
-    leafCol = seed > 0.65 ? '#c96b2c' : seed > 0.35 ? '#d99a32' : '#9c522b';
-  } else if (season === 'winter') {
-    leafCol = '#899ca6';
-  } else if (season === 'summer') {
-    leafCol = seed > 0.5 ? '#3d8440' : '#539947';
-  } else {
-    leafCol = seed > 0.75 ? '#84b85e' : '#539c4c';
-  }
-
-  if (pine) {
-    const r = 6.5 * scale;
-    const h = 15 * scale;
-    ctx.fillStyle = leafCol;
-    ctx.beginPath();
-    ctx.moveTo(top[0], top[1] - h);
-    ctx.lineTo(top[0] - r, top[1] + 1);
-    ctx.lineTo(top[0] + r, top[1] + 1);
-    ctx.closePath();
-    ctx.fill();
-    ctx.fillStyle = shade(leafCol, 0.78);
-    ctx.beginPath();
-    ctx.moveTo(top[0], top[1] - h);
-    ctx.lineTo(top[0] + r, top[1] + 1);
-    ctx.lineTo(top[0], top[1] + 2);
-    ctx.closePath();
-    ctx.fill();
-    if (season === 'winter') {
-      ctx.fillStyle = 'rgba(242,248,255,0.75)';
-      ctx.beginPath();
-      ctx.moveTo(top[0], top[1] - h);
-      ctx.lineTo(top[0] - r * 0.45, top[1] - h * 0.55);
-      ctx.lineTo(top[0] + r * 0.45, top[1] - h * 0.55);
-      ctx.closePath();
-      ctx.fill();
+    const leaf = seed > 0.68 ? '#187366' : '#307e53';
+    const dark = seed > 0.68 ? '#174957' : '#205345';
+    for (let layer = 0; layer < 3; layer++) {
+      const r = 8.8 - layer * 1.8, base = -5 - 5.7 * layer;
+      const tip = base - 14 + layer;
+      const face = (side, color) => {
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        ctx.moveTo(0,tip);
+        ctx.lineTo(side * r * 0.68, base - 3.8);
+        ctx.lineTo(side * r,base);
+        ctx.lineTo(-1,base + 2);
+        ctx.fill();
+      };
+      face(-1, winter ? '#d5e5df' : shade(leaf, 1 + layer * 0.1));
+      face(1, winter ? '#6a969a' : dark);
     }
   } else {
-    const r = 6.2 * scale;
-    ctx.fillStyle = shade(leafCol, 0.8);
-    ctx.beginPath();
-    ctx.arc(top[0] + 1.5 * scale, top[1] - r * 0.65, r * 0.85, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = leafCol;
-    ctx.beginPath();
-    ctx.arc(top[0] - 1 * scale, top[1] - r * 0.9, r * 0.9, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = shade(leafCol, 1.15);
-    ctx.beginPath();
-    ctx.arc(top[0] - 2.2 * scale, top[1] - r * 1.15, r * 0.45, 0, Math.PI * 2);
-    ctx.fill();
+    const color = winter ? '#eaf4fb' : season === 'autumn' ? (seed > 0.24 ? '#ffa831' : '#e16031')
+      : season === 'spring' && seed < 0.115 ? '#ffa99a' : seed > 0.24 ? '#73ac36' : '#3f9956';
+    for (const [cx,cy,r,f] of [[2,-11,8,0.61],[-3,-13,7,0.8],[3,-16,6.2,0.91],[-2,-18,6.6,1],[-4,-20,4.3,1.27],[-7,-13,3.5,1.09]]) {
+      ctx.fillStyle = shade(color,f);
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
   }
+  ctx.restore();
 }
 
 export function drawWindowGrid(ctx, P, u0, v0, u1, v1, z0, z1, opts = {}) {
