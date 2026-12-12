@@ -90,6 +90,20 @@ const THRIVING_PICKS = {
   regional_grid_export: 'cost_solidarity',
   civic_ai_oversight: 'open_permit_tools',
   abundance_arts_commons: 'arts_conservatory',
+  meridian_phase_two: 'meridian_solar_expand',
+  local_microfactory: 'coop_microfactory',
+  waste_heat_greenhouses: 'district_heat_coop',
+  open_clinic_diagnostics: 'local_open_screening',
+  fire_drone_watch: 'town_fire_bots',
+  apprentice_bot_hours: 'paid_youth_guild',
+  robot_bakery_row: 'worker_owned_cafes',
+  data_co_op_royalties: 'charter_data_coop',
+  night_delivery_curfew: 'widen_shaded_walks',
+  coop_dividend_dip: 'smooth_and_diversify',
+  soil_carbon_river_ai: 'open_watershed_sensors',
+  music_theater_commons: 'human_stage_theater',
+  intertown_compute_pact: 'valley_mutual_pact',
+  clinic_longevity_lab: 'sliding_scale_care_coop',
   pulse_youth_robotics: 'host_fair',
   pulse_river_cleanup: 'restore_wetlands',
   pulse_small_biz_grant: 'fund_microgrants',
@@ -131,6 +145,20 @@ const DECLINING_PICKS = {
   regional_grid_export: 'market_export',
   civic_ai_oversight: 'deploy_drones',
   abundance_arts_commons: 'keep_reserves',
+  meridian_phase_two: 'meridian_grid_cash',
+  local_microfactory: 'lights_out_plant',
+  waste_heat_greenhouses: 'private_grower_pipe',
+  open_clinic_diagnostics: 'pharma_ai_trial',
+  fire_drone_watch: 'insurer_roof_drones',
+  apprentice_bot_hours: 'corp_cert_track',
+  robot_bakery_row: 'hands_off_kitchens',
+  data_co_op_royalties: 'open_free_scrape',
+  night_delivery_curfew: 'fleet_priority_curbs',
+  coop_dividend_dip: 'borrow_flat_dividend',
+  soil_carbon_river_ai: 'sell_agritech_data',
+  music_theater_commons: 'touring_hologram_venue',
+  intertown_compute_pact: 'keep_coop_local_only',
+  clinic_longevity_lab: 'private_river_spa',
   pulse_youth_robotics: 'corp_sponsor',
   pulse_river_cleanup: 'defer_audit',
   pulse_small_biz_grant: 'invite_chains',
@@ -313,6 +341,13 @@ async function run() {
     assert(thrivingSnap.summary.solarRoofs > 10, 'Thriving town should show solar roofs');
     assert(thrivingSnap.summary.housesBoarded === 0, 'Thriving town should have no boarded homes');
 
+    // Verify priority-weighted draw surfaces mid-tier civic cards (no priority starvation)
+    const deckDiversity = await page.evaluate(() => {
+      const seen = Object.keys(window.__AS.engine.state.seenCards);
+      return { seenCount: seen.length, seen };
+    });
+    assert(deckDiversity.seenCount >= 14, `Expected >=14 distinct cards seen, got ${deckDiversity.seenCount}`);
+
     // Verify newly constructed homes & shops get real names instead of stale "Platted Valley Lot" labels
     const staleBuiltLabels = await page.evaluate(() =>
       window.__AS.engine.town.tiles.filter(
@@ -331,6 +366,28 @@ async function run() {
       return { before, after };
     });
     assert.strictEqual(permanentCheck.after, permanentCheck.before, 'Town milestone must never flip back');
+
+    // Verify different seeds produce varied card sequences (real replayability)
+    const replayDiff = await page.evaluate(() => {
+      const runSeed = (seed) => {
+        window.__AS.startNew(seed);
+        const ids = [];
+        for (let i = 0; i < 16; i++) {
+          window.__AS.fastForward(4);
+          const c = window.__AS.activeCard();
+          if (c) {
+            ids.push(c.id);
+            window.__AS.choose(c.options[0].id);
+          }
+        }
+        return ids;
+      };
+      const a = runSeed(202603);
+      const b = runSeed(774129);
+      const diffs = a.filter((id, i) => b[i] !== id).length;
+      return { a: a.slice(0, 8), b: b.slice(0, 8), diffs };
+    });
+    assert(replayDiff.diffs >= 3, `Different seeds should yield varied card orders, got only ${replayDiff.diffs} diffs`);
 
     // Re-run thriving cleanly so screenshot reflects true thriving state with settled camera
     await page.evaluate(() => window.__AS.startNew(202603));
