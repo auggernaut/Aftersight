@@ -329,7 +329,8 @@ export class TownRenderer {
     // Reuse the same raster during the camera glide, and cap GPU memory on phones.
     const resolution = (this.cameraTarget?.zoom ?? this.zoom) * this.dpr;
     const scale = Math.min(2.5, Math.max(1, Math.ceil(resolution * 2) / 2));
-    const key = [state.month, state.decisionsMade, light, scale].join('/');
+    const canopy = Boolean(state.flags.streetCanopy);
+    const key = [state.month, state.decisionsMade, light, scale, canopy ? 1 : 0].join('/');
     if (town !== this.lastTown || this.landKey !== key) {
       this.landKey = key;
       this.lastTown = town;
@@ -344,7 +345,7 @@ export class TownRenderer {
       const project = makeProjector((GRID_SIZE * TILE_W) / 2 + 32, 96, 1);
       const base = mixColor(pal.lush, pal.dry, (65 - vitality) / 50);
       const river = mixColor('#27b8ce', '#767d58', (70 - waterHealth) / 55);
-      this.paintTown(terrain, foreground, project, town, base, river, { season, dusk: light, vitality, waterHealth });
+      this.paintTown(terrain, foreground, project, town, base, river, { season, dusk: light, vitality, waterHealth, canopy });
     }
     const bounds = [
       ox - ((GRID_SIZE * TILE_W) / 2 + 32) * this.zoom,
@@ -478,6 +479,8 @@ export class TownRenderer {
         line3(ctx, P, [a, b, elev], [a, b, elev + 1.24], '#293e4d', 1.6);
         box(ctx, P, a - 0.04, b - 0.04, a + 0.04, b + 0.04, elev + 1.18, elev + 1.48, env.dusk ? '#ffdb73' : '#fff8d7');
         light(a, b, elev + 1.33, 23);
+      } else if (tile.kind === 'road' && env.canopy && (u + v) % 3 === 1 && elev < 0.2) {
+        drawTree(ctx, P, u + 0.08, v + 0.08, elev, 0.44, env.season, false, seed);
       }
       if (tile.kind === 'trees' || tile.kind === 'grass') {
         const wooded = tile.kind === 'trees';
@@ -645,7 +648,7 @@ export class TownRenderer {
       const dx = veh.du ? length : w,
         dy = veh.du ? w : length;
       const { u, v } = veh;
-      const trim = shuttle && veh.botOwner === 'corp' ? '#413953' : '#f9eed9';
+      const trim = shuttle && veh.botOwner === 'keystone' ? '#413953' : '#f9eed9';
       box(ctx, P, u - dx, v - dy, u + dx, v + dy, 0.06, 0.34, veh.color, { edge: null });
       box(ctx, P, u - dx * 0.76, v - dy * 0.76, u + dx * 0.76, v + dy * 0.76, 0.34, shuttle ? 0.78 : 0.55, '#23495d', {
         top: bot || shuttle ? trim : '#b7e0f1',

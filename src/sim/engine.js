@@ -1,4 +1,5 @@
 import { CARDS, CARD_BY_ID } from '../data/cards.js';
+import { hash2 } from './rng.js';
 import {
   MILESTONES,
   applyForceDeltas,
@@ -86,6 +87,9 @@ export class GameEngine {
       }
       if (typeof parsed.treasury !== 'number') parsed.treasury = 12;
       if (typeof parsed.monthlyNet !== 'number') parsed.monthlyNet = 0;
+      if (parsed.flags && parsed.flags.dcApproved && !parsed.flags.keystoneOnRidge && !parsed.flags.meridianOnRidge) {
+        parsed.flags.keystoneOnRidge = true;
+      }
       this.state = parsed;
       this.town = createTown(this.state.seed || 202603);
       this.agents = createAgentWorld(this.town);
@@ -162,6 +166,10 @@ export class GameEngine {
     if (fl.muniFiber) net += 0.16;
     if (fl.gridExportProfit) net += 0.22;
     if (fl.openScienceLab) net += 0.18;
+    if (fl.microfactoryCoop) net += 0.16;
+    if (fl.districtHeatLoop) net += 0.10;
+    if (fl.dataCoop) net += 0.12;
+    if (fl.regionalHosting) net += 0.18;
 
     // Ongoing public services & dividends carry real monthly upkeep
     if (fl.dividendActive) net -= fl.kidsTrust ? 0.45 : 0.62;
@@ -176,6 +184,7 @@ export class GameEngine {
     if (fl.valleyAssistant) net -= 0.10;
     if (fl.localNewsroom) net -= 0.05;
     if (fl.civicArtsCommons) net -= 0.10;
+    if (fl.preventiveCareFree) net -= 0.14;
     if (fl.austerityActive) net += 0.34;
 
     // Environmental & remediation strain from polluting designs
@@ -366,11 +375,45 @@ export class GameEngine {
     const eligible = CARDS.filter((c) => this.isCardEligible(c));
     if (!eligible.length) return null;
 
-    eligible.sort((a, b) => (b.priority || 0) - (a.priority || 0));
-    const topPrio = eligible[0].priority || 0;
-    const band = eligible.filter((c) => (c.priority || 0) >= topPrio - 6);
-    const pickIndex = (s.month + s.decisionsMade) % band.length;
-    return band[pickIndex];
+    // 1. Urgent, crisis, reactive-arc and era-milestone cards (>= 88) always trigger promptly
+    const urgent = eligible.filter((c) => (c.priority || 0) >= 88);
+    if (urgent.length > 0) {
+      urgent.sort((a, b) => (b.priority || 0) - (a.priority || 0));
+      const topUrgent = urgent[0].priority || 0;
+      const band = urgent.filter((c) => (c.priority || 0) >= topUrgent - 2);
+      const r = hash2(s.seed || 202603, s.decisionsMade * 37 + s.month, 311);
+      return band[Math.floor(r * band.length) % band.length];
+    }
+
+    // 2. General deck: weighted seeded sampling across all eligible civic cards
+    //    so mid-priority post-labor & abundance cards aren't starved out behind high-priority ones.
+    const storyPool = eligible.filter((c) => !c.repeatable);
+    const pulsePool = eligible.filter((c) => c.repeatable);
+    const recentIds = new Set(s.history.slice(-4).map((h) => h.cardId));
+    const recentHadPulse = [...recentIds].some((id) => CARD_BY_ID[id]?.repeatable);
+    const allowPulse = s.decisionsMade >= 5 && !recentHadPulse && pulsePool.length > 0;
+
+    const pool = storyPool.length > 0 ? (allowPulse ? [...storyPool, ...pulsePool] : storyPool) : pulsePool;
+    const lastCardId = s.history.length > 0 ? s.history[s.history.length - 1].cardId : null;
+    const lastTag = lastCardId && CARD_BY_ID[lastCardId] ? CARD_BY_ID[lastCardId].tag : null;
+
+    const weights = pool.map((card) => {
+      let w = card.repeatable ? 10 : Math.max(4, (card.priority || 60) - 52);
+      // Slight freshness boost for cards unlocked recently vs. long-available staples
+      const minM = card.conditions?.minMonth ?? 0;
+      if (!card.repeatable && s.month - minM <= 9) w *= 1.25;
+      // Avoid back-to-back cards on the exact same topic when other topics exist
+      if (lastTag && card.tag === lastTag) w *= 0.25;
+      return w;
+    });
+
+    const total = weights.reduce((sum, w) => sum + w, 0);
+    let roll = hash2(s.seed || 202603, s.decisionsMade * 41 + s.month * 7, 917) * total;
+    for (let i = 0; i < pool.length; i++) {
+      roll -= weights[i];
+      if (roll <= 0) return pool[i];
+    }
+    return pool[pool.length - 1];
   }
 
   getActiveCard() {

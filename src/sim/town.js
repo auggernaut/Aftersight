@@ -512,18 +512,20 @@ export function evolveTown(town, state, opts = {}) {
           lot.power = flags.dcSolarPowered ? 'solar' : 'gas';
           lot.archetype = `${lot.owner}_${lot.cooling}_${lot.power}`;
           lot.condition = flags.dcGasTurbines ? 'smoky' : 'active';
+          const isMeridian = Boolean(flags.meridianOnRidge && !flags.keystoneOnRidge);
+          const corpName = isMeridian ? 'Meridian' : 'Keystone';
           lot.label = flags.equityDeal
             ? 'Cedar Ridge Compute Campus (Shared)'
-            : 'Keystone Compute Campus';
+            : `${corpName} Compute Campus`;
           const coolStr = flags.dcClosedLoop ? 'Closed-loop cooled' : 'Evaporative river cooling';
           const pwrStr = flags.dcSolarPowered ? 'Solar microgrid' : 'Gas turbines humming';
-          const ownStr = flags.equityDeal ? 'Town holds equity stake' : '100% Keystone-owned';
+          const ownStr = flags.equityDeal ? 'Town holds equity stake' : `100% ${corpName}-owned`;
           lot.statusText = `${ownStr} · ${coolStr} · ${pwrStr}`;
           summary.activeBuildings++;
           if (lot.slotIndex === 0) summary.landmarksBuilt++;
           spotPriority = 10;
           spotTone = flags.equityDeal ? 'coop' : 'corp';
-          spotLabel = flags.equityDeal ? 'Shared Compute Campus' : 'Keystone Campus';
+          spotLabel = flags.equityDeal ? 'Shared Compute Campus' : `${corpName} Campus`;
         } else {
           lot.level = 0;
           lot.owner = 'nature';
@@ -690,19 +692,22 @@ export function evolveTown(town, state, opts = {}) {
         spotPriority = 9;
         spotTone = 'corp';
         spotLabel = 'Keystone Robot Yard';
-      } else if (hasMakers) {
+      } else if (hasMakers || flags.microfactoryCoop) {
+        const isMicro = Boolean(flags.microfactoryCoop && !hasMakers);
         lot.level = 2;
         lot.owner = 'coop';
         lot.archetype = 'makers_guild';
         lot.condition = 'vibrant';
         lot.solar = true;
-        lot.label = 'Civic Makers & Repair Guild';
-        lot.statusText = 'Displaced machinists rebuilding homes, solar & local gear';
+        lot.label = isMicro ? 'Mill St. Maker Microfactory' : 'Civic Makers & Repair Guild';
+        lot.statusText = isMicro
+          ? 'Co-op CNC & timber mill · local furniture, panels & repair gear'
+          : 'Displaced machinists rebuilding homes, solar & local gear';
         summary.activeBuildings++;
         if (lot.slotIndex === 0) summary.landmarksBuilt++;
         spotPriority = 9;
         spotTone = 'coop';
-        spotLabel = 'Makers & Repair Guild';
+        spotLabel = isMicro ? 'Maker Microfactory' : 'Makers & Repair Guild';
       } else if (vitality < 30) {
         lot.level = 0;
         lot.owner = 'vacant';
@@ -917,24 +922,35 @@ export function evolveTown(town, state, opts = {}) {
         lot.statusText = f.energyWater < 45 ? 'Dry silted shoreline' : 'Grassy river edge';
       }
     } else if (lot.role === 'farm_barn' || lot.role === 'farm_field') {
-      lot.greenhouse = hasAgriCoop && lot.seed > 0.32;
+      const hasDistrictHeat = Boolean(flags.districtHeatLoop && hasKeystone);
+      lot.greenhouse = (hasAgriCoop || hasDistrictHeat) && lot.seed > 0.32;
       if (f.energyWater < 40 || flags.farmsCutOff) {
         lot.level = 1;
         lot.owner = 'resident';
         lot.archetype = lot.role === 'farm_barn' ? 'barn_dry' : 'field_dry';
         lot.condition = 'parched';
         lot.statusText = 'Low river wells · parched earth & shrinking harvest';
-      } else if (hasAgriCoop && f.energyWater >= 52) {
+      } else if ((hasAgriCoop || hasDistrictHeat) && f.energyWater >= 52) {
         lot.level = 3;
         lot.owner = 'coop';
-        lot.archetype = lot.role === 'farm_barn' ? 'robot_barn' : lot.greenhouse ? 'greenhouse' : 'field_lush';
+        lot.archetype = lot.role === 'farm_barn'
+          ? (hasAgriCoop ? 'robot_barn' : 'barn')
+          : lot.greenhouse
+            ? 'greenhouse'
+            : 'field_lush';
         lot.condition = 'vibrant';
-        lot.label = lot.role === 'farm_barn' ? 'Farmers’ Robot Co-op Barn' : lot.greenhouse ? 'Valley Agri-Co-op Greenhouse' : lot.label;
-        lot.statusText = 'Farmer-owned robot co-op · glass greenhouses & clean runoff';
+        lot.label = lot.role === 'farm_barn'
+          ? (hasAgriCoop ? 'Farmers’ Robot Co-op Barn' : lot.label)
+          : lot.greenhouse
+            ? (hasDistrictHeat && !hasAgriCoop ? 'District-Heated Winter Greenhouse' : 'Valley Agri-Co-op Greenhouse')
+            : lot.label;
+        lot.statusText = hasDistrictHeat && !hasAgriCoop
+          ? 'Ridge waste-heat loop · year-round valley greens & tomatoes'
+          : 'Farmer-owned robot co-op · glass greenhouses & clean runoff';
         if (lot.slotIndex === 0) summary.landmarksBuilt++;
         spotPriority = 8;
         spotTone = 'coop';
-        spotLabel = 'Farmers’ Robot Co-op';
+        spotLabel = hasDistrictHeat && !hasAgriCoop ? 'Winter Heat Greenhouses' : 'Farmers’ Robot Co-op';
       } else if (flags.agriCorp) {
         lot.level = 2;
         lot.owner = 'keystone';
