@@ -1,560 +1,112 @@
 <!DOCTYPE html>
-
-<!--
- * micropolisJS. Adapted by Graeme McCutcheon from Micropolis.
- *
- * This code is released under the GNU GPL v3, with some additional terms.
- * Please see the files LICENSE and COPYING for details. Alternatively,
- * consult https://graememcc.github.io/micropolisJS/LICENSE and
- * https://graememcc.github.io/micropolisJS/COPYING
- *
- * The name/term "MICROPOLIS" is a registered trademark of Micropolis (https://www.micropolis.com) GmbH
- * (Micropolis Corporation, the "licensor") and is licensed here to the authors/publishers of the "Micropolis"
- * city simulation game and its source code (the project or "licensee(s)") as a courtesy of the owner.
- *
- * -->
-
 <html lang="en">
   <head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-    <meta name="mobile-web-app-capable" content="yes">
-    <meta name="apple-mobile-web-app-capable" content="yes">
-    <meta name="theme-color" content="#141c22">
-    <meta name="description" content="AfterSight: you're the mayor of Festus, Missouri, and a developer wants a $6 billion data center. A free city builder in your browser about who owns AI, robots and compute. A modified version of micropolisJS, the HTML5 port of Micropolis.">
-    <!-- link previews (the live site's address: change these if it moves) -->
-    <meta property="og:type" content="website">
-    <meta property="og:site_name" content="AfterSight">
-    <meta property="og:title" content="AfterSight: run a real town through the arrival of AI">
-    <meta property="og:description" content="You're the mayor of Festus, Missouri, and a developer wants a $6 billion data center. A free city builder in your browser.">
-    <meta property="og:url" content="https://aftersight-zeta.vercel.app/">
-    <meta property="og:image" content="https://aftersight-zeta.vercel.app/assets/brand/og-1200x630.jpg">
-    <meta property="og:image:width" content="1200">
-    <meta property="og:image:height" content="630">
-    <meta property="og:image:alt" content="AfterSight: an isometric map of Festus, with the proposed data center site above Main Street">
-    <meta name="twitter:card" content="summary_large_image">
-    <meta name="twitter:title" content="AfterSight: run a real town through the arrival of AI">
-    <meta name="twitter:description" content="You're the mayor of Festus, Missouri, and a developer wants a $6 billion data center. A free city builder in your browser.">
-    <meta name="twitter:image" content="https://aftersight-zeta.vercel.app/assets/brand/og-1200x630.jpg">
-    <link rel="icon" href="assets/brand/favicon.ico" sizes="any">
-    <link rel="icon" type="image/png" sizes="32x32" href="assets/brand/si-32.png">
-    <link rel="apple-touch-icon" href="assets/brand/apple-touch-icon.png">
-    <link rel="manifest" href="assets/brand/manifest.webmanifest">
-    <link rel="stylesheet" media="screen" type="text/css" href="css/style.css">
-    <link rel="stylesheet" media="screen" type="text/css" href="css/afterlight-iso.css">
+    <meta charset="utf-8" />
+    <meta name="robots" content="noindex, nofollow" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="theme-color" content="#18232c" />
+    <meta name="description" content="AfterSight: watch a valley town live through the arrival of AI and robots. Your choices decide who owns the future." />
+    <link rel="icon" href="assets/brand/favicon.ico" sizes="any" />
+    <link rel="icon" type="image/png" sizes="32x32" href="assets/brand/si-32.png" />
+    <link rel="apple-touch-icon" href="assets/brand/apple-touch-icon.png" />
+    <link rel="manifest" href="assets/brand/manifest.webmanifest" />
     <title>AfterSight</title>
   </head>
   <body>
-    <img id="tiles" class="imageData" src="images/tiles.png" alt="These are the game's principal tiles">
-    <img id="snowtiles" class="imageData" src="images/tilessnow.png" alt="These are the game's alternate tiles">
-    <img id="sprites" class="imageData" src="images/sprites.png" alt="These are the game's sprites">
-    <header id="header">
-      <div id="brand"><h1 id="title">AfterSight</h1><span class="alSub">a modified micropolisJS</span></div>
-      <div id="hud" class="initialHidden">
-        <div class="hudItem hudCity"><span id="name">Your Name Here</span><span id="cclass" class="hudSub">VILLAGE</span></div>
-        <div class="hudItem"><label>Date</label><span id="date">Jan 1900</span></div>
-        <div class="hudItem"><label>Funds</label><span class="hudMoney" id="fundsShown">$20,000</span><span id="funds" hidden>20000</span></div>
-        <div class="hudItem hudPop"><label>Population</label><span id="population">0</span></div>
-        <div class="hudItem hudApproval" data-tip="Your approval"><label>Approval</label><span id="alApproval">55%</span></div>
-        <div class="hudItem hudPurpose" data-tip="Purpose: whether people feel needed. Falls with automation layoffs, rises with town projects and ownership; it feeds approval."><label>Purpose</label><span id="alPurposeHud">70</span></div>
-        <div class="hudItem hudScore"><label>Score</label><span id="score">0</span></div>
-        <div class="hudItem hudIncome" data-tip="Household income: wages (grey), ownership from the Festus Fund (green) and transfers (amber). The number is ownership's share."><label>Income</label><span class="hudIncBar"><i id="hudIncW"></i><i id="hudIncO"></i><i id="hudIncT"></i></span><span id="hudOwn" class="hudOwn">0% own</span></div>
-        <div id="speedButtons" class="hudItem" role="group" aria-label="Speed">
-          <button class="speedButton" data-speed="0" data-tip="Pause"><svg viewBox="0 0 16 16"><rect x="3" y="3" width="3.5" height="10" rx="1"/><rect x="9.5" y="3" width="3.5" height="10" rx="1"/></svg></button>
-          <button class="speedButton" data-speed="1" data-tip="Slow: about 20 s a game month"><svg viewBox="0 0 16 16"><path d="M5 3l8 5-8 5z"/></svg></button>
-          <button class="speedButton" data-speed="2" data-tip="Normal: about 12 s a game month"><svg viewBox="0 0 16 16"><path d="M2 3l6 5-6 5zM8 3l6 5-6 5z"/></svg></button>
-          <button class="speedButton" data-speed="3" data-tip="Fast: about 3.5 s a game month"><svg viewBox="0 0 16 16"><path d="M1 3l5 5-5 5zM6 3l5 5-5 5zM11 3l4 5-4 5z"/></svg></button>
+    <div id="app">
+      <canvas id="townCanvas" aria-label="Living isometric valley town"></canvas>
+
+      <header id="hud" class="hud hidden" aria-label="Town status">
+        <div class="hud-left">
+          <span class="brand">AfterSight</span>
+          <span id="stageBadge" class="stage-badge" title="Town milestone">Valley Town</span>
+        </div>
+        <div class="hud-center">
+          <svg aria-hidden="true" class="status-icon" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18M8 15h2m4 0h2"/></svg>
+          <span id="dateLabel" class="date-label">Mar 2026</span>
+          <svg aria-hidden="true" class="status-icon population" viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M2 20c0-8 14-8 14 0M16 5a3.5 3.5 0 0 1 0 7m2 3q4 0 4 5"/></svg>
+          <span id="popLabel" class="pop-label" title="Town population">11.8k</span>
+        </div>
+        <div class="hud-right">
+          <div class="speed-group" role="group" aria-label="Simulation speed">
+            <button id="btnPause" class="icon-btn" data-speed="0" title="Pause" aria-label="Pause">
+              <svg viewBox="0 0 16 16" width="14" height="14"><rect x="3" y="2.5" width="3.5" height="11" rx="1"/><rect x="9.5" y="2.5" width="3.5" height="11" rx="1"/></svg>
+            </button>
+            <button id="btnPlay" class="icon-btn active" data-speed="1" title="Normal speed" aria-label="Normal speed">
+              <svg viewBox="0 0 16 16" width="14" height="14"><path d="M4 2.5l9 5.5-9 5.5z"/></svg>
+            </button>
+            <button id="btnFast" class="icon-btn" data-speed="2" title="Fast speed" aria-label="Fast speed">
+              <svg viewBox="0 0 16 16" width="14" height="14"><path d="M2 3l6 5-6 5zM8.5 3l6 5-6 5z"/></svg>
+            </button>
+          </div>
+          <button id="btnMenu" class="icon-btn" title="Town menu" aria-label="Town menu">
+            <svg viewBox="0 0 16 16" width="14" height="14"><circle cx="8" cy="3.2" r="1.4"/><circle cx="8" cy="8" r="1.4"/><circle cx="8" cy="12.8" r="1.4"/></svg>
+          </button>
+        </div>
+      </header>
+
+      <div id="pulseStrip" class="pulse-strip hidden" aria-label="Town pulse">
+        <div class="pulse-item" data-metric="mood" title="Community spirit &amp; purpose">
+          <span class="pulse-label">Mood</span>
+          <span class="pulse-track"><i id="barMood"></i></span>
+        </div>
+        <div class="pulse-item" data-metric="localOwnership" title="Local ownership of AI, robots &amp; power">
+          <span class="pulse-label"><span class="long-label">Local ownership</span><span class="short-label">Owned</span></span>
+          <span class="pulse-track"><i id="barOwn"></i></span>
+        </div>
+        <div class="pulse-item" data-metric="wealthSpread" title="Shared prosperity across households">
+          <span class="pulse-label"><span class="long-label">Shared wealth</span><span class="short-label">Wealth</span></span>
+          <span class="pulse-track"><i id="barWealth"></i></span>
+        </div>
+        <div class="pulse-item" data-metric="energyWater" title="River water, clean air &amp; power grid">
+          <span class="pulse-label">Land</span>
+          <span class="pulse-track"><i id="barLand"></i></span>
+        </div>
+        <div class="pulse-item pulse-funds" data-metric="treasury" title="Town treasury (millions)">
+          <span class="pulse-label">Funds</span>
+          <span id="fundsVal" class="funds-val" data-level="high">$12M</span>
         </div>
       </div>
-      <button id="menuToggle" class="initialHidden" aria-label="Menu">&#9776;</button>
-      <nav id="menuButtons" class="initialHidden">
-        <button id="budgetRequest" class="miscButton" data-tip="Budget and taxes">Budget</button>
-        <button id="saveRequest" class="miscButton loadSave" disabled data-tip="Save to this browser (the game also saves itself every month)">Save</button>
-        <button id="moreRequest" class="miscButton" aria-haspopup="true" aria-expanded="false">More &#9662;</button>
-        <div id="menuMore">
-          <button id="evalRequest" class="miscButton" data-tip="What residents think">Evaluation</button>
-          <button id="disasterRequest" class="miscButton" data-tip="Unleash a disaster">Disasters</button>
-          <button id="settingsRequest" class="miscButton" data-tip="Speed, autobudget, disasters">Settings</button>
-          <button id="screenshotRequest" class="miscButton" data-tip="Take a picture of the city">Photo</button>
-          <button id="pauseRequest" class="miscButton">Pause</button>
-          <a id="feedbackLink" class="miscButton" href="https://x.com/augman" target="_blank" rel="noopener" data-tip="Tell the maker what you think: message @augman on X">Feedback</a>
-          <button id="aboutRequest" class="miscButton" data-tip="Credits and licenses">About</button>
-          <button id="newGameRequest" class="miscButton" data-tip="Back to the start screen (this game is saved)">New game</button>
-        </div>
-      </nav>
-      <nav id="headerLinks">
-        <a href="about.html" id="splashAbout" target="_blank">About</a>
-        <a href="https://github.com/auggernaut/Aftersight" target="_blank" rel="noopener">Source code</a>
-        <a href="https://x.com/augman" target="_blank" rel="noopener">Feedback</a>
-      </nav>
-    </header>
-    <div id="wrapper">
-      <main id="canvasContainer">
-        <div id="alHero" aria-hidden="true"></div>
-        <div class="hidden" id="opaque"></div>
-        <div data-hasscript="false" id="loadingBanner" class="alignCenter padding10 mintcream chunk shadow centred">Loading</div>
-        <div id="splash" class="awaitGeneration open centred intro">
-          <div class="introCol">
-            <div class="introHead">
-              <h2>Run a real town through the arrival of AI and robots.</h2>
-            </div>
-            <div id="continueBox" class="continueBox hidden">
-              <div class="continueText">Saved game: <b id="continueName">Your town</b><span id="continueDate"></span></div>
-              <button id="splashLoad" class="loadSave splashButton primary" disabled>Continue</button>
-            </div>
-            <div class="townPitch" id="townFestus">
-              <h3>Festus, Missouri</h3>
-              <p>A river town of 12,000 south of St. Louis. In 2026 a developer wants a $6 billion data center by the interstate, and you're the mayor. A game runs to April 2032, about half an hour.</p>
-              <div class="townBtns"><button id="splashFestus" class="splashButton primary">Play Festus, MO</button></div>
-              <p class="townNote">Festus is real. Keystone, its offers and everyone you meet are fictional: this is a simulation, not a prediction.</p>
-            </div>
-            <div id="splashButtonContainer">
-              <div id="splashButtons"><button id="splashSandbox" class="splashButton ghost">Sandbox: a random map or an empty valley &rsaquo;</button></div>
-              <p class="introCredit">Built on micropolisJS, a JavaScript port of the open-source city simulator <cite>Micropolis</cite>. <a href="https://github.com/auggernaut/Aftersight" target="_blank" rel="noopener">Source code</a></p>
-            </div>
-          </div>
-        </div>
-        <div id="start" class="open centred intro">
-          <div class="introCol">
-          <h2>Sandbox</h2>
-          <p class="startSub">A made-up town on a random map, or an empty valley to build from scratch.</p>
-          <div class="sandboxMap"><div class="townThumb"><div id="splashContainer"></div></div>
-            <div class="sandboxMapBtns"><button id="splashGenerate" type="button" class="splashButton secondary">New map</button></div></div>
-          <form id="playForm">
-            <div class="formRow">
-              <label for="nameForm">Town name</label>
-              <input id="nameForm" autofocus required type="text" maxlength="15" placeholder="Up to 15 letters" autocomplete="off">
-            </div>
-            <div class="formRow">
-              <span class="formLabel" id="difficultyLabel">Difficulty</span>
-              <div class="segmented" role="radiogroup" aria-labelledby="difficultyLabel">
-                <input type="radio" class="difficulty" name="difficulty" id="difficultyEasy" value="0" checked="checked"><label for="difficultyEasy">Easy</label>
-                <input type="radio" class="difficulty" name="difficulty" id="difficultyMed" value="1"><label for="difficultyMed">Medium</label>
-                <input type="radio" class="difficulty" name="difficulty" id="difficultyHard" value="2"><label for="difficultyHard">Hard</label>
-              </div>
-            </div>
-            <fieldset id="alScenarios"><legend class="formLabel">Town</legend>
-              <label class="alScen hidden"><input type="radio" name="alScenario" id="alScenFestus" value="festus"><span><b>Festus, Missouri (2026)</b></span></label>
-              <label class="alScen"><input type="radio" name="alScenario" id="alStarter" value="starter" checked="checked"><img class="scenThumb" id="alStarterThumb" alt=""><span><b>A present-day town on this map</b><small>Helix already runs a data center here</small></span></label>
-              <label class="alScen"><input type="radio" name="alScenario" id="alScenEmpty" value="empty"><img class="scenThumb scenEmpty" id="alEmptyThumb" alt=""><span><b>An empty valley</b><small>The classic Micropolis start: just the land</small></span></label>
-            </fieldset>
-            <div id="playSubmitDiv">
-              <button id="splashBack" type="button" class="splashButton secondary">Back</button>
-              <input id="playit" type="submit" value="Start">
-            </div>
-          </form>
-          </div>
-        </div>
-        <div id="RCIContainer" class="controlShadow leftedge width140 padding10 mintcream z1 initialHidden"></div>
-        <div id="controls" class="initialHidden">
-          <div id="toolInfo" class="hidden"><span id="toolOutput"></span></div>
-          <div id="buttons">
-          <div class="toolGroup" data-group="Inspect"><div class="toolGroupLabel">Inspect</div>
-            <button id="queryButton" data-size="1" data-tool="query" data-colour="cyan" class="toolButton unselected" data-tip="Query: inspect a tile"><span class="tbIcon" data-icon="query"></span><span class="tbLabel">Query</span></button>
-            <button id="bulldozerButton" data-size="1" data-tool="bulldozer" data-colour="salmon" class="toolButton unselected" data-tip="Bulldozer · $1 a tile"><span class="tbIcon" data-icon="bulldozer"></span><span class="tbLabel">Bulldoze</span></button>
-          </div>
-          <div class="toolGroup" data-group="Transport"><div class="toolGroupLabel">Transport</div>
-            <button id="roadButton" data-size="1" data-tool="road" data-colour="#333333" class="toolButton unselected" data-tip="Road · $10 a tile. Drag to lay"><span class="tbIcon" data-icon="road"></span><span class="tbLabel">Road</span></button>
-            <button id="railButton" data-size="1" data-tool="rail" data-colour="brown" class="toolButton unselected" data-tip="Rail · $20 a tile"><span class="tbIcon" data-icon="rail"></span><span class="tbLabel">Rail</span></button>
-            <button id="wireButton" data-size="1" data-tool="wire" data-colour="khaki" class="toolButton unselected" data-tip="Power line · $5 a tile"><span class="tbIcon" data-icon="wire"></span><span class="tbLabel">Power line</span></button>
-            <button id="parkButton" data-size="1" data-tool="park" data-colour="darkgreen" class="toolButton unselected" data-tip="Park · $10"><span class="tbIcon" data-icon="park"></span><span class="tbLabel">Park</span></button>
-          </div>
-          <div class="toolGroup" data-group="Zones"><div class="toolGroupLabel">Zones</div>
-            <button id="residentialButton" data-size="3" data-tool="residential" data-colour="lime" class="toolButton unselected" data-tip="Residential zone · $100"><span class="tbIcon" data-icon="residential"></span><span class="tbLabel">Residential</span></button>
-            <button id="commercialButton" data-size="3" data-tool="commercial" data-colour="#3c8cff" class="toolButton unselected" data-tip="Commercial zone · $100"><span class="tbIcon" data-icon="commercial"></span><span class="tbLabel">Commercial</span></button>
-            <button id="industrialButton" data-size="3" data-tool="industrial" data-colour="yellow" class="toolButton unselected" data-tip="Industrial zone · $100"><span class="tbIcon" data-icon="industrial"></span><span class="tbLabel">Industrial</span></button>
-            <div class="alRCIbar" id="alRCI" aria-label="Demand for homes, shops and factories"></div>
-          </div>
-          <div class="toolGroup" data-group="Services"><div class="toolGroupLabel">Services</div>
-            <button id="policeButton" data-size="3" data-tool="police" data-colour="#3355cc" class="toolButton unselected" data-tip="Police station · $500"><span class="tbIcon" data-icon="police"></span><span class="tbLabel">Police</span></button>
-            <button id="fireButton" data-size="3" data-tool="fire" data-colour="red" class="toolButton unselected" data-tip="Fire station · $500"><span class="tbIcon" data-icon="fire"></span><span class="tbLabel">Fire</span></button>
-            <button id="stadiumButton" data-size="4" data-tool="stadium" data-colour="indigo" class="toolButton unselected" data-tip="Stadium · $5,000"><span class="tbIcon" data-icon="stadium"></span><span class="tbLabel">Stadium</span></button>
-            <button id="portButton" data-size="4" data-tool="port" data-colour="dodgerblue" class="toolButton unselected" data-tip="Seaport · $3,000"><span class="tbIcon" data-icon="port"></span><span class="tbLabel">Seaport</span></button>
-            <button id="airportButton" data-size="6" data-tool="airport" data-colour="violet" class="toolButton unselected" data-tip="Airport · $10,000"><span class="tbIcon" data-icon="airport"></span><span class="tbLabel">Airport</span></button>
-          </div>
-          <div class="toolGroup" data-group="Power"><div class="toolGroupLabel">Power</div>
-            <button id="coalButton" data-size="4" data-tool="coal" data-colour="gray" class="toolButton unselected" data-tip="Coal plant · $3,000"><span class="tbIcon" data-icon="coal"></span><span class="tbLabel">Coal</span></button>
-            <button id="nuclearButton" data-size="4" data-tool="nuclear" data-colour="mistyrose" class="toolButton unselected" data-tip="Nuclear plant · $5,000"><span class="tbIcon" data-icon="nuclear"></span><span class="tbLabel">Nuclear</span></button>
-            <button id="solarButton" data-size="3" data-tool="solar" data-colour="#3c59a8" class="toolButton unselected alTool" data-tip="Solar farm · $1,500"><span class="tbIcon" data-icon="solar"></span><span class="tbLabel">Solar</span></button>
-          </div>
-          <div class="toolGroup alGroupCompute" data-group="Compute"><div class="toolGroupLabel" id="alComputeLabel" data-tip="Town compute: what the town owns each month (co-op halls, its equity share of the campus, any royalty), and that share as a % of all the compute in town (equity)"><span class="tgIcon" aria-hidden="true">&#x25A6;</span>Compute <b id="alComputeChip"></b></div>
-            <button id="dcHelixButton" data-size="3" data-tool="dcHelix" data-colour="#a23bd6" class="toolButton unselected alTool" data-tip="Helix data center · $100. Helix pays to build it and keeps the profits; the town gets a small fee"><span class="tbIcon" data-icon="dcHelix"></span><span class="tbLabel">Helix DC</span></button>
-            <button id="dcCoopButton" data-size="3" data-tool="dcCoop" data-colour="#2fbf4a" class="toolButton unselected alTool" data-tip="Co-op data center · $4,000. The town owns it: profits go to the treasury or the dividend"><span class="tbIcon" data-icon="dcCoop"></span><span class="tbLabel">Co-op DC</span></button>
-            <button id="labButton" data-size="3" data-tool="lab" data-colour="#3a7bd5" class="toolButton unselected alTool" data-tip="Research Lab · $1,500. Breakthroughs only turn up while a lab runs. Uses 10 town compute a month plus $10 upkeep; more labs and more town compute bring them sooner"><span class="tbIcon" data-icon="lab"></span><span class="tbLabel">Research lab</span></button>
-          </div>
-          <div class="toolGroup alGroupAfter" data-group="Afterlight"><div class="toolGroupLabel"><span class="tgIcon" aria-hidden="true">&#x2726;</span>AfterSight</div>
-            <button id="depotHelixButton" data-size="3" data-tool="depotHelix" data-colour="#a23bd6" class="toolButton unselected alTool" data-tip="Helix robot depot · $100. Robots owned by Helix"><span class="tbIcon" data-icon="depotHelix"></span><span class="tbLabel">Helix robots</span></button>
-            <button id="depotCoopButton" data-size="3" data-tool="depotCoop" data-colour="#2fbf4a" class="toolButton unselected alTool" data-tip="Co-op robot depot · $2,500. Robots owned by the town"><span class="tbIcon" data-icon="depotCoop"></span><span class="tbLabel">Co-op robots</span></button>
-            <button id="clinicButton" data-size="3" data-tool="clinic" data-colour="#ffffff" class="toolButton unselected alTool alLocked" data-tip="Healing clinic · $1,200. Unlocked by the Cure"><span class="tbIcon" data-icon="clinic"></span><span class="tbLabel">Clinic</span></button>
-            <button id="fusionButton" data-size="3" data-tool="fusion" data-colour="#5fe3ff" class="toolButton unselected alTool alLocked" data-tip="Fusion plant · $8,000. Unlocked by the Fusion discovery"><span class="tbIcon" data-icon="fusion"></span><span class="tbLabel">Fusion</span></button>
-          </div>
-          </div>
-        </div>
-        <div id="monstertv" class="alignCenter z1 hidden rightedge padding10 controlShadow open">
-          <div id="monsterTVContainer">
-            <div id="tvContainer">
-            </div>
-            <form id="monsterTVForm">
-              <input type="submit" value="Close" class="width140 cancel">
-            </form>
-          </div>
-        </div>
-        <div id="debug" class="alignCenter z1 rightedge padding10 mintcream controlShadow open">
-          <div id="fps">
-            <span id="fpsValue">0</span> FPS
-          </div>
-          <div>
-            <button id="debugRequest">Debug</button>
-          </div>
-        </div>
-        <div id="notifications" class="initialHidden neutral z1 rightedge alignCenter elided padding10 controlShadow"></div>
-        <div id="tooSmall" data-hasscript="false" class="mintcream open"><div id="tooSmallInner" class="alignCenter padding10"><h2 class="chunk">Uh-oh!</h2><p>This screen is too small&mdash;I won't be able to fit in all the controls, buttons and gizmos! Sorry!</p></div></div>
-        <noscript>
-          <div id="noscript" class="open mintcream centred padding10">
-            <h1 class="chunk alignCenter">micropolisJS</h1>
-            <p class="padding10">Hey, thanks for your interest in micropolisJS!</p>
-            <p class="padding10">Unfortunately, the <abbr title="Javascript">JS</abbr> stands for "<em>Javascript</em>", which appears to be disabled on your system. Consult your browser's documentation on how to enable Javascript!</p>
-          </div>
-        </noscript>
-      </main>
-      <footer id="footer" class="alignCenter chunk white padding10">
-        AfterSight is a modified version of <a href="https://github.com/graememcc/micropolisJS">micropolisJS</a>, released under the GNU GPL v3 with additional terms (see LICENSE and COPYING). It is not SimCity and is not affiliated with Electronic Arts.
-        <div id="author" class="open">micropolisJS brought to you by <a rel="author" href="http://www.graememcc.co.uk" target="_blank">Graeme McCutcheon</a><i><a rel="author" href="https://twitter.com/graememcc" target="_blank">(@graememcc)</a></i> and <a rel="author" href="https://github.com/graememcc/micropolisJS/graphs/contributors" target="_blank">contributors</a>
-          <div id="build">Build: <%= htmlWebpackPlugin.options.gitHash %></div>
-        </div>
-        <div class="nameLicense">
-          Micropolis is a registered trademark of <a href="https://www.micropolis.com">Micropolis Corporation (Micropolis GmbH)</a> and is licensed here as a courtesy of the owner under the <a href="name_license.html">Micropolis Public Name License</a>.
-        </div>
-      </footer>
-      <div class="hidden modal shadow" id="aboutWindow">
-        <header class="padding10 chunk alignCenter">About AfterSight</header>
-        <div class="padding10 open aboutBody">
-          <p><b>AfterSight</b> is a city builder about living through the shift to a post-labor economy: who owns the energy, the compute and the robots, and what happens to work, purpose and hope when machines can do most jobs.</p>
-          <p>It is a modified version of <a href="https://github.com/graememcc/micropolisJS" target="_blank">micropolisJS</a> by Graeme McCutcheon and contributors, the HTML5 port of Micropolis, which is based on the original city simulator by Will Wright and Maxis, open-sourced by Electronic Arts. The simulation engine is micropolisJS; the isometric view, the interface and the AfterSight layer (compute, robots, ownership, mood and events) are new and drawn procedurally in code.</p>
-          <p>AfterSight and micropolisJS are free software released under the <a href="LICENSE" target="_blank">GNU General Public License v3</a> with additional terms; see <a href="LICENSE" target="_blank">LICENSE</a> and <a href="COPYING" target="_blank">COPYING</a>. You are entitled to the source code of this modified version: it is at <a href="https://github.com/auggernaut/Aftersight" target="_blank" rel="noopener">github.com/auggernaut/Aftersight</a>.</p>
-          <p><b>Festus is a real town.</b> Keystone Compute Partners, its offers and everyone you meet in the game are fictional, and the game is a simulation, not a prediction or a comment on any real person.</p>
-          <p>Your game saves itself in this browser and stays there. The live site may count visits and game milestones anonymously, with no cookies and no personal data. Feedback is welcome: message <a href="https://x.com/augman" target="_blank" rel="noopener">@augman on X</a>.</p>
-          <p>Micropolis is a registered trademark of <a href="https://www.micropolis.com" target="_blank">Micropolis Corporation (Micropolis GmbH)</a> and is licensed here as a courtesy of the owner under the <a href="name_license.html" target="_blank">Micropolis Public Name License</a>. AfterSight is not SimCity and is not affiliated with or endorsed by Electronic Arts or Maxis.</p>
-          <p class="aboutMore"><a href="about.html" target="_blank">The original micropolisJS about page</a></p>
-          <form id="aboutForm" class="alignCenter margin10"><input type="submit" id="aboutOK" class="dialogOK" value="Close"></form>
-        </div>
+
+      <div id="camera" class="camera hidden" role="group" aria-label="Town view">
+        <button id="zoomIn" title="Zoom in" aria-label="Zoom in">
+          <svg viewBox="0 0 24 24"><path d="M4 12h16M12 4v16"/></svg>
+        </button>
+        <button id="zoomOut" title="Zoom out" aria-label="Zoom out">
+          <svg viewBox="0 0 24 24"><path d="M4 12h16"/></svg>
+        </button>
+        <button id="fitView" title="Fit town" aria-label="Fit town">
+          <svg viewBox="0 0 24 24"><path d="M3 9V4h5m8 0h5v5m0 6v5h-5M8 20H3v-5"/><circle cx="12" cy="12" r="3"/></svg>
+        </button>
       </div>
-      <div class="hidden modal shadow" id="replaceWindow" role="dialog" aria-modal="true" aria-labelledby="replaceTitle">
-        <header id="replaceTitle" class="padding10 chunk alignCenter">Start a new game?</header>
-        <div class="padding10 open">
-          <p>This browser keeps one saved game. A new game replaces <b id="replaceName">your town</b><span id="replaceDate"></span>.</p>
-          <div class="replaceBtns"><button type="button" id="replaceCancel" class="cancel">Keep my save</button><button type="button" id="replaceOK" class="dialogOK">Start new game</button></div>
-        </div>
+
+      <div id="toastStack" class="toast-stack" aria-live="polite"></div>
+
+      <div id="lotTip" class="lot-tip hidden" role="status"></div>
+
+      <section id="cardHost" class="card-host hidden" aria-live="polite"></section>
+
+      <div id="menuPopover" class="menu-popover hidden" role="menu">
+        <button id="menuCenter" class="menu-item" type="button">Reset camera</button>
+        <button id="menuDayCycle" class="menu-item" type="button">Lighting: Auto day/dusk</button>
+        <button id="menuNewGame" class="menu-item danger" type="button">Start a new valley</button>
       </div>
-      <div id="tooltip" class="hidden"></div>
-      <div class="hidden modal shadow" id="budget">
-        <header id="budgetHeader" class="budgetHeader padding10 chunk alignCenter">
-           Budget
-        </header>
-        <div id="budgetFormContainer" class="padding10 open">
-          <form id="budgetForm">
-            <div id="taxInfo" class="elided budgetData">Tax Collected: <span id="taxesCollected"></span></div>
-            <div id="cashInfo" class="elided budgetRight budgetData">Cashflow: <span id="cashFlow"></span></div>
-            <div id="previousInfo" class="elided budgetData">Previous funds: <span id="previousFunds"></span></div>
-            <div id="currentInfo" class="elided budgetRight budgetData">Current funds: <span id="currentFunds"></span></div>
-            <fieldset>
-              <legend>Roads</legend>
-              <input type="range" id="roadRate" min="0" max="100" step="1" data-source="roadMaintenanceBudget">
-              <div>
-                <label for="roadRate" class="elided budgetData" id="roadRateLabel">100% of $100 = $100</label>
-              </div>
-            </fieldset>
-            <fieldset class="budgetRight">
-              <legend>Fire</legend>
-              <input type="range" id="fireRate" min="0" max="100" step="1" data-source="fireMaintenanceBudget">
-              <div>
-                <label for="fireRate" class="elided budgetData" id="fireRateLabel">100% of $100 = $100</label>
-              </div>
-            </fieldset>
-            <fieldset>
-              <legend>Police</legend>
-              <input type="range" id="policeRate" min="0" max="100" step="1" data-source="policeMaintenanceBudget">
-              <div>
-                <label for="policeRate" class="elided budgetData" id="policeRateLabel">100% of $100 = $100</label>
-              </div>
-            </fieldset>
-            <fieldset class="budgetRight">
-              <legend>Tax</legend>
-              <input type="range" id="taxRate" min="0" max="20" step="1">
-              <div>
-                <label for="taxRate" class="elided budgetData" id="taxRateLabel">100% of $100 = $100</label>
-              </div>
-            </fieldset>
-            <div id="budgetButtons" class="alignCenter">
-              <button id="budgetReset">Reset</button>
-              <button id="budgetCancel" class="width140 cancel">Cancel</button>
-              <input type="submit" id="budgetOK" class="width140 dialogOK" value="OK">
-            </div>
-          </form>
-        </div>
-      </div>
-      <div class="hidden modal shadow" id="evalWindow">
-        <header id="evalHeader" class="evalHeader padding10 chunk alignCenter">
-           Evaluation
-        </header>
-        <div id="evalContainer" class="padding10 open">
-          <section id="opinion">
-            <h2 class="alignCenter">Public opinion</h2>
-            <dl class="opinionList alignCenter">
-              <dt class="evalItem opinionItem">Is the mayor doing a good job?</dt>
-              <dd class="evalItem opinionItem opinionRight">Yes: <span id="evalYes"></span>% No: <span id="evalNo"></span>%</dd>
-              <dt>What are the worst problems?</dt>
-              <dd class="evalItem opinionItem opinionRight"><ol id="problemList">
-                <li id="evalProb1"></li> <li id="evalProb2"></li>
-                <li id="evalProb3"></li> <li id="evalProb4"></li>
-              </ol></dd>
-            </dl>
-          </section>
-          <section id="statistics">
-            <h2 class="alignCenter">Statistics</h2>
-            <dl id="statisticsList">
-              <dt class="evalItem statisticsItem">Population:</dt><dd class="elided statisticsRight evalItem evalRight" id="evalPopulation"></dd>
-              <dt class="evalItem statisticsItem">Net Migration:</dt><dd class="elided statisticsRight evalItem evalRight" id="evalMigration"></dd>
-              <dt class="evalItem statisticsItem">Assessed Value:</dt><dd class="elided statisticsRight evalItem evalRight" id="evalValue"></dd>
-              <dt class="evalItem statisticsItem">Category:</dt><dd class="elided statisticsRight evalItem evalRight" id="evalClass"></dd>
-              <dt class="evalItem statisticsItem">Game Level:</dt><dd class="elided statisticsRight evalItem evalRight" id="evalLevel"></dd>
-              <dt class="evalItem statisticsItem">Score:</dt><dd class="elided statisticsRight evalItem evalRight" id="evalScore"></dd>
-              <dt class="evalItem statisticsItem">Annual change:</dt><dd class=" elided statisticsRight evalItem evalRight" id="evalScoreDelta"></dd>
-	    </dl>
-	  </section>
-          <form id="evalButtons" class="alignCenter margin10">
-            <input type="submit" id="evalOK" class="width140 dialogOK" value="OK">
-          </form>
-        </div>
-      </div>
-      <div class="hidden modal shadow" id="disasterWindow">
-        <header id="disasterHeader" class="disasterHeader padding10 chunk alignCenter">
-           Disasters
-        </header>
-        <div id="disasterContainer" class="padding10 open">
-          <form id="disasterForm">
-            <div id="disasterSelectContainer" class="alignCenter">
-              <label id="disasterLabel" for="disasterSelect">What disaster do you want to befall this unsuspecting world?</label>
-              <select id="disasterSelect">
-                <option id="disasterNone" value="None">None</option>
-                <option id="disasterMonster" value="Monster">Monster</option>
-                <option id="disasterFire" value="None">Fire</option>
-                <option id="disasterFlood" value="Flood">Flood</option>
-                <option id="disasterCrash" value="Crash">Crash</option>
-                <option id="disasterMeltdown" value="Meltdown">Meltdown</option>
-                <option id="disasterTornado" value="Tornado">Tornado</option>
-              </select>
-            </div>
-            <div id="disasterButtons" class="alignCenter margin10">
-              <button id="disasterCancel" class="cancel">Cancel</button>
-              <input type="submit" id="disasterOK" class="dialogOK" value="OK">
-            </div>
-          </form>
-        </div>
-      </div>
-      <div class="hidden modal shadow" id="queryWindow">
-        <header id="queryHeader" class="queryHeader padding10 chunk alignCenter">
-           Query
-        </header>
-        <div id="queryContainer" class="padding10 open">
-          <div id="alQueryCard" class="hidden"></div>
-          <div class="queryList">
-            <dl>
-              <dt class="queryItem">Zone</dt><dd class="queryItem queryRight" id="queryZoneType"></dd>
-              <dt class="queryItem">Density</dt><dd class="queryItem queryRight" id="queryDensity"></dd>
-              <dt class="queryItem">Value</dt><dd class="queryItem queryRight" id="queryLandValue"></dd>
-              <dt class="queryItem">Crime</dt><dd class="queryItem queryRight" id="queryCrime"></dd>
-              <dt class="queryItem">Pollution</dt><dd class="queryItem queryRight" id="queryPollution"></dd>
-              <dt class="queryItem">Growth</dt><dd class="queryItem queryRight" id="queryRate"></dd>
-            </dl>
-            <div id="queryDebugList" class="queryDebug hidden">
-              <dl>
-                <dt class="queryItem">Tile</dt><dd class="queryItem queryRight" id="queryTile"></dd>
-                <dt class="queryItem">TileValue</dt><dd class="queryItem queryRight" id="queryTileValue"></dd>
-                <dt class="queryItem">FireStation</dt><dd class="queryItem queryRight" id="queryFireStationRaw"></dd>
-                <dt class="queryItem">FireStationEffect</dt><dd class="queryItem queryRight" id="queryFireStationEffectRaw"></dd>
-                <dt class="queryItem">TerrainDensity</dt><dd class="queryItem queryRight" id="queryTerrainDensityRaw"></dd>
-                <dt class="queryItem">PoliceStation</dt><dd class="queryItem queryRight" id="queryPoliceStationRaw"></dd>
-                <dt class="queryItem">PoliceStationEffect</dt><dd class="queryItem queryRight" id="queryPoliceStationEffectRaw"></dd>
-                <dt class="queryItem">ComRate</dt><dd class="queryItem queryRight" id="queryComRateRaw"></dd>
-                <dt class="queryItem">RateOfGrowth</dt><dd class="queryItem queryRight" id="queryRateRaw"></dd>
-                <dt class="queryItem">Pollution</dt><dd class="queryItem queryRight" id="queryPollutionRaw"></dd>
-                <dt class="queryItem">Crime</dt><dd class="queryItem queryRight" id="queryCrimeRaw"></dd>
-                <dt class="queryItem">LandValue</dt><dd class="queryItem queryRight" id="queryLandValueRaw"></dd>
-                <dt class="queryItem">Traffic Density</dt><dd class="queryItem queryRight" id="queryTrafficDensityRaw"></dd>
-                <dt class="queryItem">Density</dt><dd class="queryItem queryRight" id="queryDensityRaw"></dd>
-              </dl>
-            </div>
+
+      <section id="titleScreen" class="title-screen" aria-label="Welcome to AfterSight">
+        <div class="title-card">
+          <div class="title-place">Cedar Valley <span>✦</span> 2026</div>
+          <h1 class="title-name">AfterSight</h1>
+          <p class="title-sub">You’re the mayor. Shape a small town as AI and robots arrive.</p>
+          <div class="title-actions">
+            <button id="btnContinue" class="btn-primary hidden" type="button">Continue</button>
+            <button id="btnStart" class="btn-primary" type="button">Begin term</button>
           </div>
-          <div id="queryDebugTable" class="margin10 queryDebug hidden">
-            <table id="flagsTable">
-              <thead>
-                <tr>
-                  <th>Burn</th>
-                  <th>Bull</th>
-                  <th>Cond</th>
-                  <th>Anim</th>
-                  <th>Pow</th>
-                  <th>Zone</th>
-                </tr>
-              </thead>
-              <tbody>
-	        <tr>
-                  <td id="queryTileBurnable"></td>
-                  <td id="queryTileBulldozable"></td>
-                  <td id="queryTileCond"></td>
-                  <td id="queryTileAnim"></td>
-                  <td id="queryTilePowered"></td>
-		  <td id="queryTileZone"></td>
-	        </tr>
-              </tbody>
-            </table>
-          </div>
-          <form id="queryForm" class="alignCenter margin10">
-            <input type="submit" id="queryOK" class="dialogOK" value="OK">
-          </form>
+          <p class="title-hint"><span>Click a building to inspect &nbsp; · &nbsp; </span>Drag to pan &nbsp; · &nbsp; Pinch or scroll to zoom</p>
         </div>
-      </div>
-      <div class="hidden modal shadow" id="congratsWindow">
-        <header id="congratsHeader" class="congratsHeader padding10 chunk alignCenter">
-           Congratulations!
-        </header>
-        <div id="congratsContainer" class="padding10 open">
-          <div id="congratsMessage" class="alignCenter">Congratulations!</div>
-          <form id="congratsForm" class="alignCenter margin10">
-            <input type="submit" id="congratsOK" class="dialogOK" value="OK">
-          </form>
-        </div>
-      </div>
-      <div class="hidden modal shadow" id="nagWindow">
-        <header id="nagHeader" class="nagHeader padding10 chunk white alignCenter">
-           micropolisJS
-        </header>
-        <div id="nagContainer" class="padding10 open">
-          <div id="nagMessage" class="alignCenter">
--            Whoa! You've been playing this thing for half an hour?!? This is the point I used to solicit donations, back when life was less kind. These days I'd prefer to see your money reach <a class="nag" href="https://www.refuweegee.co.uk/your-donations" target="_blank">Refuweegee</a>, a charity whose work I admire!
-          </div>
-          <form id="nagForm" class="alignCenter margin10">
-            <input type="submit" id="nagOK" class="dialogOK" value="OK">
-          </form>
-        </div>
-      </div>
-      <div class="hidden modal shadow" id="saveWindow">
-        <header id="saveHeader" class="saveHeader padding10 chunk alignCenter">
-          Save
-        </header>
-        <div id="saveContainer" class="alignCenter padding10 open">
-          Game Saved!
-          <form id="saveForm" class="alignCenter margin10">
-            <input type="submit" id="saveOK" class="dialogOK" value="OK">
-          </form>
-        </div>
-      </div>
-      <div class="hidden modal shadow" id="screenshotLinkWindow">
-        <header id="screenshotLinkHeader" class="screenshotHeader padding10 chunk alignCenter">
-           Take Picture
-        </header>
-        <div id="screenshotLinkContainer" class="padding10 open">
-          <div id="screenshotLinkMessage" class="alignCenter">
-            Click <a id="screenshotLink" target="_blank">here</a> to view your picture (right-click to save)
-          </div>
-          <form id="screenshotLinkForm" class="alignCenter margin10">
-            <input type="submit" id="screenshotLinkOK" class="dialogOK" value="OK">
-          </form>
-        </div>
-      </div>
-      <div class="hidden modal shadow" id="screenshotWindow">
-        <header id="screenshotHeader" class="screenshotHeader white padding10 chunk alignCenter">
-           Take Picture
-        </header>
-        <div id="screenshotContainer" class="padding10 open">
-          <form id="screenshotForm" class="alignCenter margin10">
-            <div id="screenshotContainerDiv">
-              Area to take picture of:
-              <input type="radio" class="screenshotType" name="screenshotType" id="screenshotVisible" value="visible" checked="checked"><label for="screenshotVisible">Visible Map</label>
-              <input type="radio" class="screenshotType" name="screenshotType" id="screenshotAll" value="all"><label for="screenshotAll">Full map</label>
-            </div>
-            <button id="screenshotCancel" class="cancel">Cancel</button>
-            <input type="submit" id="screenshotOK" class="dialogOK" value="OK">
-          </form>
-        </div>
-      </div>
-      <div class="hidden modal shadow" id="settingsWindow">
-        <header id="settingsHeader" class="settingsHeader white padding10 chunk alignCenter">
-           Settings
-        </header>
-        <div id="settingsContainer" class="padding10 open">
-          <form id="settingsForm" class="alignCenter margin10">
-            <div id="settingsFormContainer">
-              <div id="autoBudgetSelect" class="padding10">
-                Autobudget:
-                <input type="radio" class="autoBudgetSetting" name="autoBudgetSetting" id="autoBudgetYes" value="true" checked="checked"><label for="autoBudgetYes">Yes</label>
-                <input type="radio" class="autoBudgetSetting" name="autoBudgetSetting" id="autoBudgetNo" value="false"><label for="autoBudgetNo">No</label>
-              </div>
-              <div id="autoBulldozeSelect" class="padding10">
-                Autobulldoze:
-                <input type="radio" class="autoBulldozeSetting" name="autoBulldozeSetting" id="autoBulldozeYes" value="true" checked="checked"><label for="autoBulldozeYes">Yes</label>
-                <input type="radio" class="autoBulldozeSetting" name="autoBulldozeSetting" id="autoBulldozeNo" value="false"><label for="autoBulldozeNo">No</label>
-              </div>
-              <div id="speedSelect" class="padding10">
-                Speed:
-                <input type="radio" class="speedSetting" name="speedSetting" id="speedSlow" value="1" checked="checked"><label for="speedSlow">Slow</label>
-                <input type="radio" class="speedSetting" name="speedSetting" id="speedMed" value="2"><label for="speedMed">Medium</label>
-                <input type="radio" class="speedSetting" name="speedSetting" id="speedFast" value="3"><label for="speedFast">Fast</label>
-              </div>
-              <div id="disastersSelect" class="padding10">
-                Disasters:
-                <input type="radio" class="enableDisastersSetting" name="disastersSetting" id="disastersYes" value="true" checked="checked"><label for="disastersYes">Yes</label>
-                <input type="radio" class="enableDisastersSetting" name="disastersSetting" id="disastersNo" value="false"><label for="disastersNo">No</label>
-              </div>
-            </div>
-            <button id="settingsCancel" class="cancel">Cancel</button>
-            <input type="submit" id="settingsOK" class="dialogOK" value="OK">
-          </form>
-        </div>
-      </div>
-      <div class="hidden modal shadow" id="debugWindow">
-        <header id="debugHeader" class="debugHeader white padding10 chunk alignCenter">
-           Debug
-        </header>
-        <div id="debugContainer" class="padding10 open">
-          <form id="debugForm" class="alignCenter margin10">
-            <div id="debugFundContainer">
-              Add funds:
-              <input type="radio" class="debugAdd" name="debugAdd" id="fundsYes" value="true" checked="checked"><label for="fundsYes">Yes</label>
-              <input type="radio" class="debugAdd" name="debugAdd" id="fundsNo" value="false"><label for="fundsNo">No</label>
-            </div>
-            <button id="debugCancel" class="cancel">Cancel</button>
-            <input type="submit" id="debugOK" class="dialogOK" value="OK">
-          </form>
-        </div>
-      </div>
-      <div class="hidden modal shadow" id="touchWarnWindow">
-        <header id="touchHeader" class="touchHeader white padding10 chunk alignCenter">
-           Hello, touchscreen user!
-        </header>
-        <div id="touchContainer" class="padding10 open">
-          <h2 class="alignCenter">Hi!</h2>
-          <p class="padding10">
-             It seems you're using a touchscreen device!
-          </p>
-          <p class="padding10">
-            Just to warn you, micropolisJS isn't really geared towards touch devices&mdash;I don't own a tablet&mdash;so you might be in for a bad time.
-          </p>
-          <p class="padding10">
-            However, if you're wanting to give it a shot, I won't stop you!
-          </p>
-          <form id="touchForm" class="alignCenter margin10">
-            <input type="submit" id="touchOK" class="dialogOK" value="OK">
-          </form>
-        </div>
-      </div>
+      </section>
     </div>
-    <script>
-      // If we got here, then we have script. Note we don't necessarily have jQuery though
-      [].forEach.call(document.querySelectorAll('[data-hasscript]'), function(elem) {
-        elem.setAttribute('data-hasscript', 'true');
-      });
-    </script>
+    <script type="module" src="/src/main.js"></script>
   </body>
 </html>
