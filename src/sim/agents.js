@@ -17,6 +17,7 @@ export function createAgentWorld(town) {
     mainStreetTiles: [],
     vehicles: [],
     walkers: [],
+    drones: [],
     puffs: [],
     clouds: [
       { u: 2, v: 13, size: 1.8, speed: 0.14 },
@@ -153,6 +154,40 @@ export function syncAgentCounts(world, state, town) {
   if (world.walkers.length > targetWalkers) {
     world.walkers.length = targetWalkers;
   }
+
+  // Sync flying drones (ridge fire-scout bots, civic patrol drones, corporate insurer drones)
+  if (!world.drones) world.drones = [];
+  const desiredDrones = [];
+  if (state.flags.townFireBots) {
+    desiredDrones.push(
+      { id: 'fire_0', kind: 'fire_scout', cx: 2.6, cy: 2.4, rx: 1.9, ry: 1.7, speed: 0.48, phase: 0.4, z: 3.1 },
+      { id: 'fire_1', kind: 'fire_scout', cx: 3.2, cy: 3.4, rx: 2.2, ry: 1.5, speed: -0.42, phase: 3.3, z: 3.4 }
+    );
+  }
+  if (state.flags.surveillanceDrones) {
+    desiredDrones.push(
+      { id: 'patrol_0', kind: 'patrol', cx: 8.5, cy: 8.0, rx: 3.2, ry: 2.4, speed: 0.56, phase: 0.0, z: 3.3 },
+      { id: 'patrol_1', kind: 'patrol', cx: 7.2, cy: 10.2, rx: 2.6, ry: 2.0, speed: -0.5, phase: 2.1, z: 3.0 },
+      { id: 'patrol_2', kind: 'patrol', cx: 10.6, cy: 6.4, rx: 2.4, ry: 2.2, speed: 0.45, phase: 4.2, z: 3.5 }
+    );
+  }
+  if (state.flags.insurerDrones) {
+    desiredDrones.push(
+      { id: 'insurer_0', kind: 'insurer', cx: 6.5, cy: 7.5, rx: 2.8, ry: 2.6, speed: 0.52, phase: 1.2, z: 2.9 },
+      { id: 'insurer_1', kind: 'insurer', cx: 10.4, cy: 11.0, rx: 2.5, ry: 2.3, speed: -0.48, phase: 4.5, z: 3.1 }
+    );
+  }
+  const existing = new Map(world.drones.map((d) => [d.id, d]));
+  world.drones = desiredDrones.map((spec) => {
+    const prev = existing.get(spec.id);
+    if (prev) return prev;
+    return {
+      ...spec,
+      angle: spec.phase,
+      u: spec.cx + Math.cos(spec.phase) * spec.rx,
+      v: spec.cy + Math.sin(spec.phase) * spec.ry,
+    };
+  });
 }
 
 export function stepAgents(world, town, state, dt) {
@@ -199,6 +234,12 @@ export function stepAgents(world, town, state, dt) {
       w.u += (dx / dist) * move;
       w.v += (dy / dist) * move;
     }
+  }
+
+  for (const d of world.drones || []) {
+    d.angle += d.speed * stepDt;
+    d.u = d.cx + Math.cos(d.angle) * d.rx;
+    d.v = d.cy + Math.sin(d.angle) * d.ry;
   }
 
   for (const c of world.clouds) {

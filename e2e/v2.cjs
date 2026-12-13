@@ -389,6 +389,84 @@ async function run() {
     });
     assert(replayDiff.diffs >= 3, `Different seeds should yield varied card orders, got only ${replayDiff.diffs} diffs`);
 
+    // Verify decision consequences render visibly without landmark slot collisions (coop & corporate)
+    const visualConseq = await page.evaluate(() => {
+      window.__AS.startNew(202603);
+      const eng = window.__AS.engine;
+      // Co-op abundance features coexist across split depot/school/clinic/riverfront slots
+      Object.assign(eng.state.flags, {
+        dcApproved: true,
+        keystoneOnRidge: true,
+        dcClosedLoop: true,
+        dcSolarPowered: true,
+        equityDeal: true,
+        noiseCapped: true,
+        robotCrewsCoop: true,
+        microfactoryCoop: true,
+        youthGuilds: true,
+        hybridClinic: true,
+        preventiveCareFree: true,
+        humanTheater: true,
+        muniFiber: true,
+        commonsCharter: true,
+      });
+      eng.advanceOneMonth();
+      const depot0 = eng.town.get(6, 13).lot.archetype;
+      const depot1 = eng.town.get(7, 13).lot.archetype;
+      const school1 = eng.town.get(10, 9).lot.archetype;
+      const clinic0 = eng.town.get(9, 10).lot.archetype;
+      const clinic1 = eng.town.get(10, 10).lot.archetype;
+      const riverEast = eng.town.get(15, 6).lot.archetype;
+      const ridgeBerm = Boolean(eng.town.get(1, 2).lot.noiseCapped);
+      const roadFiber = eng.town.get(8, 8).statusText || '';
+
+      // Trigger a world-level sky/street card directly to confirm pulse + drone spawning
+      window.__AS.renderer.pulses = [];
+      eng.state.activeCardId = 'fire_drone_watch';
+      eng.chooseOption('town_fire_bots');
+      const fireDrones = eng.agents.drones.filter((d) => d.kind === 'fire_scout').length;
+      const firePulses = window.__AS.renderer.pulses.length;
+
+      // Corporate path visuals: surveillance drones, insurer drones, sensor poles, hologram arena & lights-out factory
+      window.__AS.startNew(202603);
+      Object.assign(eng.state.flags, {
+        robotCrewsCorp: true,
+        lightsOutFactory: true,
+        surveillanceDrones: true,
+        insurerDrones: true,
+        corpStreets: true,
+        hologramVenue: true,
+      });
+      eng.advanceOneMonth();
+      const corpDepot0 = eng.town.get(6, 13).lot.archetype;
+      const corpDepot1 = eng.town.get(7, 13).lot.archetype;
+      const corpRiver = eng.town.get(15, 6).lot.archetype;
+      const corpRoad = eng.town.get(8, 8).statusText || '';
+      const patrolDrones = eng.agents.drones.filter((d) => d.kind === 'patrol').length;
+      const insurerDrones = eng.agents.drones.filter((d) => d.kind === 'insurer').length;
+
+      return {
+        depot0, depot1, school1, clinic0, clinic1, riverEast, ridgeBerm, roadFiber,
+        fireDrones, firePulses,
+        corpDepot0, corpDepot1, corpRiver, corpRoad, patrolDrones, insurerDrones,
+      };
+    });
+    assert.strictEqual(visualConseq.depot0, 'robot_coop', 'Slot 0 of Mill St. depot should show Robot Co-op');
+    assert.strictEqual(visualConseq.depot1, 'makers_guild', 'Slot 1 of Mill St. depot should show Makers/Microfactory alongside Robot Co-op');
+    assert.strictEqual(visualConseq.school1, 'youth_guild', 'Youth Guilds should appear on school slot 1');
+    assert.strictEqual(visualConseq.clinic0, 'hybrid_clinic', 'Hybrid Clinic should appear on clinic slot 0');
+    assert.strictEqual(visualConseq.clinic1, 'care_pavilion', 'Preventive Care Pavilion should appear on clinic slot 1');
+    assert.strictEqual(visualConseq.riverEast, 'music_theater', 'Human-Stage Theater should appear on east riverbank');
+    assert.strictEqual(visualConseq.ridgeBerm, true, 'Noise cap should enable acoustic berm on Cedar Ridge');
+    assert(visualConseq.roadFiber.includes('fiber'), `Municipal fiber should update street status, got: ${visualConseq.roadFiber}`);
+    assert(visualConseq.fireDrones >= 2, `Expected >=2 fire-scout drones, got ${visualConseq.fireDrones}`);
+    assert(visualConseq.firePulses >= 1, 'Choosing fire-scout drones should pulse Cedar Ridge');
+    assert.strictEqual(visualConseq.corpDepot0, 'robot_corp', 'Corporate Robot Yard should appear on depot slot 0');
+    assert.strictEqual(visualConseq.corpDepot1, 'lights_out_factory', 'Lights-Out Factory should appear on depot slot 1');
+    assert.strictEqual(visualConseq.corpRiver, 'hologram_arena', 'Hologram Arena should appear on east riverbank');
+    assert(visualConseq.corpRoad.includes('Corporate-managed'), `Corp streets should update street status, got: ${visualConseq.corpRoad}`);
+    assert(visualConseq.patrolDrones >= 3 && visualConseq.insurerDrones >= 2, 'Corporate drones should fly over town');
+
     // Re-run thriving cleanly so screenshot reflects true thriving state with settled camera
     await page.evaluate(() => window.__AS.startNew(202603));
     await page.evaluate(() => window.__AS.setDaylight(true));

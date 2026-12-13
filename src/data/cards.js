@@ -1479,6 +1479,7 @@ export const CARDS = [
         label: 'Lease the bay to a lights-out contract factory',
         hint: 'Fast $5M lease fee; automated output with barely any local staff',
         effects: { treasury: 5, corporatePresence: 12, jobs: -4, wealthSpread: -6 },
+        setFlags: ['lightsOutFactory'],
         toast: 'A sealed robotic factory hums day and night behind a keycard fence.',
       },
       {
@@ -1572,6 +1573,7 @@ export const CARDS = [
         label: 'Fund a town-owned Fire Scout & Brush-Bot Crew',
         hint: 'Costs $4M upfront; guards ridges and keeps home insurance fair',
         effects: { treasury: -4, energyWater: 8, trust: 7, mood: 6, localOwnership: 5 },
+        setFlags: ['townFireBots'],
         toast: 'Municipal brush-bots clear dry timber before August winds arrive.',
       },
       {
@@ -1579,6 +1581,7 @@ export const CARDS = [
         label: 'Accept the national insurer’s free roof drones',
         hint: 'Saves $2M in fire gear; older cottages face sudden rate hikes',
         effects: { treasury: 2, energyWater: 4, corporatePresence: 10, wealthSpread: -8, trust: -7 },
+        setFlags: ['insurerDrones'],
         toast: 'Insurer drones map every shingle; families on Oak Street get surcharge notices.',
       },
       {
@@ -1807,6 +1810,7 @@ export const CARDS = [
         label: 'Co-fund the Human-Stage Theater & Instrument Library',
         hint: 'Costs $4M; fills weeknights with live bands, plays, and shared gear',
         effects: { treasury: -4, mood: 10, trust: 7, localOwnership: 5, population: 400 },
+        setFlags: ['humanTheater'],
         toast: 'String quartets, student plays, and garage bands pack the new loft.',
       },
       {
@@ -1814,6 +1818,7 @@ export const CARDS = [
         label: 'Partner with touring commercial hologram shows',
         hint: 'Pays +$2M into town funds; glossy nights out, less local spirit',
         effects: { treasury: 2, mood: 3, corporatePresence: 7, trust: -4 },
+        setFlags: ['hologramVenue'],
         toast: 'Ticketed hologram concerts draw weekend crowds from across the highway.',
       },
       {
@@ -1883,6 +1888,7 @@ export const CARDS = [
         label: 'Run a sliding-scale care co-op with modest dues',
         hint: 'Lower $2M startup and self-funding; accessible to almost every household',
         effects: { treasury: -2, mood: 7, localOwnership: 6, wealthSpread: 5, trust: 5, population: 250 },
+        setFlags: ['careCoopWing'],
         toast: 'Sliding-scale rehab and preventive care fill the clinic without straining taxes.',
       },
       {
@@ -1890,6 +1896,7 @@ export const CARDS = [
         label: 'License a private longevity spa on the riverfront',
         hint: 'Brings $5M in permit fees and visitors; prices out longtime residents',
         effects: { treasury: 5, corporatePresence: 10, wealthSpread: -9, trust: -6 },
+        setFlags: ['privateRiverSpa'],
         toast: 'A luxury wellness retreat opens by the bridge for out-of-county guests.',
       },
     ],

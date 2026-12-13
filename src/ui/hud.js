@@ -129,7 +129,13 @@ export class HudView {
     }
 
     const title = tile.lot ? tile.lot.label : tile.label;
-    const desc = tile.lot ? tile.lot.statusText : tile.kind === 'water' ? 'Valley river & collector wells' : 'Cedar Valley';
+    const desc = tile.lot
+      ? tile.lot.statusText
+      : tile.statusText
+        ? tile.statusText
+        : tile.kind === 'water'
+          ? 'Valley river & collector wells'
+          : 'Cedar Valley';
 
     this.lotTip.innerHTML = `<strong>${escapeHtml(title)}</strong><span>${escapeHtml(desc)}</span>`;
     this.lotTip.classList.remove('hidden');
