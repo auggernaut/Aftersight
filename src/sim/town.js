@@ -424,6 +424,14 @@ export function evolveTown(town, state, opts = {}) {
   state.roadStage = targetRoadStage;
 
   // Pave any newly unlocked expansion roads
+  const roadNotes = [];
+  if (flags.corpStreets) roadNotes.push('Corporate-managed sensor poles');
+  else if (flags.muniFiber) roadNotes.push('Public open municipal fiber');
+  if (flags.shuttleCoop) roadNotes.push('Co-op electric shuttle route');
+  else if (flags.corpRobotaxis) roadNotes.push('Corporate robotaxi corridor');
+  if (flags.streetCanopy) roadNotes.push('Shaded oak canopy');
+  const roadStatus = roadNotes.length ? roadNotes.join(' · ') : 'Cedar Valley public street';
+
   let roadsCount = 0;
   for (const tile of town.tiles) {
     if (tile.plannedRoadRing >= 0 && tile.plannedRoadRing <= targetRoadStage && tile.kind !== 'bridge') {
@@ -435,8 +443,10 @@ export function evolveTown(town, state, opts = {}) {
           changedSpots.push({ u: tile.u, v: tile.v, priority: 2, tone: 'growth', label: 'New roads platted' });
         }
       }
+      tile.statusText = roadStatus;
       roadsCount++;
     } else if (tile.kind === 'bridge') {
+      tile.statusText = roadNotes.length ? `River crossing · ${roadStatus}` : 'Main Street crossing over Cedar River';
       roadsCount++;
     }
   }
@@ -510,6 +520,7 @@ export function evolveTown(town, state, opts = {}) {
           lot.owner = flags.equityDeal ? 'shared' : 'keystone';
           lot.cooling = flags.dcClosedLoop ? 'closed' : 'river';
           lot.power = flags.dcSolarPowered ? 'solar' : 'gas';
+          lot.noiseCapped = Boolean(flags.noiseCapped);
           lot.archetype = `${lot.owner}_${lot.cooling}_${lot.power}`;
           lot.condition = flags.dcGasTurbines ? 'smoky' : 'active';
           const isMeridian = Boolean(flags.meridianOnRidge && !flags.keystoneOnRidge);
@@ -520,7 +531,8 @@ export function evolveTown(town, state, opts = {}) {
           const coolStr = flags.dcClosedLoop ? 'Closed-loop cooled' : 'Evaporative river cooling';
           const pwrStr = flags.dcSolarPowered ? 'Solar microgrid' : 'Gas turbines humming';
           const ownStr = flags.equityDeal ? 'Town holds equity stake' : `100% ${corpName}-owned`;
-          lot.statusText = `${ownStr} · ${coolStr} · ${pwrStr}`;
+          const bermStr = flags.noiseCapped ? ' · 55 dB acoustic berm' : '';
+          lot.statusText = `${ownStr} · ${coolStr} · ${pwrStr}${bermStr}`;
           summary.activeBuildings++;
           if (lot.slotIndex === 0) summary.landmarksBuilt++;
           spotPriority = 10;
@@ -653,7 +665,48 @@ export function evolveTown(town, state, opts = {}) {
         summary.activeBuildings++;
       }
     } else if (lot.role === 'depot') {
-      if (hasCoopRobots) {
+      const hasMakerBay = Boolean(hasMakers || flags.microfactoryCoop);
+      const hasLightsOut = Boolean(flags.lightsOutFactory);
+      // Split Mill St. depot (slot 0 & slot 1) so Makers Guild / Microfactory / Lights-Out Factory stay visible beside Robot Yards
+      const showMakerOnThisSlot = hasMakerBay && (lot.slotIndex === 1 || (!hasCoopRobots && !hasWarehouses && !hasCorpRobots));
+      const showLightsOutOnThisSlot = hasLightsOut && !showMakerOnThisSlot && (lot.slotIndex === 1 || (!hasCoopRobots && !hasWarehouses && !hasCorpRobots));
+
+      if (showMakerOnThisSlot) {
+        const isMicroOnly = Boolean(flags.microfactoryCoop && !hasMakers);
+        const isBothMakers = Boolean(flags.microfactoryCoop && hasMakers);
+        lot.level = milestone >= 2 ? 3 : 2;
+        lot.owner = 'coop';
+        lot.archetype = 'makers_guild';
+        lot.condition = 'vibrant';
+        lot.solar = true;
+        lot.label = isBothMakers
+          ? 'Makers Guild & Microfactory'
+          : isMicroOnly
+            ? 'Mill St. Maker Microfactory'
+            : 'Civic Makers & Repair Guild';
+        lot.statusText = isMicroOnly
+          ? 'Co-op CNC & timber mill · local furniture, panels & repair gear'
+          : 'Displaced machinists & co-op CNC bays rebuilding homes, solar & local gear';
+        summary.activeBuildings++;
+        summary.solarRoofs++;
+        if (lot.slotIndex === 1 || !hasCoopRobots) summary.landmarksBuilt++;
+        spotPriority = 9;
+        spotTone = 'coop';
+        spotLabel = isMicroOnly ? 'Maker Microfactory' : 'Makers & Repair Guild';
+      } else if (showLightsOutOnThisSlot) {
+        lot.level = 2;
+        lot.owner = 'keystone';
+        lot.archetype = 'lights_out_factory';
+        lot.condition = 'active';
+        lot.solar = false;
+        lot.label = 'Lights-Out Contract Factory';
+        lot.statusText = 'Sealed robotic mill behind keycard gates · minimal local payroll';
+        summary.activeBuildings++;
+        if (lot.slotIndex === 1 || (!hasWarehouses && !hasCorpRobots)) summary.landmarksBuilt++;
+        spotPriority = 8;
+        spotTone = 'corp';
+        spotLabel = 'Lights-Out Factory';
+      } else if (hasCoopRobots) {
         lot.level = milestone >= 2 ? 3 : 2;
         lot.owner = 'coop';
         lot.archetype = 'robot_coop';
@@ -662,6 +715,7 @@ export function evolveTown(town, state, opts = {}) {
         lot.label = 'Worker-Owned Robot Co-op';
         lot.statusText = 'Local tradespeople own & dispatch framing and repair bots';
         summary.activeBuildings++;
+        if (lot.solar) summary.solarRoofs++;
         if (lot.slotIndex === 0) summary.landmarksBuilt++;
         spotPriority = 9;
         spotTone = 'coop';
@@ -692,22 +746,6 @@ export function evolveTown(town, state, opts = {}) {
         spotPriority = 9;
         spotTone = 'corp';
         spotLabel = 'Keystone Robot Yard';
-      } else if (hasMakers || flags.microfactoryCoop) {
-        const isMicro = Boolean(flags.microfactoryCoop && !hasMakers);
-        lot.level = 2;
-        lot.owner = 'coop';
-        lot.archetype = 'makers_guild';
-        lot.condition = 'vibrant';
-        lot.solar = true;
-        lot.label = isMicro ? 'Mill St. Maker Microfactory' : 'Civic Makers & Repair Guild';
-        lot.statusText = isMicro
-          ? 'Co-op CNC & timber mill · local furniture, panels & repair gear'
-          : 'Displaced machinists rebuilding homes, solar & local gear';
-        summary.activeBuildings++;
-        if (lot.slotIndex === 0) summary.landmarksBuilt++;
-        spotPriority = 9;
-        spotTone = 'coop';
-        spotLabel = isMicro ? 'Maker Microfactory' : 'Makers & Repair Guild';
       } else if (vitality < 30) {
         lot.level = 0;
         lot.owner = 'vacant';
@@ -735,6 +773,7 @@ export function evolveTown(town, state, opts = {}) {
       }
     } else if (lot.role === 'civic_square') {
       lot.solar = hasSolarCoop || f.localOwnership >= 42;
+      lot.festival = Boolean(flags.commonsCharter || flags.postLaborCharter);
       if (hasStorage && (lot.slotIndex === 1 || lot.slotIndex === 2)) {
         lot.level = 2;
         lot.owner = 'keystone';
@@ -797,7 +836,21 @@ export function evolveTown(town, state, opts = {}) {
       }
     } else if (lot.role === 'school') {
       lot.solar = hasSolarCoop || f.localOwnership >= 40;
-      if (flags.schoolLocalAi) {
+      if (flags.youthGuilds && lot.slotIndex === 1) {
+        lot.level = 2;
+        lot.owner = 'coop';
+        lot.archetype = 'youth_guild';
+        lot.condition = 'vibrant';
+        lot.solar = true;
+        lot.label = 'Youth Craft & Robotics Hangout';
+        lot.statusText = 'Teens building music, bikes & repair bots with local mentors';
+        summary.activeBuildings++;
+        summary.solarRoofs++;
+        summary.landmarksBuilt++;
+        spotPriority = 8;
+        spotTone = 'coop';
+        spotLabel = 'Youth Craft & Bot Wing';
+      } else if (flags.schoolLocalAi) {
         lot.level = 3;
         lot.owner = 'town';
         lot.archetype = 'school_open_ai';
@@ -832,7 +885,36 @@ export function evolveTown(town, state, opts = {}) {
       }
     } else if (lot.role === 'clinic') {
       lot.solar = hasSolarCoop;
-      if (hasHybridClinic) {
+      const hasCareWing = Boolean(flags.preventiveCareFree || flags.careCoopWing);
+      if (hasCareWing && lot.slotIndex === 1) {
+        lot.level = 3;
+        lot.owner = 'coop';
+        lot.archetype = 'care_pavilion';
+        lot.condition = 'vibrant';
+        lot.solar = true;
+        lot.label = flags.preventiveCareFree ? 'Free Preventive Care Pavilion' : 'Valley Care Co-op Pavilion';
+        lot.statusText = flags.preventiveCareFree
+          ? 'Open-AI preventive screening, elder mobility & sunlit rehab gardens'
+          : 'Sliding-scale preventive care & rehab run by local nurses';
+        summary.activeBuildings++;
+        summary.solarRoofs++;
+        summary.landmarksBuilt++;
+        spotPriority = 9;
+        spotTone = 'coop';
+        spotLabel = 'Preventive Care Pavilion';
+      } else if (hasParks && lot.slotIndex === 1 && (hasHybridClinic || hasAiOnlyClinic)) {
+        lot.level = 2;
+        lot.owner = 'town';
+        lot.archetype = 'soccer_park';
+        lot.condition = 'vibrant';
+        lot.label = 'Valley Youth Soccer Park';
+        lot.statusText = 'Floodlit neighborhood pitch & walking paths';
+        summary.activeBuildings++;
+        summary.landmarksBuilt++;
+        spotPriority = 8;
+        spotTone = 'coop';
+        spotLabel = 'Youth Soccer Park';
+      } else if (hasHybridClinic) {
         lot.level = 3;
         lot.owner = 'coop';
         lot.archetype = 'hybrid_clinic';
@@ -886,6 +968,7 @@ export function evolveTown(town, state, opts = {}) {
         summary.activeBuildings++;
       }
     } else if (lot.role === 'wetland_bank') {
+      const hasEastVenue = Boolean(flags.humanTheater || flags.hologramVenue);
       if ((flags.civicArtsCommons || flags.openScienceLab) && lot.slotIndex === 13) {
         const isScience = Boolean(flags.openScienceLab && !flags.civicArtsCommons);
         lot.level = 2;
@@ -902,6 +985,74 @@ export function evolveTown(town, state, opts = {}) {
         spotPriority = 9;
         spotTone = 'coop';
         spotLabel = isScience ? 'Open Science Lab' : 'Arts Conservatory';
+      } else if (flags.civicArtsCommons && flags.openScienceLab && lot.slotIndex === 14) {
+        lot.level = 2;
+        lot.owner = 'coop';
+        lot.archetype = 'science_lab';
+        lot.condition = 'vibrant';
+        lot.solar = true;
+        lot.label = 'Riverfront Open Science Lab';
+        lot.statusText = 'Citizen-run bio, soil & battery lab beside Cedar River';
+        summary.activeBuildings++;
+        summary.landmarksBuilt++;
+        spotPriority = 9;
+        spotTone = 'coop';
+        spotLabel = 'Open Science Lab';
+      } else if (lot.slotIndex === 26 && (hasEastVenue || flags.privateRiverSpa)) {
+        if (flags.humanTheater) {
+          lot.level = 2;
+          lot.owner = 'coop';
+          lot.archetype = 'music_theater';
+          lot.condition = 'vibrant';
+          lot.solar = true;
+          lot.label = 'Human-Stage Music & Theater Loft';
+          lot.statusText = 'Live local bands, student plays & shared instrument library';
+          summary.activeBuildings++;
+          summary.solarRoofs++;
+          summary.landmarksBuilt++;
+          spotPriority = 9;
+          spotTone = 'coop';
+          spotLabel = 'Human-Stage Theater';
+        } else if (flags.hologramVenue) {
+          lot.level = 2;
+          lot.owner = 'keystone';
+          lot.archetype = 'hologram_arena';
+          lot.condition = 'active';
+          lot.solar = false;
+          lot.label = 'Touring Hologram Arena';
+          lot.statusText = 'Commercial holographic concert hall · ticketed touring acts';
+          summary.activeBuildings++;
+          summary.landmarksBuilt++;
+          spotPriority = 8;
+          spotTone = 'corp';
+          spotLabel = 'Hologram Arena';
+        } else {
+          lot.level = 2;
+          lot.owner = 'keystone';
+          lot.archetype = 'private_spa';
+          lot.condition = 'active';
+          lot.solar = false;
+          lot.label = 'Private Riverfront Longevity Spa';
+          lot.statusText = 'Gated luxury wellness retreat for out-of-county guests';
+          summary.activeBuildings++;
+          summary.landmarksBuilt++;
+          spotPriority = 8;
+          spotTone = 'corp';
+          spotLabel = 'Private River Spa';
+        }
+      } else if (lot.slotIndex === 15 && flags.privateRiverSpa && hasEastVenue) {
+        lot.level = 2;
+        lot.owner = 'keystone';
+        lot.archetype = 'private_spa';
+        lot.condition = 'active';
+        lot.solar = false;
+        lot.label = 'Private Riverfront Longevity Spa';
+        lot.statusText = 'Gated luxury wellness retreat for out-of-county guests';
+        summary.activeBuildings++;
+        summary.landmarksBuilt++;
+        spotPriority = 8;
+        spotTone = 'corp';
+        spotLabel = 'Private River Spa';
       } else if (hasWetlands) {
         lot.level = 2;
         lot.owner = 'town';
@@ -982,9 +1133,11 @@ export function evolveTown(town, state, opts = {}) {
         lot.owner = 'nature';
         lot.archetype = 'meadow';
         lot.solar = false;
+        lot.newsroom = false;
         lot.label = 'Open Main St. Lot';
         lot.statusText = 'Unbuilt grassy lot awaiting town growth';
       } else {
+        lot.newsroom = false;
         summary.shopsTotal++;
         if (lot.startsEmpty) summary.plattedNewLots++;
 
@@ -1084,10 +1237,16 @@ export function evolveTown(town, state, opts = {}) {
           lot.owner = hasCoopMarket && lot.seed < 0.4 ? 'coop' : 'resident';
           lot.archetype = targetLvl >= 3 ? 'midrise_shop' : 'shop';
           lot.solar = lot.seed < solarFraction;
-          lot.label = SHOP_NAMES[lot.slotIndex % SHOP_NAMES.length];
-          lot.statusText = targetLvl >= 3
-            ? 'Thriving Main Street mid-rise · bustling ground-floor shops'
-            : 'Locally owned shop · bright awnings & busy sidewalks';
+          if (flags.localNewsroom && lot.slotIndex === 4) {
+            lot.newsroom = true;
+            lot.label = 'Cedar Valley Gazette & Press';
+            lot.statusText = 'Reader-owned newsroom & open public audit desk above Main St.';
+          } else {
+            lot.label = SHOP_NAMES[lot.slotIndex % SHOP_NAMES.length];
+            lot.statusText = targetLvl >= 3
+              ? 'Thriving Main Street mid-rise · bustling ground-floor shops'
+              : 'Locally owned shop · bright awnings & busy sidewalks';
+          }
           summary.activeBuildings++;
           summary.shopsVibrant++;
           if (lot.solar) summary.solarRoofs++;
@@ -1098,8 +1257,14 @@ export function evolveTown(town, state, opts = {}) {
           lot.owner = 'resident';
           lot.archetype = 'shop';
           lot.solar = lot.seed < solarFraction * 0.5;
-          lot.label = SHOP_NAMES[lot.slotIndex % SHOP_NAMES.length];
-          lot.statusText = 'Locally owned Main Street business';
+          if (flags.localNewsroom && lot.slotIndex === 4) {
+            lot.newsroom = true;
+            lot.label = 'Cedar Valley Gazette & Press';
+            lot.statusText = 'Reader-owned newsroom & open public audit desk above Main St.';
+          } else {
+            lot.label = SHOP_NAMES[lot.slotIndex % SHOP_NAMES.length];
+            lot.statusText = 'Locally owned Main Street business';
+          }
           summary.activeBuildings++;
           if (lot.solar) summary.solarRoofs++;
         }

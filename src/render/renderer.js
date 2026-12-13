@@ -330,7 +330,15 @@ export class TownRenderer {
     const resolution = (this.cameraTarget?.zoom ?? this.zoom) * this.dpr;
     const scale = Math.min(2.5, Math.max(1, Math.ceil(resolution * 2) / 2));
     const canopy = Boolean(state.flags.streetCanopy);
-    const key = [state.month, state.decisionsMade, light, scale, canopy ? 1 : 0].join('/');
+    const corpStreets = Boolean(state.flags.corpStreets);
+    const muniFiber = Boolean(state.flags.muniFiber);
+    const envBits =
+      (canopy ? 1 : 0) |
+      (corpStreets ? 2 : 0) |
+      (muniFiber ? 4 : 0) |
+      (state.flags.noiseCapped ? 8 : 0) |
+      (state.flags.commonsCharter || state.flags.postLaborCharter ? 16 : 0);
+    const key = [state.month, state.decisionsMade, light, scale, envBits].join('/');
     if (town !== this.lastTown || this.landKey !== key) {
       this.landKey = key;
       this.lastTown = town;
@@ -345,7 +353,15 @@ export class TownRenderer {
       const project = makeProjector((GRID_SIZE * TILE_W) / 2 + 32, 96, 1);
       const base = mixColor(pal.lush, pal.dry, (65 - vitality) / 50);
       const river = mixColor('#27b8ce', '#767d58', (70 - waterHealth) / 55);
-      this.paintTown(terrain, foreground, project, town, base, river, { season, dusk: light, vitality, waterHealth, canopy });
+      this.paintTown(terrain, foreground, project, town, base, river, {
+        season,
+        dusk: light,
+        vitality,
+        waterHealth,
+        canopy,
+        corpStreets,
+        muniFiber,
+      });
     }
     const bounds = [
       ox - ((GRID_SIZE * TILE_W) / 2 + 32) * this.zoom,
@@ -375,6 +391,7 @@ export class TownRenderer {
       );
     }
     this.drawPuffs(ctx, P, agents);
+    this.drawDrones(ctx, P, agents, dusk);
 
     if (dusk > 0.05) {
       ctx.fillStyle = `rgba(18, 28, 52, ${(dusk * 0.53).toFixed(3)})`;
@@ -476,8 +493,17 @@ export class TownRenderer {
       if (tile.kind === 'road' && (u + v) % 3 === 0) {
         const a = u + 0.09,
           b = v + 0.13;
-        line3(ctx, P, [a, b, elev], [a, b, elev + 1.24], '#293e4d', 1.6);
-        box(ctx, P, a - 0.04, b - 0.04, a + 0.04, b + 0.04, elev + 1.18, elev + 1.48, env.dusk ? '#ffdb73' : '#fff8d7');
+        const poleCol = env.corpStreets ? '#2a2438' : '#293e4d';
+        const lampCol = env.corpStreets
+          ? env.dusk ? '#d19eff' : '#efe3ff'
+          : env.dusk ? '#ffdb73' : '#fff8d7';
+        line3(ctx, P, [a, b, elev], [a, b, elev + 1.24], poleCol, 1.6);
+        box(ctx, P, a - 0.04, b - 0.04, a + 0.04, b + 0.04, elev + 1.18, elev + 1.48, lampCol);
+        if (env.corpStreets) {
+          box(ctx, P, a - 0.055, b - 0.055, a + 0.055, b + 0.055, elev + 0.68, elev + 0.94, '#9b52f5');
+        } else if (env.muniFiber) {
+          box(ctx, P, a - 0.045, b - 0.045, a + 0.045, b + 0.045, elev + 0.72, elev + 0.92, '#29a882');
+        }
         light(a, b, elev + 1.33, 23);
       } else if (tile.kind === 'road' && env.canopy && (u + v) % 3 === 1 && elev < 0.2) {
         drawTree(ctx, P, u + 0.08, v + 0.08, elev, 0.44, env.season, false, seed);
@@ -695,6 +721,63 @@ export class TownRenderer {
       ctx.beginPath();
       ctx.arc(p[0], p[1], radius, 0, Math.PI * 2);
       ctx.fill();
+    }
+  }
+
+  drawDrones(ctx, P, agents, dusk) {
+    const drones = agents.drones || [];
+    if (!drones.length) return;
+    for (const d of drones) {
+      const bob = Math.sin(this.clock * 4.2 + d.phase) * 0.14;
+      const z = d.z + bob;
+      const ground = P(d.u, d.v, 0.05);
+      const pos = P(d.u, d.v, z);
+      const r = Math.max(2.6, 4.2 * this.zoom);
+
+      // Soft shadow on the valley below
+      ctx.fillStyle = 'rgba(12, 20, 28, 0.22)';
+      ctx.beginPath();
+      ctx.ellipse(ground[0], ground[1], r * 1.15, r * 0.58, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Subtle downward scanner cone for surveillance & insurer drones
+      if (d.kind === 'patrol' || d.kind === 'insurer') {
+        ctx.fillStyle = d.kind === 'patrol' ? 'rgba(158, 84, 245, 0.17)' : 'rgba(227, 85, 66, 0.15)';
+        ctx.beginPath();
+        ctx.moveTo(pos[0], pos[1]);
+        ctx.lineTo(ground[0] - r * 2.4, ground[1]);
+        ctx.lineTo(ground[0] + r * 2.4, ground[1]);
+        ctx.closePath();
+        ctx.fill();
+      }
+
+      // Quadrotor arms & body
+      const arm = r * 1.45;
+      ctx.strokeStyle = '#25303b';
+      ctx.lineWidth = Math.max(1.1, 1.3 * this.zoom);
+      ctx.beginPath();
+      ctx.moveTo(pos[0] - arm, pos[1] - arm * 0.45);
+      ctx.lineTo(pos[0] + arm, pos[1] + arm * 0.45);
+      ctx.moveTo(pos[0] + arm, pos[1] - arm * 0.45);
+      ctx.lineTo(pos[0] - arm, pos[1] + arm * 0.45);
+      ctx.stroke();
+
+      ctx.fillStyle = d.kind === 'fire_scout' ? '#24b887' : d.kind === 'patrol' ? '#f7f9fc' : '#e2e7ef';
+      ctx.strokeStyle = 'rgba(22, 32, 42, 0.55)';
+      ctx.lineWidth = 0.9;
+      ctx.beginPath();
+      ctx.ellipse(pos[0], pos[1], r * 0.95, r * 0.6, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Status beacon LED
+      const blink = Math.sin(this.clock * 7 + d.phase) > -0.25 || dusk > 0.2;
+      if (blink) {
+        ctx.fillStyle = d.kind === 'fire_scout' ? '#ffbe42' : d.kind === 'patrol' ? '#9e54f5' : '#e35542';
+        ctx.beginPath();
+        ctx.arc(pos[0], pos[1], Math.max(1.4, 1.8 * this.zoom), 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
   }
 

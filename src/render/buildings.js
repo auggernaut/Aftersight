@@ -426,6 +426,18 @@ function drawShopLot(ctx, P, u, v, z, lot, season, dusk) {
     ctx.arc(p[0], p[1], 3.4, 0, Math.PI * 2);
     ctx.fill();
   }
+
+  if (lot.newsroom && !boarded) {
+    // Rooftop Cedar Valley Gazette reader-owned press marquee
+    const signZ = z + h + 0.22;
+    box(ctx, P, u0 + 0.14, v1 - 0.16, u1 - 0.14, v1 - 0.04, signZ, signZ + 0.48, '#f5efe0');
+    poly(
+      ctx,
+      P,
+      [[u0 + 0.18, v1 - 0.03, signZ + 0.1], [u1 - 0.18, v1 - 0.03, signZ + 0.1], [u1 - 0.18, v1 - 0.03, signZ + 0.38], [u0 + 0.18, v1 - 0.03, signZ + 0.38]],
+      '#1e7a62'
+    );
+  }
 }
 
 function drawTechPlateauLot(ctx, P, u, v, z, lot, season, dusk) {
@@ -477,6 +489,18 @@ function drawTechPlateauLot(ctx, P, u, v, z, lot, season, dusk) {
     ctx.beginPath();
     ctx.arc(p[0], p[1], 10, 0, Math.PI * 2);
     ctx.fill();
+  }
+
+  // Vegetated earth acoustic berm + buffer trees along town-facing ridge edges
+  if (lot.noiseCapped) {
+    if (lot.slotIndex >= 3) {
+      box(ctx, P, u + 0.04, v + 0.89, u + 0.96, v + 0.99, z, z + 0.44, '#5a944d');
+      drawTree(ctx, P, u + 0.3, v + 0.94, z + 0.35, 0.46, season, true, lot.seed);
+      drawTree(ctx, P, u + 0.72, v + 0.94, z + 0.35, 0.44, season, true, lot.seed + 0.3);
+    }
+    if (lot.slotIndex === 2 || lot.slotIndex === 5) {
+      box(ctx, P, u + 0.9, v + 0.05, u + 0.99, v + 0.95, z, z + 0.44, '#5a944d');
+    }
   }
 }
 
@@ -571,6 +595,17 @@ function drawDepotLot(ctx, P, u, v, z, lot) {
     box(ctx, P, u + 0.12, v + 0.14, u + 0.88, v + 0.8, z, z + 1.4, '#c27150', { noTop: true });
     gable(ctx, P, u + 0.1, v + 0.12, u + 0.9, v + 0.82, z + 1.4, 0.65, '#467a69', '#c27150', 'u');
     drawSlopedSolarPanel(ctx, P, u + 0.12, v + 0.14, u + 0.88, v + 0.8, z + 1.4, 0.65, 'u');
+    return;
+  }
+
+  if (lot.archetype === 'lights_out_factory') {
+    // Sealed windowless robotic contract factory behind a keycard fence
+    quad(ctx, P, u + 0.05, v + 0.05, u + 0.95, v + 0.95, '#686d76', z + 0.01, '#464a52');
+    groundShadow(ctx, P, u + 0.1, v + 0.12, u + 0.9, v + 0.8, z, 1.9);
+    box(ctx, P, u + 0.1, v + 0.12, u + 0.9, v + 0.8, z, z + 1.8, '#4e5563');
+    box(ctx, P, u + 0.16, v + 0.22, u + 0.44, v + 0.46, z + 1.8, z + 2.15, '#6c7482');
+    poly(ctx, P, [[u + 0.14, v + 0.81, z + 1.38], [u + 0.86, v + 0.81, z + 1.38], [u + 0.86, v + 0.81, z + 1.5], [u + 0.14, v + 0.81, z + 1.5]], '#58b8e6');
+    line3(ctx, P, [u + 0.08, v + 0.92, z + 0.22], [u + 0.92, v + 0.92, z + 0.22], '#9ca4b0', 1.2);
     return;
   }
 
@@ -694,9 +729,44 @@ function drawCivicSquareLot(ctx, P, u, v, z, lot, season, dusk, vitality) {
   } else {
     drawTree(ctx, P, u + 0.5, v + 0.5, z, 0.82, season, false, lot.seed);
   }
+
+  if (lot.festival && !worn) {
+    // Festive Commons Charter / Post-Labor lantern garland & banner posts across Town Square
+    line3(ctx, P, [u + 0.14, v + 0.14, z], [u + 0.14, v + 0.14, z + 1.1], '#5e4c3a', 1.2);
+    line3(ctx, P, [u + 0.86, v + 0.86, z], [u + 0.86, v + 0.86, z + 1.1], '#5e4c3a', 1.2);
+    line3(ctx, P, [u + 0.14, v + 0.14, z + 1.05], [u + 0.86, v + 0.86, z + 1.05], '#f2c14e', 1.1);
+    const cols = ['#28a87e', '#f2b844', '#e8684a'];
+    for (let i = 0; i < 3; i++) {
+      const f = 0.28 + i * 0.22;
+      const p = P(u + f, v + f, z + 0.98);
+      ctx.fillStyle = cols[i];
+      ctx.beginPath();
+      ctx.arc(p[0], p[1], 2.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
 }
 
 function drawSchoolLot(ctx, P, u, v, z, lot, season, dusk) {
+  if (lot.archetype === 'youth_guild') {
+    // Warm cedar & brick Youth Craft & Robotics Wing with solar roof and courtyard
+    quad(ctx, P, u + 0.03, v + 0.03, u + 0.97, v + 0.97, '#89b86c', z + 0.01);
+    quad(ctx, P, u + 0.1, v + 0.62, u + 0.9, v + 0.94, '#d9cfbc', z + 0.02);
+    groundShadow(ctx, P, u + 0.12, v + 0.12, u + 0.88, v + 0.72, z, 2.1);
+    box(ctx, P, u + 0.12, v + 0.12, u + 0.88, v + 0.72, z, z + 1.45, '#e6d3b8', { noTop: true });
+    gable(ctx, P, u + 0.08, v + 0.08, u + 0.92, v + 0.76, z + 1.45, 0.7, '#2c8a72', '#e6d3b8', 'u');
+    drawSlopedSolarPanel(ctx, P, u + 0.1, v + 0.1, u + 0.9, v + 0.74, z + 1.45, 0.7, 'u');
+    poly(
+      ctx,
+      P,
+      [[u + 0.2, v + 0.73, z + 0.18], [u + 0.8, v + 0.73, z + 0.18], [u + 0.8, v + 0.73, z + 1.15], [u + 0.2, v + 0.73, z + 1.15]],
+      dusk > 0.2 ? '#ffd97d' : '#96d0de'
+    );
+    // Tiny youth robotics workbench & bot in courtyard
+    box(ctx, P, u + 0.26, v + 0.78, u + 0.5, v + 0.89, z + 0.02, z + 0.34, '#e39d34');
+    return;
+  }
+
   quad(ctx, P, u + 0.03, v + 0.03, u + 0.97, v + 0.97, '#c7c2b3', z + 0.01);
   const h = lot.level >= 3 ? 2.3 : 1.75;
   groundShadow(ctx, P, u + 0.1, v + 0.14, u + 0.9, v + 0.84, z, h);
@@ -727,6 +797,24 @@ function drawClinicLot(ctx, P, u, v, z, lot, season, dusk) {
     // Floodlight poles
     line3(ctx, P, [u + 0.1, v + 0.1, z], [u + 0.1, v + 0.1, z + 1.5], '#47505c', 1.4);
     line3(ctx, P, [u + 0.9, v + 0.9, z], [u + 0.9, v + 0.9, z + 1.5], '#47505c', 1.4);
+    return;
+  }
+
+  if (lot.archetype === 'care_pavilion') {
+    // Sunlit Preventive Care & Rehab Pavilion with garden terrace and glass atrium
+    quad(ctx, P, u + 0.04, v + 0.04, u + 0.96, v + 0.96, '#84b96c', z + 0.01);
+    quad(ctx, P, u + 0.1, v + 0.1, u + 0.9, v + 0.9, '#dfd8c8', z + 0.02);
+    groundShadow(ctx, P, u + 0.14, v + 0.14, u + 0.86, v + 0.8, z, 2.2);
+    box(ctx, P, u + 0.14, v + 0.14, u + 0.86, v + 0.8, z, z + 1.85, '#f3f5ef');
+    box(ctx, P, u + 0.12, v + 0.12, u + 0.88, v + 0.82, z + 1.85, z + 2.08, '#28997c');
+    quad(ctx, P, u + 0.2, v + 0.2, u + 0.8, v + 0.74, '#62b368', z + 2.1);
+    poly(
+      ctx,
+      P,
+      [[u + 0.22, v + 0.81, z + 0.22], [u + 0.78, v + 0.81, z + 0.22], [u + 0.78, v + 0.81, z + 1.52], [u + 0.22, v + 0.81, z + 1.52]],
+      dusk > 0.2 ? '#ffe08a' : '#8ed1d9'
+    );
+    drawTree(ctx, P, u + 0.82, v + 0.86, z, 0.45, season, false, lot.seed);
     return;
   }
 
@@ -768,6 +856,44 @@ function drawClinicLot(ctx, P, u, v, z, lot, season, dusk) {
 }
 
 function drawWetlandBankLot(ctx, P, u, v, z, lot, season) {
+  if (lot.archetype === 'music_theater') {
+    // Human-Stage Music & Theater Loft by the Cedar River
+    quad(ctx, P, u + 0.04, v + 0.04, u + 0.96, v + 0.96, '#7cb86c', z + 0.01);
+    quad(ctx, P, u + 0.1, v + 0.1, u + 0.9, v + 0.9, '#e0d3be', z + 0.02);
+    groundShadow(ctx, P, u + 0.14, v + 0.16, u + 0.86, v + 0.8, z, 2.3);
+    box(ctx, P, u + 0.14, v + 0.16, u + 0.86, v + 0.8, z, z + 1.65, '#f2e2c8', { noTop: true });
+    gable(ctx, P, u + 0.09, v + 0.12, u + 0.91, v + 0.84, z + 1.65, 0.85, '#c4553d', '#f2e2c8', 'v');
+    drawSlopedSolarPanel(ctx, P, u + 0.12, v + 0.14, u + 0.88, v + 0.82, z + 1.65, 0.85, 'v');
+    // Glowing warm stage entrance
+    poly(
+      ctx,
+      P,
+      [[u + 0.24, v + 0.81, z + 0.14], [u + 0.76, v + 0.81, z + 0.14], [u + 0.76, v + 0.81, z + 1.28], [u + 0.24, v + 0.81, z + 1.28]],
+      '#ffd578'
+    );
+    return;
+  }
+
+  if (lot.archetype === 'hologram_arena') {
+    // Commercial Touring Hologram Venue — dark sleek cube with magenta & cyan bands
+    quad(ctx, P, u + 0.04, v + 0.04, u + 0.96, v + 0.96, '#656975', z + 0.01);
+    groundShadow(ctx, P, u + 0.12, v + 0.14, u + 0.88, v + 0.84, z, 2.4);
+    box(ctx, P, u + 0.12, v + 0.14, u + 0.88, v + 0.84, z, z + 2.15, '#303445');
+    poly(ctx, P, [[u + 0.14, v + 0.85, z + 1.45], [u + 0.86, v + 0.85, z + 1.45], [u + 0.86, v + 0.85, z + 1.68], [u + 0.14, v + 0.85, z + 1.68]], '#d652f0');
+    poly(ctx, P, [[u + 0.14, v + 0.85, z + 1.78], [u + 0.86, v + 0.85, z + 1.78], [u + 0.86, v + 0.85, z + 1.94], [u + 0.14, v + 0.85, z + 1.94]], '#4ee6f5');
+    return;
+  }
+
+  if (lot.archetype === 'private_spa') {
+    // Walled Private Riverfront Longevity Spa with private turquoise pool
+    quad(ctx, P, u + 0.05, v + 0.05, u + 0.95, v + 0.95, '#d6d1c6', z + 0.01, '#8c877c');
+    groundShadow(ctx, P, u + 0.14, v + 0.12, u + 0.86, v + 0.58, z, 1.8);
+    box(ctx, P, u + 0.14, v + 0.12, u + 0.86, v + 0.58, z, z + 1.55, '#f6f3ec');
+    box(ctx, P, u + 0.12, v + 0.1, u + 0.88, v + 0.6, z + 1.55, z + 1.72, '#8b99a8');
+    quad(ctx, P, u + 0.2, v + 0.66, u + 0.8, v + 0.88, '#4bc7e0', z + 0.04, '#f0ece2');
+    return;
+  }
+
   if (lot.archetype === 'arts_conservatory' || lot.archetype === 'science_lab') {
     const isScience = lot.archetype === 'science_lab';
     quad(ctx, P, u + 0.04, v + 0.04, u + 0.96, v + 0.96, '#76b56d', z + 0.01);

@@ -433,6 +433,7 @@ export class GameEngine {
       s.cooldowns[card.id] = s.month + (card.cooldownMonths || 18);
     }
 
+    const prevFlags = { ...s.flags };
     applyForceDeltas(s, option.effects);
     if (option.setFlags) {
       for (const fl of option.setFlags) s.flags[fl] = true;
@@ -470,6 +471,28 @@ export class GameEngine {
     this.checkMilestones();
     const { changedSpots } = evolveTown(this.town, s);
     syncAgentCounts(this.agents, s, this.town);
+
+    // Emit targeted visual pulses for street, sky & civic choices that don't swap a lot's signature
+    const worldPulses = [
+      ['shuttleCoop', 8, 8, 'coop', 'Co-op Electric Shuttles'],
+      ['corpRobotaxis', 8, 8, 'corp', 'Corporate Robotaxis'],
+      ['streetCanopy', 8, 8, 'coop', 'Shaded Oak Streets'],
+      ['corpStreets', 8, 8, 'corp', 'Corporate Sensor Poles'],
+      ['muniFiber', 8, 8, 'coop', 'Open Municipal Fiber'],
+      ['surveillanceDrones', 8, 8, 'warn', 'Patrol Drones Deployed'],
+      ['insurerDrones', 7, 7, 'warn', 'Insurer Roof Drones'],
+      ['townFireBots', 2, 2, 'coop', 'Ridge Fire-Scout Drones'],
+      ['noiseCapped', 2, 2, 'coop', '55 dB Acoustic Berm'],
+      ['localNewsroom', 7, 9, 'coop', 'Cedar Valley Gazette'],
+      ['commonsCharter', 9, 6, 'coop', 'Commons Charter'],
+      ['postLaborCharter', 9, 6, 'coop', '24-Hour Civic Workweek'],
+    ];
+    for (const [flag, u, v, tone, label] of worldPulses) {
+      if (s.flags[flag] && !prevFlags[flag]) {
+        changedSpots.unshift({ u, v, priority: 9, tone, label });
+      }
+    }
+
     this.save();
 
     this.onCardClose();
