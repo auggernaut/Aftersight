@@ -430,6 +430,7 @@ export function evolveTown(town, state, opts = {}) {
   if (flags.shuttleCoop) roadNotes.push('Co-op electric shuttle route');
   else if (flags.corpRobotaxis) roadNotes.push('Corporate robotaxi corridor');
   if (flags.streetCanopy) roadNotes.push('Shaded oak canopy');
+  if (flags.darkSky) roadNotes.push('Dark-sky shielded amber lamps');
   const roadStatus = roadNotes.length ? roadNotes.join(' · ') : 'Cedar Valley public street';
 
   let roadsCount = 0;
@@ -617,9 +618,10 @@ export function evolveTown(town, state, opts = {}) {
         lot.condition = vitality >= 48 ? 'vibrant' : 'good';
         lot.solar = true;
         lot.label = 'Valley Co-op Compute Commons';
-        lot.statusText = hasDividend
+        const botShedNote = flags.botLibrary ? ' · shared Bot Lending Shed' : '';
+        lot.statusText = (hasDividend
           ? 'Resident-owned AI hall · paying monthly Valley Dividends'
-          : 'Resident-owned compute hall · open models & local tools';
+          : 'Resident-owned compute hall · open models & local tools') + botShedNote;
         summary.activeBuildings++;
         summary.solarRoofs++;
         if (lot.slotIndex === 0) summary.landmarksBuilt++;
@@ -1074,12 +1076,15 @@ export function evolveTown(town, state, opts = {}) {
       }
     } else if (lot.role === 'farm_barn' || lot.role === 'farm_field') {
       const hasDistrictHeat = Boolean(flags.districtHeatLoop && hasKeystone);
+      const hasAgrivoltaics = Boolean(flags.agrivoltaics);
       lot.greenhouse = (hasAgriCoop || hasDistrictHeat) && lot.seed > 0.32;
+      lot.agrivoltaics = hasAgrivoltaics && lot.role === 'farm_field' && !lot.greenhouse && lot.seed > 0.25;
       if (f.energyWater < 40 || flags.farmsCutOff) {
         lot.level = 1;
         lot.owner = 'resident';
         lot.archetype = lot.role === 'farm_barn' ? 'barn_dry' : 'field_dry';
         lot.condition = 'parched';
+        lot.agrivoltaics = false;
         lot.statusText = 'Low river wells · parched earth & shrinking harvest';
       } else if ((hasAgriCoop || hasDistrictHeat) && f.energyWater >= 52) {
         lot.level = 3;
@@ -1094,10 +1099,15 @@ export function evolveTown(town, state, opts = {}) {
           ? (hasAgriCoop ? 'Farmers’ Robot Co-op Barn' : lot.label)
           : lot.greenhouse
             ? (hasDistrictHeat && !hasAgriCoop ? 'District-Heated Winter Greenhouse' : 'Valley Agri-Co-op Greenhouse')
-            : lot.label;
+            : lot.agrivoltaics
+              ? 'Agrivoltaic Solar Orchard'
+              : lot.label;
         lot.statusText = hasDistrictHeat && !hasAgriCoop
           ? 'Ridge waste-heat loop · year-round valley greens & tomatoes'
-          : 'Farmer-owned robot co-op · glass greenhouses & clean runoff';
+          : lot.agrivoltaics
+            ? 'Elevated solar canopies shading lush berry rows & generating clean power'
+            : 'Farmer-owned robot co-op · glass greenhouses & clean runoff';
+        if (lot.agrivoltaics) summary.solarRoofs++;
         if (lot.slotIndex === 0) summary.landmarksBuilt++;
         spotPriority = 8;
         spotTone = 'coop';
@@ -1107,6 +1117,7 @@ export function evolveTown(town, state, opts = {}) {
         lot.owner = 'keystone';
         lot.archetype = lot.role === 'farm_barn' ? 'agritech_silo' : 'field_corp';
         lot.condition = 'good';
+        lot.agrivoltaics = false;
         lot.label = lot.role === 'farm_barn' ? 'Agritech Industrial Silos' : 'Leased Corporate Monocrop';
         lot.statusText = 'Leased to agritech conglomerate · automated monocrop';
         if (lot.slotIndex === 0) summary.landmarksBuilt++;
@@ -1115,10 +1126,13 @@ export function evolveTown(town, state, opts = {}) {
         spotLabel = 'Agritech Silos';
       } else {
         lot.level = 2;
-        lot.owner = 'resident';
+        lot.owner = lot.agrivoltaics ? 'coop' : 'resident';
         lot.archetype = lot.role === 'farm_barn' ? 'barn' : 'field';
-        lot.condition = f.energyWater >= 62 ? 'good' : 'worn';
-        lot.statusText = 'Family valley farm fed by river wells';
+        lot.condition = lot.agrivoltaics ? 'vibrant' : f.energyWater >= 62 ? 'good' : 'worn';
+        lot.statusText = lot.agrivoltaics
+          ? 'Family orchard shaded by elevated agrivoltaic solar arrays'
+          : 'Family valley farm fed by river wells';
+        if (lot.agrivoltaics) summary.solarRoofs++;
       }
       summary.activeBuildings++;
     } else if (lot.role === 'commercial') {

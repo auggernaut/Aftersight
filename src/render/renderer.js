@@ -314,9 +314,10 @@ export class TownRenderer {
     if (dusk > 0) {
       ctx.fillStyle = `rgba(43, 30, 89, ${dusk})`;
       ctx.fillRect(0, 0, this.width, this.height);
-      for (let i = 0; i < 95; i++) {
-        ctx.fillStyle = `rgba(255,249,200,${dusk * (0.64 + 0.35 * Math.cos(this.clock + i))})`;
-        ctx.fillRect(hash2(i, 1) * this.width, hash2(i, 2) * this.height * 0.21, 1.6, 1.6);
+      const starCount = state.flags.darkSky ? 165 : 95;
+      for (let i = 0; i < starCount; i++) {
+        ctx.fillStyle = `rgba(255,249,200,${Math.min(1, dusk * (state.flags.darkSky ? 0.85 : 0.64) + 0.35 * Math.cos(this.clock + i))})`;
+        ctx.fillRect(hash2(i, 1) * this.width, hash2(i, 2) * this.height * (state.flags.darkSky ? 0.28 : 0.21), 1.6, 1.6);
       }
     }
 
@@ -332,12 +333,14 @@ export class TownRenderer {
     const canopy = Boolean(state.flags.streetCanopy);
     const corpStreets = Boolean(state.flags.corpStreets);
     const muniFiber = Boolean(state.flags.muniFiber);
+    const darkSky = Boolean(state.flags.darkSky);
     const envBits =
       (canopy ? 1 : 0) |
       (corpStreets ? 2 : 0) |
       (muniFiber ? 4 : 0) |
       (state.flags.noiseCapped ? 8 : 0) |
-      (state.flags.commonsCharter || state.flags.postLaborCharter ? 16 : 0);
+      (state.flags.commonsCharter || state.flags.postLaborCharter ? 16 : 0) |
+      (darkSky ? 32 : 0);
     const key = [state.month, state.decisionsMade, light, scale, envBits].join('/');
     if (town !== this.lastTown || this.landKey !== key) {
       this.landKey = key;
@@ -361,6 +364,7 @@ export class TownRenderer {
         canopy,
         corpStreets,
         muniFiber,
+        darkSky,
       });
     }
     const bounds = [
@@ -496,7 +500,9 @@ export class TownRenderer {
         const poleCol = env.corpStreets ? '#2a2438' : '#293e4d';
         const lampCol = env.corpStreets
           ? env.dusk ? '#d19eff' : '#efe3ff'
-          : env.dusk ? '#ffdb73' : '#fff8d7';
+          : env.darkSky
+            ? env.dusk ? '#ffaa3b' : '#f2c77c'
+            : env.dusk ? '#ffdb73' : '#fff8d7';
         line3(ctx, P, [a, b, elev], [a, b, elev + 1.24], poleCol, 1.6);
         box(ctx, P, a - 0.04, b - 0.04, a + 0.04, b + 0.04, elev + 1.18, elev + 1.48, lampCol);
         if (env.corpStreets) {

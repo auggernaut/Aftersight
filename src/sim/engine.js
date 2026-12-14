@@ -170,6 +170,9 @@ export class GameEngine {
     if (fl.districtHeatLoop) net += 0.10;
     if (fl.dataCoop) net += 0.12;
     if (fl.regionalHosting) net += 0.18;
+    if (fl.agrivoltaics) net += 0.14;
+    if (fl.riverBarges) net += 0.10;
+    if (fl.hardwareRefurb) net += 0.10;
 
     // Ongoing public services & dividends carry real monthly upkeep
     if (fl.dividendActive) net -= fl.kidsTrust ? 0.45 : 0.62;
@@ -185,6 +188,9 @@ export class GameEngine {
     if (fl.localNewsroom) net -= 0.05;
     if (fl.civicArtsCommons) net -= 0.10;
     if (fl.preventiveCareFree) net -= 0.14;
+    if (fl.supperHalls) net -= 0.08;
+    if (fl.civicFellows) net -= 0.10;
+    if (fl.botLibrary) net -= 0.06;
     if (fl.austerityActive) net += 0.34;
 
     // Environmental & remediation strain from polluting designs
@@ -486,6 +492,13 @@ export class GameEngine {
       ['localNewsroom', 7, 9, 'coop', 'Cedar Valley Gazette'],
       ['commonsCharter', 9, 6, 'coop', 'Commons Charter'],
       ['postLaborCharter', 9, 6, 'coop', '24-Hour Civic Workweek'],
+      ['agrivoltaics', 16, 4, 'coop', 'Agrivoltaic Solar Farms'],
+      ['riverBarges', 14, 9, 'coop', 'Co-op Electric Barges'],
+      ['botLibrary', 7, 6, 'coop', 'Bot Lending Shed'],
+      ['darkSky', 8, 8, 'coop', 'Dark-Sky Amber Lamps'],
+      ['pharmacyCoop', 10, 10, 'coop', 'Open Pharmacy Co-op'],
+      ['supperHalls', 7, 7, 'coop', 'Neighborhood Supper Halls'],
+      ['climateCluster', 14, 13, 'coop', 'Climate-AI Research Lab'],
     ];
     for (const [flag, u, v, tone, label] of worldPulses) {
       if (s.flags[flag] && !prevFlags[flag]) {

@@ -104,12 +104,30 @@ const THRIVING_PICKS = {
   music_theater_commons: 'human_stage_theater',
   intertown_compute_pact: 'valley_mutual_pact',
   clinic_longevity_lab: 'sliding_scale_care_coop',
+  shared_bot_library: 'bot_lending_shed',
+  agrivoltaics_meadow: 'fund_agrivoltaics',
+  forest_school_ai: 'outdoor_craft_school',
+  climate_micro_cluster: 'cluster_closed_solar',
+  electric_river_barges: 'coop_river_barges',
+  community_dining_halls: 'fund_supper_halls',
+  compounding_pharmacy_coop: 'back_pharmacy_coop',
+  keystone_fellowship: 'negotiate_local_service',
+  dark_sky_curfew: 'dark_sky_ordinance',
+  ai_neighbor_mediation: 'ai_prep_neighbor_panel',
+  stormwater_smart_weirs: 'sponge_gardens_sensors',
+  coop_hardware_refresh: 'modular_repair_upgrade',
+  coop_volunteer_burnout: 'civic_sabbaticals',
+  newcomer_boom_tension: 'seed_upriver_towns',
+  human_craft_festival_rule: 'dual_craft_categories',
+  post_work_quiet_drift: 'civic_mentors_guilds',
   pulse_youth_robotics: 'host_fair',
   pulse_river_cleanup: 'restore_wetlands',
   pulse_small_biz_grant: 'fund_microgrants',
   pulse_housing_repair: 'barn_raising',
   pulse_harvest_festival: 'street_festival',
   pulse_grid_upgrade: 'canopy_batteries',
+  pulse_tool_library: 'sponsor_repair_cafe',
+  pulse_orchard_commons: 'plant_edible_walks',
 };
 
 const DECLINING_PICKS = {
@@ -159,12 +177,30 @@ const DECLINING_PICKS = {
   music_theater_commons: 'touring_hologram_venue',
   intertown_compute_pact: 'keep_coop_local_only',
   clinic_longevity_lab: 'private_river_spa',
+  shared_bot_library: 'app_bot_rentals',
+  agrivoltaics_meadow: 'lease_utility_panels',
+  forest_school_ai: 'shorter_school_day',
+  climate_micro_cluster: 'cluster_river_grid',
+  electric_river_barges: 'private_freight_pier',
+  community_dining_halls: 'let_diners_lead',
+  compounding_pharmacy_coop: 'wait_federal_rules',
+  keystone_fellowship: 'accept_fellowships',
+  dark_sky_curfew: 'bright_24h_streets',
+  ai_neighbor_mediation: 'commercial_claims_app',
+  stormwater_smart_weirs: 'concrete_floodwall',
+  coop_hardware_refresh: 'rent_keystone_blades',
+  coop_volunteer_burnout: 'slim_town_programs',
+  newcomer_boom_tension: 'draw_growth_ring',
+  human_craft_festival_rule: 'open_unlimited_fair',
+  post_work_quiet_drift: 'let_people_wander',
   pulse_youth_robotics: 'corp_sponsor',
   pulse_river_cleanup: 'defer_audit',
   pulse_small_biz_grant: 'invite_chains',
   pulse_housing_repair: 'auction_lots',
   pulse_harvest_festival: 'expo_booths',
   pulse_grid_upgrade: 'patch_transformers',
+  pulse_tool_library: 'let_appliances_turn',
+  pulse_orchard_commons: 'keep_mowed_turf',
 };
 
 async function playYears(page, picks, targetMonths = 54, { onAfterChoice } = {}) {
@@ -409,6 +445,8 @@ async function run() {
         humanTheater: true,
         muniFiber: true,
         commonsCharter: true,
+        agrivoltaics: true,
+        darkSky: true,
       });
       eng.advanceOneMonth();
       const depot0 = eng.town.get(6, 13).lot.archetype;
@@ -419,6 +457,7 @@ async function run() {
       const riverEast = eng.town.get(15, 6).lot.archetype;
       const ridgeBerm = Boolean(eng.town.get(1, 2).lot.noiseCapped);
       const roadFiber = eng.town.get(8, 8).statusText || '';
+      const agrivoltaicFarms = eng.town.tiles.filter((t) => t.lot && t.lot.agrivoltaics).length;
 
       // Trigger a world-level sky/street card directly to confirm pulse + drone spawning
       window.__AS.renderer.pulses = [];
@@ -446,7 +485,7 @@ async function run() {
       const insurerDrones = eng.agents.drones.filter((d) => d.kind === 'insurer').length;
 
       return {
-        depot0, depot1, school1, clinic0, clinic1, riverEast, ridgeBerm, roadFiber,
+        depot0, depot1, school1, clinic0, clinic1, riverEast, ridgeBerm, roadFiber, agrivoltaicFarms,
         fireDrones, firePulses,
         corpDepot0, corpDepot1, corpRiver, corpRoad, patrolDrones, insurerDrones,
       };
@@ -459,6 +498,8 @@ async function run() {
     assert.strictEqual(visualConseq.riverEast, 'music_theater', 'Human-Stage Theater should appear on east riverbank');
     assert.strictEqual(visualConseq.ridgeBerm, true, 'Noise cap should enable acoustic berm on Cedar Ridge');
     assert(visualConseq.roadFiber.includes('fiber'), `Municipal fiber should update street status, got: ${visualConseq.roadFiber}`);
+    assert(visualConseq.roadFiber.includes('Dark-sky'), `Dark-sky lamps should update street status, got: ${visualConseq.roadFiber}`);
+    assert(visualConseq.agrivoltaicFarms >= 5, `Agrivoltaics should shade multiple farm lots, got ${visualConseq.agrivoltaicFarms}`);
     assert(visualConseq.fireDrones >= 2, `Expected >=2 fire-scout drones, got ${visualConseq.fireDrones}`);
     assert(visualConseq.firePulses >= 1, 'Choosing fire-scout drones should pulse Cedar Ridge');
     assert.strictEqual(visualConseq.corpDepot0, 'robot_corp', 'Corporate Robot Yard should appear on depot slot 0');
@@ -578,6 +619,38 @@ async function run() {
     assert(layout.costBadges >= 1, 'Decision card should show treasury cost/gain pills');
     assert(layout.cardTop > layout.hudBottom + 140, 'Upper half of phone screen should stay open for the town');
     assert(layout.cardBottom <= layout.viewportH + 2, 'Decision card should fit inside phone viewport');
+
+    // Verify all 75+ cards fit cleanly on a 390x664 phone without vertical overflow
+    const allCardIds = Object.keys(THRIVING_PICKS);
+    assert(allCardIds.length >= 75, `Expected >=75 cards in deck, got ${allCardIds.length}`);
+    const mobileCardAudit = await mPage.evaluate((ids) => {
+      const eng = window.__AS.engine;
+      const savedActive = eng.state.activeCardId;
+      const overflows = [];
+      let checked = 0;
+      for (const id of ids) {
+        eng.state.activeCardId = id;
+        const c = eng.getActiveCard();
+        if (!c) continue;
+        checked++;
+        eng.onCardOpen(c, eng.state);
+        const el = document.querySelector('.decision-card');
+        if (el && el.scrollHeight > el.clientHeight + 4) {
+          overflows.push({ id, overflow: Math.round(el.scrollHeight - el.clientHeight) });
+        }
+      }
+      eng.state.activeCardId = savedActive;
+      if (savedActive && eng.getActiveCard()) {
+        eng.onCardOpen(eng.getActiveCard(), eng.state);
+      }
+      return { checked, overflows };
+    }, allCardIds);
+    assert(mobileCardAudit.checked >= 75, `Expected >=75 valid cards rendered on phone, got ${mobileCardAudit.checked}`);
+    assert.strictEqual(
+      mobileCardAudit.overflows.length,
+      0,
+      `Some cards overflowed on 390x664 phone: ${JSON.stringify(mobileCardAudit.overflows)}`
+    );
 
     const mStartBuildings = await mPage.evaluate(() => window.__AS.snapshot().summary.activeBuildings);
     await playYears(mPage, THRIVING_PICKS, 42);
