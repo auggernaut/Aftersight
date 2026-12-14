@@ -981,6 +981,14 @@ function drawFarmLot(ctx, P, u, v, z, lot, season) {
     line3(ctx, P, [u + 0.12, v + off, z + 0.03], [u + 0.88, v + off, z + 0.03], stripeCol, 2.7);
     line3(ctx,P,[u+0.12,v+off,z+0.12],[u+0.88,v+off,z+0.12],shade(soilCol,1.3),1);
   }
+  if (lot.agrivoltaics && !parched) {
+    // Elevated agrivoltaic solar canopies shading crop rows below
+    for (const [pu, pv] of [[0.2, 0.24], [0.8, 0.24], [0.2, 0.72], [0.8, 0.72]]) {
+      line3(ctx, P, [u + pu, v + pv, z + 0.02], [u + pu, v + pv, z + 0.34], '#6d7882', 1.1);
+    }
+    drawSolarPanel(ctx, P, u + 0.16, v + 0.18, u + 0.84, v + 0.42, z + 0.34);
+    drawSolarPanel(ctx, P, u + 0.16, v + 0.56, u + 0.84, v + 0.8, z + 0.34);
+  }
   if (v === 2 || v === 14 || v === 16) {
     for (let i = 0; i < 4; i++) {
       const a = u + 0.08 + i * 0.28;
