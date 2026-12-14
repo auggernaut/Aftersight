@@ -10,15 +10,35 @@ import {
 } from './state.js';
 import { createTown, evolveTown, tickConstruction } from './town.js';
 import { createAgentWorld, stepAgents, syncAgentCounts } from './agents.js';
+import {
+  getDefaultOutcome,
+  inferAnchorKey,
+  inferPinIcon,
+  inferPinKind,
+  resolveCardAnchor,
+} from './anchors.js';
 
 const SAVE_KEY = 'aftersight_v2_save';
 const BASE_MONTH_SECONDS = 4.2;
+export const MAX_ACTIVE_PINS = 3;
+export const PIN_LIFETIME_MONTHS = 4;
 
 export class GameEngine {
-  constructor({ onStateChange, onCardOpen, onCardClose, onToast, onMilestone, onSpotsChanged } = {}) {
+  constructor({
+    onStateChange,
+    onPinsChange,
+    onPinOpen,
+    onPinClose,
+    onPinExpired,
+    onToast,
+    onMilestone,
+    onSpotsChanged,
+  } = {}) {
     this.onStateChange = onStateChange || (() => {});
-    this.onCardOpen = onCardOpen || (() => {});
-    this.onCardClose = onCardClose || (() => {});
+    this.onPinsChange = onPinsChange || (() => {});
+    this.onPinOpen = onPinOpen || (() => {});
+    this.onPinClose = onPinClose || (() => {});
+    this.onPinExpired = onPinExpired || (() => {});
     this.onToast = onToast || (() => {});
     this.onMilestone = onMilestone || (() => {});
     this.onSpotsChanged = onSpotsChanged || (() => {});
@@ -26,6 +46,7 @@ export class GameEngine {
     this.speed = 1; // 0 = paused, 1 = normal, 2 = fast
     this.running = false;
     this.monthAccumulator = 0;
+    this.openPinId = null;
 
     this.state = createInitialState();
     this.town = createTown(this.state.seed);
@@ -39,7 +60,11 @@ export class GameEngine {
       const raw = localStorage.getItem(SAVE_KEY);
       if (!raw) return false;
       const parsed = JSON.parse(raw);
-      return Boolean(parsed && (parsed.version === 3 || parsed.version === 2) && typeof parsed.month === 'number');
+      return Boolean(
+        parsed &&
+          (parsed.version === 4 || parsed.version === 3 || parsed.version === 2) &&
+          typeof parsed.month === 'number',
+      );
     } catch {
       return false;
     }
@@ -62,6 +87,7 @@ export class GameEngine {
   }
 
   newGame(seed = 202603) {
+    this.openPinId = null;
     this.state = createInitialState(seed);
     this.town = createTown(this.state.seed);
     this.agents = createAgentWorld(this.town);
@@ -71,6 +97,8 @@ export class GameEngine {
     evolveTown(this.town, this.state, { isInit: true });
     syncAgentCounts(this.agents, this.state, this.town);
     this.save();
+    this.onPinClose('reset');
+    this.onPinsChange(this.state.pins, this.openPinId, this.state);
     this.onStateChange(this.state, this.town);
   }
 
@@ -79,9 +107,10 @@ export class GameEngine {
       const raw = localStorage.getItem(SAVE_KEY);
       if (!raw) return false;
       const parsed = JSON.parse(raw);
-      if (!parsed || (parsed.version !== 3 && parsed.version !== 2)) return false;
+      if (!parsed || ![2, 3, 4].includes(parsed.version)) return false;
+
+      // Migrate v2 -> v3 fields
       if (parsed.version === 2) {
-        parsed.version = 3;
         parsed.roadStage = parsed.roadStage || 0;
         parsed.tileMeta = parsed.tileMeta || {};
       }
@@ -90,6 +119,27 @@ export class GameEngine {
       if (parsed.flags && parsed.flags.dcApproved && !parsed.flags.keystoneOnRidge && !parsed.flags.meridianOnRidge) {
         parsed.flags.keystoneOnRidge = true;
       }
+
+      // Migrate v2/v3 -> v4 map pins
+      const legacyActiveCardId = parsed.version < 4 ? parsed.activeCardId : null;
+      if (parsed.version < 4) {
+        parsed.version = 4;
+        parsed.pins = [];
+        parsed.pinSeq = 1;
+        parsed.expiredPins = 0;
+        parsed.nextPinMonth = typeof parsed.nextCardMonth === 'number' ? parsed.nextCardMonth : (parsed.month || 0) + 1;
+        delete parsed.activeCardId;
+        delete parsed.nextCardMonth;
+      } else {
+        parsed.pins = Array.isArray(parsed.pins)
+          ? parsed.pins.filter((p) => p && p.cardId && CARD_BY_ID[p.cardId])
+          : [];
+        parsed.pinSeq = typeof parsed.pinSeq === 'number' ? parsed.pinSeq : parsed.pins.length + 1;
+        parsed.expiredPins = typeof parsed.expiredPins === 'number' ? parsed.expiredPins : 0;
+        if (typeof parsed.nextPinMonth !== 'number') parsed.nextPinMonth = (parsed.month || 0) + 1;
+      }
+
+      this.openPinId = null;
       this.state = parsed;
       this.town = createTown(this.state.seed || 202603);
       this.agents = createAgentWorld(this.town);
@@ -98,10 +148,16 @@ export class GameEngine {
       this.running = true;
       evolveTown(this.town, this.state, { isInit: Object.keys(this.state.tileMeta || {}).length === 0 });
       syncAgentCounts(this.agents, this.state, this.town);
-      this.onStateChange(this.state, this.town);
-      if (this.state.activeCardId && CARD_BY_ID[this.state.activeCardId]) {
-        this.onCardOpen(CARD_BY_ID[this.state.activeCardId], this.state);
+
+      if (legacyActiveCardId && CARD_BY_ID[legacyActiveCardId]) {
+        const pin = this.createPinForCard(CARD_BY_ID[legacyActiveCardId]);
+        this.state.pins.push(pin);
       }
+
+      this.save();
+      this.onPinClose('reset');
+      this.onPinsChange(this.state.pins, this.openPinId, this.state);
+      this.onStateChange(this.state, this.town);
       return true;
     } catch {
       return false;
@@ -116,7 +172,8 @@ export class GameEngine {
   tickVisual(dt) {
     stepAgents(this.agents, this.town, this.state, dt);
 
-    if (!this.running || this.speed === 0 || this.state.activeCardId) {
+    // Sim keeps running while pins sit on the map; pause only while a choice sheet is actively open
+    if (!this.running || this.speed === 0 || this.openPinId) {
       return;
     }
 
@@ -126,7 +183,7 @@ export class GameEngine {
     while (this.monthAccumulator >= BASE_MONTH_SECONDS) {
       this.monthAccumulator -= BASE_MONTH_SECONDS;
       this.advanceOneMonth();
-      if (this.state.activeCardId) {
+      if (this.openPinId) {
         this.monthAccumulator = 0;
         break;
       }
@@ -206,6 +263,94 @@ export class GameEngine {
     return +net.toFixed(2);
   }
 
+  createPinForCard(card) {
+    const s = this.state;
+    const occupied = new Set((s.pins || []).map((p) => `${p.u},${p.v}`));
+    const anchorKey = inferAnchorKey(card);
+    const { u, v, placeName } = resolveCardAnchor(card, this.town, occupied);
+    const kind = inferPinKind(card);
+    const icon = inferPinIcon(card, anchorKey);
+    const seq = s.pinSeq || 1;
+    s.pinSeq = seq + 1;
+    return {
+      id: `pin_${seq}_${card.id}`,
+      cardId: card.id,
+      u,
+      v,
+      placeName,
+      kind,
+      icon,
+      spawnMonth: s.month,
+      expiresMonth: s.month + PIN_LIFETIME_MONTHS,
+    };
+  }
+
+  spawnCardPin(cardId) {
+    const card = CARD_BY_ID[cardId];
+    if (!card) return null;
+    const existing = this.state.pins.find((p) => p.cardId === cardId);
+    if (existing) return existing;
+    const pin = this.createPinForCard(card);
+    this.state.pins.push(pin);
+    this.onPinsChange(this.state.pins, this.openPinId, this.state);
+    this.save();
+    return pin;
+  }
+
+  expirePin(pin) {
+    const s = this.state;
+    const card = CARD_BY_ID[pin.cardId];
+    if (!card) return;
+
+    const outcome = getDefaultOutcome(card);
+    const opt = outcome.option;
+
+    s.seenCards[card.id] = s.month;
+    if (card.repeatable) {
+      s.cooldowns[card.id] = s.month + (card.cooldownMonths || 18);
+    }
+
+    const effects = opt ? opt.effects : outcome.effects;
+    const setFlags = opt ? opt.setFlags : outcome.setFlags;
+    const clearFlags = opt ? opt.clearFlags : outcome.clearFlags;
+    const delayed = opt ? opt.delayed : null;
+    const toast = (opt && opt.toast) || outcome.toast || `${card.title}: no action taken.`;
+
+    applyForceDeltas(s, effects);
+    if (setFlags) {
+      for (const fl of setFlags) s.flags[fl] = true;
+    }
+    if (clearFlags) {
+      for (const fl of clearFlags) delete s.flags[fl];
+    }
+    if (delayed && delayed.length) {
+      for (const d of delayed) {
+        s.delayed.push({
+          triggerMonth: s.month + (d.months || 6),
+          effects: d.effects || {},
+          setFlags: d.setFlags || null,
+          clearFlags: d.clearFlags || null,
+          queueCard: d.queueCard || null,
+          toast: d.toast || null,
+        });
+      }
+    }
+
+    s.expiredPins = (s.expiredPins || 0) + 1;
+    s.history.push({
+      month: s.month,
+      date: formatMonth(s.month),
+      cardId: card.id,
+      optionId: opt ? opt.id : '_default',
+      label: opt ? opt.label : 'No action taken',
+      expired: true,
+    });
+    if (s.history.length > 40) s.history.shift();
+
+    this.onPinExpired(pin, card, { option: opt, toast });
+    this.onToast(`${pin.placeName} · ${toast}`, 'expire');
+  }
+
   advanceOneMonth() {
     const s = this.state;
     s.month += 1;
@@ -230,12 +375,34 @@ export class GameEngine {
       if (item.clearFlags) {
         for (const fl of item.clearFlags) delete s.flags[fl];
       }
-      if (item.queueCard && !s.seenCards[item.queueCard] && !s.cardQueue.includes(item.queueCard)) {
+      if (
+        item.queueCard &&
+        !s.seenCards[item.queueCard] &&
+        !s.cardQueue.includes(item.queueCard) &&
+        !s.pins.some((p) => p.cardId === item.queueCard)
+      ) {
         s.cardQueue.unshift(item.queueCard);
-        s.nextCardMonth = Math.min(s.nextCardMonth, s.month);
+        s.nextPinMonth = Math.min(s.nextPinMonth, s.month);
       }
       if (item.toast) {
         this.onToast(item.toast, 'delayed');
+      }
+    }
+
+    // 1b. Expire any ignored pins whose window has passed
+    const stillActive = [];
+    const expiredNow = [];
+    for (const pin of s.pins) {
+      if (s.month >= pin.expiresMonth && pin.id !== this.openPinId) {
+        expiredNow.push(pin);
+      } else {
+        stillActive.push(pin);
+      }
+    }
+    if (expiredNow.length > 0) {
+      s.pins = stillActive;
+      for (const pin of expiredNow) {
+        this.expirePin(pin);
       }
     }
 
@@ -280,7 +447,12 @@ export class GameEngine {
     const fiscalTrustDrag = s.treasury < -5 ? -0.25 : 0;
 
     const incomeFloor = Math.min(100, f.jobs * 0.5 + f.wealthSpread * 0.45 + f.localOwnership * 0.32);
-    const moodTarget = incomeFloor * 0.55 + f.trust * 0.25 + f.energyWater * 0.20 + (s.flags.civicHall ? 5 : 0) + (s.flags.hybridClinic ? 4 : 0);
+    const moodTarget =
+      incomeFloor * 0.55 +
+      f.trust * 0.25 +
+      f.energyWater * 0.20 +
+      (s.flags.civicHall ? 5 : 0) +
+      (s.flags.hybridClinic ? 4 : 0);
     f.mood = clamp(f.mood + (moodTarget - f.mood) * 0.08 + kidsTrustBonus * 0.45 + fiscalMoodDrag);
 
     const trustTarget = f.mood * 0.48 + f.wealthSpread * 0.32 + f.localOwnership * 0.20 - (s.flags.unionStrike ? 12 : 0);
@@ -303,18 +475,21 @@ export class GameEngine {
       this.onSpotsChanged(changedSpots);
     }
 
-    // 5. Check if a decision card should arrive
-    if (!s.activeCardId && s.month >= s.nextCardMonth) {
+    // 5. Spawn new decision pins onto the map (1-3 active at a time)
+    if (s.pins.length < MAX_ACTIVE_PINS && s.month >= s.nextPinMonth) {
       const nextCard = this.pickNextCard();
       if (nextCard) {
-        s.activeCardId = nextCard.id;
-        this.onCardOpen(nextCard, s);
+        const pin = this.createPinForCard(nextCard);
+        s.pins.push(pin);
+        const gap = s.cardQueue.length > 0 && s.pins.length < MAX_ACTIVE_PINS ? 1 : s.month < 10 ? 2 : 3;
+        s.nextPinMonth = s.month + gap;
       } else {
-        s.nextCardMonth = s.month + 3;
+        s.nextPinMonth = s.month + 2;
       }
     }
 
     this.save();
+    this.onPinsChange(s.pins, this.openPinId, s);
     this.onStateChange(s, this.town);
   }
 
@@ -338,6 +513,7 @@ export class GameEngine {
 
   isCardEligible(card) {
     const s = this.state;
+    if (s.pins && s.pins.some((p) => p.cardId === card.id)) return false;
     if (!card.repeatable && s.seenCards[card.id]) return false;
     if (card.repeatable && s.cooldowns[card.id] && s.month < s.cooldowns[card.id]) return false;
 
@@ -387,12 +563,11 @@ export class GameEngine {
       urgent.sort((a, b) => (b.priority || 0) - (a.priority || 0));
       const topUrgent = urgent[0].priority || 0;
       const band = urgent.filter((c) => (c.priority || 0) >= topUrgent - 2);
-      const r = hash2(s.seed || 202603, s.decisionsMade * 37 + s.month, 311);
+      const r = hash2(s.seed || 202603, (s.decisionsMade + (s.pins?.length || 0)) * 37 + s.month, 311);
       return band[Math.floor(r * band.length) % band.length];
     }
 
     // 2. General deck: weighted seeded sampling across all eligible civic cards
-    //    so mid-priority post-labor & abundance cards aren't starved out behind high-priority ones.
     const storyPool = eligible.filter((c) => !c.repeatable);
     const pulsePool = eligible.filter((c) => c.repeatable);
     const recentIds = new Set(s.history.slice(-4).map((h) => h.cardId));
@@ -402,19 +577,19 @@ export class GameEngine {
     const pool = storyPool.length > 0 ? (allowPulse ? [...storyPool, ...pulsePool] : storyPool) : pulsePool;
     const lastCardId = s.history.length > 0 ? s.history[s.history.length - 1].cardId : null;
     const lastTag = lastCardId && CARD_BY_ID[lastCardId] ? CARD_BY_ID[lastCardId].tag : null;
+    const activeTags = new Set((s.pins || []).map((p) => CARD_BY_ID[p.cardId]?.tag).filter(Boolean));
 
     const weights = pool.map((card) => {
       let w = card.repeatable ? 10 : Math.max(4, (card.priority || 60) - 52);
-      // Slight freshness boost for cards unlocked recently vs. long-available staples
       const minM = card.conditions?.minMonth ?? 0;
       if (!card.repeatable && s.month - minM <= 9) w *= 1.25;
-      // Avoid back-to-back cards on the exact same topic when other topics exist
       if (lastTag && card.tag === lastTag) w *= 0.25;
+      if (activeTags.has(card.tag)) w *= 0.35;
       return w;
     });
 
     const total = weights.reduce((sum, w) => sum + w, 0);
-    let roll = hash2(s.seed || 202603, s.decisionsMade * 41 + s.month * 7, 917) * total;
+    let roll = hash2(s.seed || 202603, (s.decisionsMade + (s.pins?.length || 0)) * 41 + s.month * 7, 917) * total;
     for (let i = 0; i < pool.length; i++) {
       roll -= weights[i];
       if (roll <= 0) return pool[i];
@@ -422,13 +597,44 @@ export class GameEngine {
     return pool[pool.length - 1];
   }
 
-  getActiveCard() {
-    return this.state.activeCardId ? CARD_BY_ID[this.state.activeCardId] || null : null;
+  getPins() {
+    return this.state.pins || [];
   }
 
-  chooseOption(optionId) {
+  getOpenPin() {
+    if (!this.openPinId) return null;
+    return (this.state.pins || []).find((p) => p.id === this.openPinId) || null;
+  }
+
+  getActiveCard() {
+    const pin = this.getOpenPin();
+    return pin ? CARD_BY_ID[pin.cardId] || null : null;
+  }
+
+  openPin(pinId) {
+    const pin = (this.state.pins || []).find((p) => p.id === pinId);
+    if (!pin) return null;
+    const card = CARD_BY_ID[pin.cardId];
+    if (!card) return null;
+    this.openPinId = pin.id;
+    this.monthAccumulator = 0;
+    this.onPinOpen(pin, card, this.state);
+    this.onPinsChange(this.state.pins, this.openPinId, this.state);
+    return pin;
+  }
+
+  closePin(reason = 'dismiss') {
+    if (!this.openPinId && reason === 'dismiss') return;
+    this.openPinId = null;
+    this.onPinClose(reason);
+    this.onPinsChange(this.state.pins, this.openPinId, this.state);
+  }
+
+  chooseOption(optionId, pinId = this.openPinId) {
     const s = this.state;
-    const card = this.getActiveCard();
+    const pin = (s.pins || []).find((p) => p.id === pinId);
+    if (!pin) return null;
+    const card = CARD_BY_ID[pin.cardId];
     if (!card) return null;
 
     const option = card.options.find((o) => o.id === optionId);
@@ -471,8 +677,15 @@ export class GameEngine {
     });
     if (s.history.length > 40) s.history.shift();
 
-    s.activeCardId = null;
-    s.nextCardMonth = s.month + (s.month < 10 ? 2 : 3);
+    // Remove the resolved pin
+    s.pins = s.pins.filter((p) => p.id !== pin.id);
+    if (this.openPinId === pin.id) {
+      this.openPinId = null;
+    }
+    if (s.pins.length === 0) {
+      const gap = s.cardQueue.length > 0 ? 1 : s.month < 10 ? 2 : 3;
+      s.nextPinMonth = Math.max(s.month + 1, Math.min(s.nextPinMonth, s.month + gap));
+    }
 
     this.checkMilestones();
     const { changedSpots } = evolveTown(this.town, s);
@@ -506,9 +719,34 @@ export class GameEngine {
       }
     }
 
+    // Ensure the pin's anchor spot itself ALWAYS shows a visible highlight/pulse when decided
+    const anchorIdx = changedSpots.findIndex((sp) => sp.u === pin.u && sp.v === pin.v);
+    if (anchorIdx > 0) {
+      const [match] = changedSpots.splice(anchorIdx, 1);
+      changedSpots.unshift(match);
+    } else if (anchorIdx === -1) {
+      const eff = option.effects || {};
+      const tone =
+        (eff.corporatePresence || 0) >= 8
+          ? 'corp'
+          : (eff.localOwnership || 0) > 0 || (eff.energyWater || 0) > 0
+            ? 'coop'
+            : (eff.mood || 0) < 0 || (eff.trust || 0) < 0
+              ? 'warn'
+              : 'growth';
+      changedSpots.unshift({
+        u: pin.u,
+        v: pin.v,
+        priority: 10,
+        tone,
+        label: pin.placeName,
+      });
+    }
+
     this.save();
 
-    this.onCardClose();
+    this.onPinClose('choice');
+    this.onPinsChange(s.pins, this.openPinId, s);
     if (changedSpots.length > 0) {
       this.onSpotsChanged(changedSpots);
     }
@@ -521,7 +759,7 @@ export class GameEngine {
 
   fastForward(months) {
     for (let i = 0; i < months; i++) {
-      if (this.state.activeCardId) break;
+      if (this.openPinId) break;
       this.advanceOneMonth();
     }
     return this.state;

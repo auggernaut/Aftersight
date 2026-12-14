@@ -3,9 +3,11 @@ import { GameEngine } from './sim/engine.js';
 import { TownRenderer } from './render/renderer.js';
 import { HudView } from './ui/hud.js';
 import { CardView } from './ui/cardView.js';
+import { PinLayer } from './ui/pinLayer.js';
 import { computeVitality, formatMonth } from './sim/state.js';
 
 const canvas = document.getElementById('townCanvas');
+const mapStage = document.getElementById('mapStage');
 const titleScreen = document.getElementById('titleScreen');
 const btnStart = document.getElementById('btnStart');
 const btnContinue = document.getElementById('btnContinue');
@@ -13,6 +15,7 @@ const btnContinue = document.getElementById('btnContinue');
 let renderer;
 let hud;
 let cardView;
+let pinLayer;
 let engine;
 
 hud = new HudView({
@@ -21,10 +24,9 @@ hud = new HudView({
   onResetCamera: () => renderer.resetCamera(),
   onToggleDayCycle: () => renderer.toggleDayCycle(),
   onNewGame: () => {
-    cardView.close();
-    renderer.setCardOpen(false);
     engine.clearSave();
     engine.newGame(Math.floor(Date.now() % 1000000));
+    renderer.resetCamera();
     hud.showToast('A fresh term begins in Cedar Valley.', 'choice');
   },
 });
@@ -33,11 +35,30 @@ cardView = new CardView({
   onChoose: (optionId) => {
     engine.chooseOption(optionId);
   },
+  onDismiss: () => {
+    engine.closePin('dismiss');
+  },
+});
+
+pinLayer = new PinLayer({
+  onActivatePin: (pinId) => {
+    hud.showLotTip(null);
+    engine.openPin(pinId);
+  },
 });
 
 renderer = new TownRenderer(canvas, {
+  stageEl: mapStage,
   cardHost: cardView.host,
+  onTapPin: (pinId) => {
+    hud.showLotTip(null);
+    engine.openPin(pinId);
+  },
   onTapTile: (u, v, cx, cy) => {
+    if (engine.openPinId) {
+      engine.closePin('dismiss');
+      return;
+    }
     if (u < 0 || v < 0) {
       hud.showLotTip(null);
       return;
@@ -45,19 +66,39 @@ renderer = new TownRenderer(canvas, {
     const tile = engine.town.get(u, v);
     hud.showLotTip(tile, cx, cy);
   },
+  onFrameProject: (P, town) => {
+    pinLayer.updatePositions(P, town);
+    const openPin = engine.getOpenPin();
+    if (openPin) {
+      const pos = pinLayer.getScreenPosition(openPin.id);
+      if (pos) {
+        cardView.updateLeader(pos.x, pos.y, openPin.kind);
+      }
+    }
+  },
 });
 
 engine = new GameEngine({
   onStateChange: (state) => {
     hud.update(state, engine.speed);
   },
-  onCardOpen: (card, state) => {
-    cardView.open(card, state);
-    renderer.setCardOpen(true);
+  onPinsChange: (pins, openPinId, state) => {
+    pinLayer.sync(pins, openPinId, state);
   },
-  onCardClose: () => {
+  onPinOpen: (pin, card, state) => {
+    hud.showLotTip(null);
+    cardView.open(card, state, pin);
+    const target = renderer.focusPin(pin, engine.town);
+    if (target) {
+      cardView.positionNear(target.x, target.y);
+    }
+  },
+  onPinClose: (reason) => {
     cardView.close();
-    renderer.setCardOpen(false);
+    renderer.clearPinFocus(reason);
+  },
+  onPinExpired: (pin) => {
+    renderer.spawnExpiryPuff(pin.u, pin.v, engine.agents, engine.town);
   },
   onToast: (msg, kind) => {
     hud.showToast(msg, kind);
@@ -65,6 +106,14 @@ engine = new GameEngine({
   onSpotsChanged: (spots) => {
     renderer.focusAndPulse(spots);
   },
+});
+
+window.addEventListener('resize', () => {
+  const openPin = engine.getOpenPin();
+  if (openPin) {
+    const target = renderer.focusPin(openPin, engine.town);
+    if (target) cardView.positionNear(target.x, target.y);
+  }
 });
 
 if (engine.hasSavedGame()) {
@@ -77,6 +126,7 @@ function enterGame(continueSave) {
   renderer.title = false;
   renderer.clock = 0;
   hud.setVisible(true);
+  pinLayer.setVisible(true);
   if (continueSave && engine.loadSavedGame()) {
     hud.update(engine.state, engine.speed);
   } else {
@@ -103,19 +153,24 @@ requestAnimationFrame(frame);
 window.__AS = {
   engine,
   renderer,
+  pinLayer,
+  cardView,
   startNew: (seed = 202603) => {
     titleScreen.classList.add('hidden');
     renderer.title = false;
     hud.setVisible(true);
-    cardView.close();
-    renderer.setCardOpen(false);
+    pinLayer.setVisible(true);
     engine.newGame(seed);
     hud.update(engine.state, engine.speed);
     renderer.resize();
   },
   fastForward: (months) => engine.fastForward(months),
+  pins: () => engine.getPins(),
+  openPin: (pinId) => engine.openPin(pinId),
+  closePin: () => engine.closePin('dismiss'),
+  spawnPin: (cardId) => engine.spawnCardPin(cardId),
   activeCard: () => engine.getActiveCard(),
-  choose: (optionId) => engine.chooseOption(optionId),
+  choose: (optionId, pinId) => engine.chooseOption(optionId, pinId),
   setDaylight: (sunnyOnly = true) => {
     renderer.autoDayCycle = !sunnyOnly;
   },
@@ -132,7 +187,19 @@ window.__AS = {
     flags: Object.keys(engine.state.flags),
     summary: { ...engine.town.summary },
     decisionsMade: engine.state.decisionsMade,
-    activeCardId: engine.state.activeCardId,
+    expiredPins: engine.state.expiredPins || 0,
+    openPinId: engine.openPinId,
+    activeCardId: engine.getOpenPin()?.cardId || null,
+    pins: (engine.state.pins || []).map((p) => ({
+      id: p.id,
+      cardId: p.cardId,
+      u: p.u,
+      v: p.v,
+      placeName: p.placeName,
+      kind: p.kind,
+      expiresMonth: p.expiresMonth,
+    })),
     activePulses: renderer.pulses.length,
+    pulses: renderer.pulses.map((p) => ({ u: p.u, v: p.v, tone: p.tone })),
   }),
 };

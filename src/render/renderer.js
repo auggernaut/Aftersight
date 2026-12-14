@@ -1,6 +1,6 @@
 import { paintValley, drawBirds } from './valley.js';
 import { hash2 } from '../sim/rng.js';
-import { TILE_H, TILE_W, box, drawTree, line3, makeProjector, mixColor, poly, quad, screenToTile, shade } from './iso.js';
+import { FLOOR_PX, TILE_H, TILE_W, box, drawTree, line3, makeProjector, mixColor, poly, quad, screenToTile, shade } from './iso.js';
 import { drawLot } from './buildings.js';
 import { GRID_SIZE, isRoadTile } from '../sim/town.js';
 import { computeVitality, getSeason } from '../sim/state.js';
@@ -17,15 +17,28 @@ const PULSE_COLORS = {
   growth: { stroke: '#ffe26a', fill: 'rgba(255, 226, 106, 0.24)', badgeBg: '#7a5912' },
   corp: { stroke: '#be75ff', fill: 'rgba(190, 117, 255, 0.26)', badgeBg: '#4f267d' },
   warn: { stroke: '#ff7d5e', fill: 'rgba(255, 125, 94, 0.25)', badgeBg: '#8a2f1c' },
+  expire: { stroke: '#f0b66c', fill: 'rgba(240, 182, 108, 0.20)', badgeBg: '#6e4c1e' },
 };
 
+const PIN_HIGHLIGHT_COLORS = {
+  offer: { stroke: '#c5a6ff', fill: 'rgba(123, 76, 226, 0.28)' },
+  request: { stroke: '#5ce8b8', fill: 'rgba(30, 142, 104, 0.28)' },
+  ethics: { stroke: '#ff9a85', fill: 'rgba(214, 84, 61, 0.28)' },
+  policy: { stroke: '#ffd37a', fill: 'rgba(207, 133, 29, 0.28)' },
+};
+
+const DRAG_THRESHOLD_PX = 8;
+
 export class TownRenderer {
-  constructor(canvas, { onTapTile, cardHost } = {}) {
+  constructor(canvas, { stageEl, onTapTile, onTapPin, onFrameProject, cardHost } = {}) {
     this.canvas = canvas;
+    this.stageEl = stageEl || canvas;
     this.cardHost = cardHost;
     this.reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
     this.ctx = canvas.getContext('2d');
     this.onTapTile = onTapTile || (() => {});
+    this.onTapPin = onTapPin || (() => {});
+    this.onFrameProject = onFrameProject || (() => {});
 
     this.width = 1;
     this.height = 1;
@@ -50,6 +63,8 @@ export class TownRenderer {
     this.autoDayCycle = true;
     this.clock = 0;
     this.selectedTile = null;
+    this.focusedPin = null;
+    this.refitTimer = 0;
     this.pulses = [];
 
     this.pointers = new Map();
@@ -64,7 +79,112 @@ export class TownRenderer {
 
   setCardOpen(open) {
     this.cardOpen = open;
+    if (!open) {
+      this.focusedPin = null;
+    }
     this.fitCamera(true);
+  }
+
+  getFitZoom() {
+    const { width, height, title } = this;
+    const top = width < 840 ? 80 : 112;
+    const availH = title ? height * 0.51 : Math.min(height * 0.74, (height - top) * 0.91);
+    const availW = width * (!title && width < 640 ? 1.46 : 0.97);
+    return Math.max(0.18, Math.min(availW / (GRID_SIZE * TILE_W), availH / (GRID_SIZE * TILE_H), 2.2));
+  }
+
+  // Ease the camera to center an active pin's tile in the unobstructed area and highlight it
+  focusPin(pin, town) {
+    if (!pin) return null;
+    this.refitTimer = 0;
+    this.focusedPin = { id: pin.id, u: pin.u, v: pin.v, kind: pin.kind };
+    this.selectedTile = null;
+    this.cardOpen = true;
+
+    const { width, height } = this;
+    const isMobile = width < 840;
+    const tile = town?.get(pin.u, pin.v);
+    const z = tile ? tile.elev + 0.3 : 0.3;
+    const fitZoom = this.getFitZoom();
+    const targetZoom = isMobile
+      ? Math.max(this.zoom, Math.min(1.25, fitZoom * 1.18))
+      : Math.max(this.zoom, Math.min(1.38, fitZoom * 1.06));
+
+    let targetSX;
+    let targetSY;
+    if (isMobile) {
+      const sheetH = Math.min(height * 0.54, this.cardHost?.offsetHeight || height * 0.48);
+      const topSafe = 82;
+      targetSX = width * 0.5;
+      targetSY = topSafe + Math.max(54, (height - sheetH - topSafe) * 0.55);
+    } else {
+      const onRightHalf = pin.u - pin.v > 2;
+      targetSX = onRightHalf ? width * 0.6 : width * 0.36;
+      targetSY = height * 0.5;
+    }
+
+    const su = pin.u + 0.5;
+    const sv = pin.v + 0.5;
+    const panX = targetSX - width / 2 - (su - sv) * (TILE_W / 2) * targetZoom;
+    const panY =
+      targetSY -
+      height / 2 +
+      (GRID_SIZE * TILE_H * targetZoom) / 2 -
+      (su + sv) * (TILE_H / 2) * targetZoom +
+      z * FLOOR_PX * targetZoom;
+
+    this.nudgeX = 0;
+    this.nudgeY = 0;
+    this.targetNudgeX = 0;
+    this.targetNudgeY = 0;
+    this.nudgeHold = 0;
+
+    const target = { zoom: targetZoom, panX, panY };
+    if (!this.reducedMotion.matches) {
+      this.cameraTarget = target;
+    } else {
+      this.cameraTarget = null;
+      Object.assign(this, target);
+    }
+    return { x: targetSX, y: targetSY };
+  }
+
+  clearPinFocus(mode = 'dismiss') {
+    this.focusedPin = null;
+    this.cardOpen = false;
+    this.refitTimer = 0;
+    if (mode === 'reset') {
+      if (!this.hasManualCamera) this.fitCamera(true);
+    } else if (mode === 'choice') {
+      if (!this.hasManualCamera) this.refitTimer = 1.25;
+    } else if (mode === 'dismiss') {
+      if (!this.hasManualCamera) this.fitCamera(true);
+    }
+  }
+
+  spawnExpiryPuff(u, v, agents, town) {
+    this.pulses.push({
+      u,
+      v,
+      tone: 'expire',
+      label: '',
+      age: 0,
+      maxAge: 1.8,
+    });
+    if (agents && agents.puffs) {
+      const tile = town?.get(u, v);
+      const elev = tile ? tile.elev : 0;
+      for (let i = 0; i < 5; i++) {
+        agents.puffs.push({
+          u: u + 0.25 + Math.random() * 0.5,
+          v: v + 0.25 + Math.random() * 0.5,
+          z: elev + 0.45 + i * 0.14,
+          age: 0,
+          maxAge: 1.45 + Math.random() * 0.4,
+          kind: 'dust',
+        });
+      }
+    }
   }
 
   toggleDayCycle() {
@@ -101,18 +221,24 @@ export class TownRenderer {
       this.pulses.splice(0, this.pulses.length - 14);
     }
 
-    // Gentle camera nudge toward the primary changed landmark (clamped so valley stays framed)
+    // Gentle camera nudge toward the primary changed landmark only if it's far from center
     if (!this.hasManualCamera && !this.reducedMotion.matches) {
       const lead = top[0];
-      const hw = (TILE_W / 2) * this.zoom;
-      const hh = (TILE_H / 2) * this.zoom;
-      const centerU = GRID_SIZE / 2;
-      const centerV = GRID_SIZE / 2;
-      const dx = (lead.u + 0.5 - centerU - (lead.v + 0.5 - centerV)) * hw;
-      const dy = (lead.u + 0.5 - centerU + (lead.v + 0.5 - centerV)) * hh;
-      this.targetNudgeX = Math.max(-95, Math.min(95, -dx * 0.32));
-      this.targetNudgeY = Math.max(-65, Math.min(65, -dy * 0.32));
-      this.nudgeHold = 3.0;
+      const { ox, oy } = this.getOrigin();
+      const P = makeProjector(ox, oy, this.zoom);
+      const [lx, ly] = P(lead.u + 0.5, lead.v + 0.5, 0.2);
+      const offCenter = Math.hypot(lx - this.width / 2, ly - this.height / 2);
+      if (offCenter > Math.min(this.width, this.height) * 0.34) {
+        const hw = (TILE_W / 2) * this.zoom;
+        const hh = (TILE_H / 2) * this.zoom;
+        const centerU = GRID_SIZE / 2;
+        const centerV = GRID_SIZE / 2;
+        const dx = (lead.u + 0.5 - centerU - (lead.v + 0.5 - centerV)) * hw;
+        const dy = (lead.u + 0.5 - centerU + (lead.v + 0.5 - centerV)) * hh;
+        this.targetNudgeX = Math.max(-95, Math.min(95, -dx * 0.32));
+        this.targetNudgeY = Math.max(-65, Math.min(65, -dy * 0.32));
+        this.nudgeHold = 3.0;
+      }
     }
   }
 
@@ -175,18 +301,28 @@ export class TownRenderer {
   }
 
   bindEvents() {
-    const el = this.canvas;
+    const el = this.stageEl;
     window.addEventListener('resize', () => this.resize());
 
     el.addEventListener('pointerdown', (e) => {
-      el.setPointerCapture(e.pointerId);
+      try {
+        el.setPointerCapture(e.pointerId);
+      } catch {
+        // Ignore capture failures on synthetic events
+      }
       this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
       this.movedDuringTap = false;
 
       if (this.pointers.size === 1) {
-        this.cameraTarget = null;
-        this.dragStart = { x: e.clientX, y: e.clientY, panX: this.panX, panY: this.panY };
+        const pinEl = e.target && typeof e.target.closest === 'function' ? e.target.closest('.map-pin') : null;
+        const pinId = pinEl ? pinEl.dataset.pinId : null;
+        if (!pinId) {
+          this.cameraTarget = null;
+        }
+        this.dragStart = { x: e.clientX, y: e.clientY, panX: this.panX, panY: this.panY, pinId };
       } else if (this.pointers.size === 2) {
+        this.cameraTarget = null;
+        this.movedDuringTap = true;
         const pts = [...this.pointers.values()];
         this.pinchStartDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
         this.pinchStartZoom = this.zoom;
@@ -200,8 +336,9 @@ export class TownRenderer {
       if (this.pointers.size === 1 && this.dragStart) {
         const dx = e.clientX - this.dragStart.x;
         const dy = e.clientY - this.dragStart.y;
-        if (Math.hypot(dx, dy) > 6) {
+        if (this.movedDuringTap || Math.hypot(dx, dy) > DRAG_THRESHOLD_PX) {
           this.movedDuringTap = true;
+          this.cameraTarget = null;
           this.hasManualCamera = true;
           this.targetNudgeX = 0;
           this.targetNudgeY = 0;
@@ -210,25 +347,33 @@ export class TownRenderer {
         }
       } else if (this.pointers.size === 2 && this.pinchStartDist > 0) {
         this.movedDuringTap = true;
+        this.cameraTarget = null;
         this.hasManualCamera = true;
         const pts = [...this.pointers.values()];
         const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
-        this.zoomBy(
-          (this.pinchStartZoom * dist) / (this.pinchStartDist * this.zoom),
-          (pts[0].x + pts[1].x) / 2,
-          (pts[0].y + pts[1].y) / 2,
-        );
+        if (dist > 0) {
+          this.zoomBy(
+            (this.pinchStartZoom * dist) / (this.pinchStartDist * this.zoom),
+            (pts[0].x + pts[1].x) / 2,
+            (pts[0].y + pts[1].y) / 2,
+          );
+        }
       }
     });
 
     const endPointer = (e) => {
-      const wasSingleTap = this.pointers.size === 1 && !this.movedDuringTap;
+      const wasSingleTap = e.type === 'pointerup' && this.pointers.size === 1 && !this.movedDuringTap;
+      const tappedPinId = this.dragStart?.pinId || null;
       this.pointers.delete(e.pointerId);
       if (this.pointers.size < 2) this.pinchStartDist = 0;
       if (this.pointers.size === 0) this.dragStart = null;
 
       if (wasSingleTap) {
-        const rect = el.getBoundingClientRect();
+        if (tappedPinId) {
+          this.onTapPin(tappedPinId);
+          return;
+        }
+        const rect = this.canvas.getBoundingClientRect();
         const sx = e.clientX - rect.left;
         const sy = e.clientY - rect.top;
         const { ox, oy } = this.getOrigin();
@@ -252,6 +397,7 @@ export class TownRenderer {
       'wheel',
       (e) => {
         e.preventDefault();
+        this.cameraTarget = null;
         this.hasManualCamera = true;
         const factor = e.deltaY > 0 ? 0.9 : 1.11;
         this.zoomBy(factor, e.clientX, e.clientY);
@@ -273,6 +419,17 @@ export class TownRenderer {
       ) {
         Object.assign(this, this.cameraTarget);
         this.cameraTarget = null;
+      }
+    }
+
+    // Smooth camera return to valley overview after a choice pulse settles
+    if (this.refitTimer > 0) {
+      this.refitTimer -= stepDt;
+      if (this.refitTimer <= 0) {
+        this.refitTimer = 0;
+        if (!this.hasManualCamera && !this.focusedPin) {
+          this.fitCamera(true);
+        }
       }
     }
 
@@ -424,7 +581,29 @@ export class TownRenderer {
       ctx.globalCompositeOperation = 'source-over';
     }
     this.drawPulses(ctx, P, town);
+    if (this.focusedPin) {
+      const fp = this.focusedPin;
+      const tile = town.get(fp.u, fp.v);
+      const z = tile ? tile.elev + 0.08 : 0.08;
+      const pal = PIN_HIGHLIGHT_COLORS[fp.kind] || PIN_HIGHLIGHT_COLORS.request;
+      const wave = (Math.sin(this.clock * 4.5) + 1) * 0.5;
+      const pad = 0.06 + wave * 0.1;
+      poly(
+        ctx,
+        P,
+        [
+          [fp.u - pad, fp.v - pad, z],
+          [fp.u + 1 + pad, fp.v - pad, z],
+          [fp.u + 1 + pad, fp.v + 1 + pad, z],
+          [fp.u - pad, fp.v + 1 + pad, z],
+        ],
+        pal.fill,
+        pal.stroke,
+        2.6,
+      );
+    }
     ctx.restore();
+    this.onFrameProject(P, town);
   }
 
   paintTown(ctx, foreground, P, town, grass, river, env) {

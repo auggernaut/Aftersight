@@ -24,7 +24,7 @@ export function clamp(val, lo = 0, hi = 100) {
 
 export function createInitialState(seed = 202603) {
   return {
-    version: 3,
+    version: 4,
     seed,
     month: 0, // months elapsed since Mar 2026
     population: 11800,
@@ -48,9 +48,11 @@ export function createInitialState(seed = 202603) {
     cardQueue: ['keystone_arrival'],
     delayed: [],
     decisionsMade: 0,
+    expiredPins: 0,
     history: [],
-    nextCardMonth: 1,
-    activeCardId: null,
+    nextPinMonth: 1,
+    pins: [],
+    pinSeq: 1,
   };
 }
 
