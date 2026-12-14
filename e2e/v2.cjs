@@ -203,29 +203,46 @@ const DECLINING_PICKS = {
   pulse_orchard_commons: 'keep_mowed_turf',
 };
 
-async function playYears(page, picks, targetMonths = 54, { onAfterChoice } = {}) {
+async function playYears(page, picks, targetMonths = 54, { onAfterChoice, useTouch = false } = {}) {
   let answered = 0;
-  for (let safety = 0; safety < 65; safety++) {
-    const snap = await page.evaluate(() => {
-      window.__AS.fastForward(4);
-      return window.__AS.snapshot();
-    });
-    if (snap.activeCardId) {
-      const cardId = snap.activeCardId;
+  for (let safety = 0; safety < 140; safety++) {
+    let snap = await page.evaluate(() => window.__AS.snapshot());
+    if (snap.pins.length === 0) {
+      snap = await page.evaluate(() => {
+        window.__AS.fastForward(1);
+        return window.__AS.snapshot();
+      });
+    }
+    while (snap.pins.length > 0) {
+      const pin = snap.pins[0];
+      const cardId = pin.cardId;
+      // Ensure the pin is framed in view before tapping it via the real UI
+      await page.evaluate(() => window.__AS.renderer.resetCamera());
+      await page.waitForTimeout(30);
+      const pinLocator = page.locator(`.map-pin[data-pin-id="${pin.id}"]`);
+      await pinLocator.waitFor({ state: 'visible', timeout: 3000 });
+      if (useTouch) {
+        await pinLocator.tap();
+      } else {
+        await pinLocator.click();
+      }
       const wanted = picks[cardId];
       const selector = wanted
         ? `.choice-btn[data-option="${wanted}"]`
         : '.choice-btn';
       await page.waitForSelector(selector, { state: 'visible', timeout: 3000 });
-      await page.locator(selector).first().click();
+      if (useTouch) {
+        await page.locator(selector).first().tap();
+      } else {
+        await page.locator(selector).first().click();
+      }
       answered++;
+      snap = await page.evaluate(() => window.__AS.snapshot());
       if (onAfterChoice) {
-        const afterSnap = await page.evaluate(() => window.__AS.snapshot());
-        await onAfterChoice(cardId, afterSnap);
+        await onAfterChoice(cardId, snap, pin);
       }
     }
-    const after = await page.evaluate(() => window.__AS.snapshot());
-    if (after.month >= targetMonths && !after.activeCardId) break;
+    if (snap.month >= targetMonths && snap.pins.length === 0) break;
   }
   return answered;
 }
@@ -305,6 +322,180 @@ async function run() {
     const tipText = await page.locator('#lotTip').innerText();
     assert(tipText.length > 3, 'Expected building inspector tooltip text');
 
+    // --- MAP PINS CORE BEHAVIOR (DESKTOP) ---
+    // 1. Pins appear on the map over time while the sim keeps running (no auto-opening free-floating card)
+    await page.evaluate(() => window.__AS.fastForward(1));
+    await page.waitForSelector('.map-pin[data-card-id="keystone_arrival"]', { state: 'visible', timeout: 3000 });
+    const cardHiddenBeforeTap = await page.locator('#cardHost').evaluate((el) => el.classList.contains('hidden'));
+    assert(cardHiddenBeforeTap, 'Decisions must appear as map pins instead of auto-opening a free-floating card');
+
+    // Sim continues advancing with a pin open on the map and spawns a 2nd pin (1-3 active)
+    await page.evaluate(() => window.__AS.fastForward(2));
+    await page.waitForTimeout(100);
+    const multiPinSnap = await page.evaluate(() => window.__AS.snapshot());
+    assert(multiPinSnap.pins.length >= 2 && multiPinSnap.pins.length <= 3, `Expected 2-3 active map pins, got ${multiPinSnap.pins.length}`);
+    await saveShot(page, 'v2-desktop-pins.png');
+
+    // 2. Pin tap targets are >= 44x44 CSS px across zoom levels
+    for (const zFactor of [1, 0.65, 1.8]) {
+      if (zFactor !== 1) {
+        await page.evaluate((f) => {
+          window.__AS.renderer.resetCamera();
+          window.__AS.renderer.zoomBy(f);
+        }, zFactor);
+        await page.waitForTimeout(60);
+      }
+      const pinBoxes = await page.locator('.map-pin').evaluateAll((els) =>
+        els.map((el) => {
+          const r = el.getBoundingClientRect();
+          return { id: el.dataset.cardId, w: r.width, h: r.height };
+        })
+      );
+      for (const b of pinBoxes) {
+        assert(b.w >= 44 && b.h >= 44, `Pin ${b.id} tap target too small at zoom x${zFactor}: ${b.w}x${b.h}`);
+      }
+    }
+    await page.evaluate(() => window.__AS.renderer.resetCamera());
+    await page.waitForTimeout(100);
+
+    // 3. Tap/pan conflict: dragging > 8px starting ON a pin pans the camera and does NOT open the choice sheet
+    const ridgePinBox = await page.locator('.map-pin[data-card-id="keystone_arrival"]').boundingBox();
+    assert(ridgePinBox, 'Expected visible bounding box for Cedar Ridge pin');
+    const panBeforeDrag = await page.evaluate(() => ({ x: window.__AS.renderer.panX, y: window.__AS.renderer.panY }));
+    const startX = ridgePinBox.x + ridgePinBox.width / 2;
+    const startY = ridgePinBox.y + ridgePinBox.height / 2;
+    await page.mouse.move(startX, startY);
+    await page.mouse.down();
+    await page.mouse.move(startX + 42, startY + 26, { steps: 6 });
+    await page.mouse.up();
+    await page.waitForTimeout(80);
+    const afterDrag = await page.evaluate(() => ({
+      x: window.__AS.renderer.panX,
+      y: window.__AS.renderer.panY,
+      openPinId: window.__AS.snapshot().openPinId,
+    }));
+    assert(
+      Math.hypot(afterDrag.x - panBeforeDrag.x, afterDrag.y - panBeforeDrag.y) > 20,
+      'Dragging starting on a pin must still pan the camera'
+    );
+    assert.strictEqual(afterDrag.openPinId, null, 'Dragging starting on a pin must not open its choice sheet');
+
+    // 4. Tapping a pin does NOT trigger a manual pan, opens the anchored choice UI + leader line + tile highlight
+    await page.evaluate(() => window.__AS.renderer.resetCamera());
+    await page.waitForTimeout(100);
+    await page.locator('.map-pin[data-card-id="keystone_arrival"]').click();
+    await page.waitForSelector('.decision-card[data-card-id="keystone_arrival"]', { state: 'visible', timeout: 3000 });
+    await page.waitForTimeout(450);
+    const openCheck = await page.evaluate(() => {
+      const r = window.__AS.renderer;
+      const leader = document.getElementById('pinLeader');
+      const card = document.querySelector('.decision-card').getBoundingClientRect();
+      return {
+        hasManualCamera: r.hasManualCamera,
+        focusedPin: r.focusedPin,
+        leaderVisible: !leader.classList.contains('hidden'),
+        cardLeft: card.left,
+        cardRight: card.right,
+        cardTop: card.top,
+        cardBottom: card.bottom,
+      };
+    });
+    assert.strictEqual(openCheck.hasManualCamera, false, 'Tapping a pin must not mark a manual pan');
+    assert(openCheck.focusedPin && openCheck.focusedPin.u === 2 && openCheck.focusedPin.v === 1, 'Focused pin should highlight Cedar Ridge (2,1)');
+    assert(openCheck.leaderVisible, 'Leader line should connect anchored desktop popover to the pin');
+    await saveShot(page, 'v2-desktop-pin-open.png');
+
+    // Dismissing via close button leaves the pin on the map
+    await page.click('.card-close');
+    await page.waitForSelector('#cardHost', { state: 'hidden', timeout: 2000 });
+    assert((await page.locator('.map-pin[data-card-id="keystone_arrival"]').count()) === 1, 'Dismissing sheet should keep pin on map');
+
+    // 5. Choosing builds/changes RIGHT on that anchor tile (construction + highlight pulse at anchor)
+    await page.locator('.map-pin[data-card-id="keystone_arrival"]').click();
+    await page.waitForSelector('.choice-btn[data-option="accept_as_is"]', { state: 'visible', timeout: 3000 });
+    await page.click('.choice-btn[data-option="accept_as_is"]');
+    const afterRidgeChoice = await page.evaluate(() => {
+      const snap = window.__AS.snapshot();
+      const tile = window.__AS.engine.town.get(2, 1);
+      return {
+        openPinId: snap.openPinId,
+        hasPulseAtAnchor: snap.pulses.some((p) => p.u === 2 && p.v === 1),
+        phaseAtAnchor: tile?.lot?.phase,
+        levelAtAnchor: tile?.lot?.level,
+      };
+    });
+    assert.strictEqual(afterRidgeChoice.openPinId, null, 'Choosing should close the choice sheet');
+    assert(afterRidgeChoice.hasPulseAtAnchor, 'Choosing on a pin must emit a highlight pulse at the anchor tile (2,1)');
+    assert.strictEqual(afterRidgeChoice.phaseAtAnchor, 'constructing', 'Choosing Keystone on Cedar Ridge must start construction at (2,1)');
+    assert(afterRidgeChoice.levelAtAnchor >= 2, 'Cedar Ridge anchor lot should upgrade after approval');
+
+    // 6. Ignored pin expires after ~4 in-game months and applies the default outcome + visible expiry effect
+    await page.evaluate(() => {
+      window.__AS.startNew(202603);
+      window.__AS.setDaylight(true);
+      window.__AS.fastForward(1); // month 1: keystone_arrival spawns at (2,1), expiresMonth = 5
+    });
+    const beforeExpire = await page.evaluate(() => window.__AS.snapshot());
+    assert(beforeExpire.pins.some((p) => p.cardId === 'keystone_arrival'), 'Keystone pin should spawn at month 1');
+    await page.evaluate(() => window.__AS.fastForward(4)); // month 5: keystone_arrival expires -> default 'reject' (keystoneLeft)
+    const afterExpire = await page.evaluate(() => {
+      const snap = window.__AS.snapshot();
+      const toastCount = document.querySelectorAll('#toastStack .toast-expire').length;
+      return {
+        expiredPins: snap.expiredPins,
+        hasKeystonePin: snap.pins.some((p) => p.cardId === 'keystone_arrival'),
+        keystoneLeft: snap.flags.includes('keystoneLeft'),
+        hasExpirePulse: snap.pulses.some((p) => p.u === 2 && p.v === 1 && p.tone === 'expire'),
+        puffsCount: window.__AS.engine.agents.puffs.length,
+        toastCount,
+      };
+    });
+    assert(afterExpire.expiredPins >= 1, `Expected ignored pin to expire, got expiredPins=${afterExpire.expiredPins}`);
+    assert(!afterExpire.hasKeystonePin, 'Expired pin must be removed from the map');
+    assert(afterExpire.keystoneLeft, 'Expired keystone_arrival pin should apply default choice (keystoneLeft)');
+    assert(afterExpire.hasExpirePulse && afterExpire.puffsCount > 0, 'Expired pin should show brief fade/puff at its anchor tile');
+    assert(afterExpire.toastCount >= 1, 'Expired pin should display a brief expiry toast');
+
+    // 7. Legacy v3 save migration test (activeCardId converts cleanly to a map pin)
+    const migratedOk = await page.evaluate(() => {
+      const legacy = {
+        version: 3,
+        seed: 202603,
+        month: 6,
+        population: 12100,
+        treasury: 14,
+        monthlyNet: 0.1,
+        highestMilestone: 0,
+        roadStage: 0,
+        tileMeta: {},
+        forces: { jobs: 62, wealthSpread: 54, trust: 58, localOwnership: 18, corporatePresence: 12, energyWater: 74, mood: 60 },
+        flags: {},
+        seenCards: { keystone_arrival: 1 },
+        cooldowns: {},
+        cardQueue: [],
+        delayed: [],
+        decisionsMade: 1,
+        history: [],
+        nextCardMonth: 8,
+        activeCardId: 'coop_compute_fund',
+      };
+      localStorage.setItem('aftersight_v2_save', JSON.stringify(legacy));
+      return window.__AS.engine.loadSavedGame();
+    });
+    assert(migratedOk, 'Legacy v3 save must load cleanly');
+    const migratedSnap = await page.evaluate(() => window.__AS.snapshot());
+    assert(
+      migratedSnap.pins.some((p) => p.cardId === 'coop_compute_fund' && p.u === 6 && p.v === 6),
+      'Legacy v3 activeCardId should migrate into a map pin at its anchor (6,6)'
+    );
+
+    // Reset fresh for full 54-month Thriving playtest through real map pins
+    await page.evaluate(() => {
+      window.__AS.startNew(202603);
+      window.__AS.setDaylight(true);
+      window.__AS.renderer.resetCamera();
+    });
+
     // Track construction phases, highlight pulses, and co-op fiscal tension cards
     let sawConstruction = false;
     let sawHighlightPulse = false;
@@ -331,9 +522,9 @@ async function run() {
       },
     });
 
-    // Advance 3 calm months with no pending card so final constructions complete cleanly
+    // Advance 4 calm months with no pending pins so final constructions complete cleanly
     await page.evaluate(() => {
-      window.__AS.engine.state.nextCardMonth = window.__AS.engine.state.month + 10;
+      window.__AS.engine.state.nextPinMonth = window.__AS.engine.state.month + 10;
       window.__AS.fastForward(4);
     });
 
@@ -408,12 +599,17 @@ async function run() {
       const runSeed = (seed) => {
         window.__AS.startNew(seed);
         const ids = [];
-        for (let i = 0; i < 16; i++) {
-          window.__AS.fastForward(4);
-          const c = window.__AS.activeCard();
-          if (c) {
-            ids.push(c.id);
-            window.__AS.choose(c.options[0].id);
+        for (let i = 0; i < 45 && ids.length < 12; i++) {
+          window.__AS.fastForward(1);
+          const pins = window.__AS.pins();
+          if (pins.length > 0) {
+            const p = pins[0];
+            window.__AS.openPin(p.id);
+            const c = window.__AS.activeCard();
+            if (c) {
+              ids.push(c.id);
+              window.__AS.choose(c.options[0].id, p.id);
+            }
           }
         }
         return ids;
@@ -459,10 +655,11 @@ async function run() {
       const roadFiber = eng.town.get(8, 8).statusText || '';
       const agrivoltaicFarms = eng.town.tiles.filter((t) => t.lot && t.lot.agrivoltaics).length;
 
-      // Trigger a world-level sky/street card directly to confirm pulse + drone spawning
+      // Trigger a world-level sky/street card directly via pin to confirm pulse + drone spawning
       window.__AS.renderer.pulses = [];
-      eng.state.activeCardId = 'fire_drone_watch';
-      eng.chooseOption('town_fire_bots');
+      const firePin = eng.spawnCardPin('fire_drone_watch');
+      eng.openPin(firePin.id);
+      eng.chooseOption('town_fire_bots', firePin.id);
       const fireDrones = eng.agents.drones.filter((d) => d.kind === 'fire_scout').length;
       const firePulses = window.__AS.renderer.pulses.length;
 
@@ -513,7 +710,7 @@ async function run() {
     await page.evaluate(() => window.__AS.setDaylight(true));
     await playYears(page, THRIVING_PICKS, 54);
     await page.evaluate(() => {
-      window.__AS.engine.state.nextCardMonth = window.__AS.engine.state.month + 10;
+      window.__AS.engine.state.nextPinMonth = window.__AS.engine.state.month + 10;
       window.__AS.fastForward(4);
       document.getElementById('toastStack').innerHTML = '';
       document.getElementById('lotTip').classList.add('hidden');
@@ -537,7 +734,7 @@ async function run() {
     await page.evaluate(() => window.__AS.setDaylight(true));
     const decliningDecisions = await playYears(page, DECLINING_PICKS, 54);
     await page.evaluate(() => {
-      window.__AS.engine.state.nextCardMonth = window.__AS.engine.state.month + 10;
+      window.__AS.engine.state.nextPinMonth = window.__AS.engine.state.month + 10;
       window.__AS.fastForward(4);
     });
     const decliningSnap = await page.evaluate(() => window.__AS.snapshot());
@@ -587,11 +784,57 @@ async function run() {
 
     await mPage.goto(url, { waitUntil: 'networkidle' });
     await saveShot(mPage, 'v2-mobile-title.png');
-    await mPage.click('#btnStart');
-    await mPage.evaluate(() => window.__AS.setDaylight(true));
+    await mPage.tap('#btnStart');
+    await mPage.evaluate(() => {
+      window.__AS.setDaylight(true);
+      window.__AS.renderer.resetCamera();
+    });
 
-    await mPage.evaluate(() => window.__AS.fastForward(2));
-    await mPage.waitForSelector('.decision-card', { state: 'visible', timeout: 3000 });
+    // Advance 1 month -> pin appears on Cedar Ridge, check >= 44x44 tap target across zooms
+    await mPage.evaluate(() => window.__AS.fastForward(1));
+    await mPage.waitForSelector('.map-pin[data-card-id="keystone_arrival"]', { state: 'visible', timeout: 3000 });
+    await mPage.waitForTimeout(150);
+    await saveShot(mPage, 'v2-mobile-pins.png');
+
+    for (const zFactor of [1, 0.7, 1.7]) {
+      if (zFactor !== 1) {
+        await mPage.evaluate((f) => {
+          window.__AS.renderer.resetCamera();
+          window.__AS.renderer.zoomBy(f);
+        }, zFactor);
+        await mPage.waitForTimeout(60);
+      }
+      const mPinBox = await mPage.locator('.map-pin[data-card-id="keystone_arrival"]').boundingBox();
+      assert(mPinBox && mPinBox.width >= 44 && mPinBox.height >= 44, `Mobile pin tap target too small at zoom x${zFactor}: ${JSON.stringify(mPinBox)}`);
+    }
+    await mPage.evaluate(() => window.__AS.renderer.resetCamera());
+    await mPage.waitForTimeout(100);
+
+    // Touch pan starting ON a pin must pan the camera without opening the sheet
+    const mPanCheck = await mPage.evaluate(() => {
+      const pinEl = document.querySelector('.map-pin[data-card-id="keystone_arrival"]');
+      const rect = pinEl.getBoundingClientRect();
+      const sx = rect.left + rect.width / 2;
+      const sy = rect.top + rect.height / 2;
+      const before = { x: window.__AS.renderer.panX, y: window.__AS.renderer.panY };
+      const mk = (type, x, y) =>
+        new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 7, pointerType: 'touch', clientX: x, clientY: y, isPrimary: true });
+      pinEl.dispatchEvent(mk('pointerdown', sx, sy));
+      pinEl.dispatchEvent(mk('pointermove', sx + 28, sy + 20));
+      pinEl.dispatchEvent(mk('pointerup', sx + 28, sy + 20));
+      return {
+        moved: Math.hypot(window.__AS.renderer.panX - before.x, window.__AS.renderer.panY - before.y),
+        openPinId: window.__AS.snapshot().openPinId,
+      };
+    });
+    assert(mPanCheck.moved > 18, `Touch drag starting on mobile pin must pan camera, moved=${mPanCheck.moved}`);
+    assert.strictEqual(mPanCheck.openPinId, null, 'Touch drag starting on mobile pin must not open choice sheet');
+
+    // Reset camera, then real touch .tap() on the pin opens the compact bottom sheet + leader line
+    await mPage.evaluate(() => window.__AS.renderer.resetCamera());
+    await mPage.waitForTimeout(100);
+    await mPage.locator('.map-pin[data-card-id="keystone_arrival"]').tap();
+    await mPage.waitForSelector('.decision-card[data-card-id="keystone_arrival"]', { state: 'visible', timeout: 3000 });
     await mPage.waitForTimeout(550);
     await saveShot(mPage, 'v2-mobile-card.png');
 
@@ -599,6 +842,9 @@ async function run() {
       const hud = document.getElementById('hud').getBoundingClientRect();
       const pulse = document.getElementById('pulseStrip').getBoundingClientRect();
       const card = document.querySelector('.decision-card').getBoundingClientRect();
+      const pinEl = document.querySelector('.map-pin[data-card-id="keystone_arrival"]');
+      const pinRect = pinEl ? pinEl.getBoundingClientRect() : null;
+      const leaderVisible = !document.getElementById('pinLeader').classList.contains('hidden');
       const costBadges = document.querySelectorAll('.choice-cost').length;
       return {
         overflowX: document.documentElement.scrollWidth > window.innerWidth,
@@ -608,6 +854,8 @@ async function run() {
         pulseRight: pulse.right,
         cardTop: card.top,
         cardBottom: card.bottom,
+        pinCenterY: pinRect ? pinRect.top + pinRect.height / 2 : -1,
+        leaderVisible,
         viewportW: window.innerWidth,
         viewportH: window.innerHeight,
         costBadges,
@@ -619,30 +867,49 @@ async function run() {
     assert(layout.costBadges >= 1, 'Decision card should show treasury cost/gain pills');
     assert(layout.cardTop > layout.hudBottom + 140, 'Upper half of phone screen should stay open for the town');
     assert(layout.cardBottom <= layout.viewportH + 2, 'Decision card should fit inside phone viewport');
+    assert(layout.leaderVisible, 'Mobile bottom sheet should display a leader line pointing to the highlighted spot');
+    assert(
+      layout.pinCenterY > layout.hudBottom && layout.pinCenterY < layout.cardTop,
+      `Highlighted mobile pin should be visible above the bottom sheet (pinY=${layout.pinCenterY}, hudBottom=${layout.hudBottom}, cardTop=${layout.cardTop})`
+    );
+
+    // Choose via touch tap and verify pulse triggers at the anchor spot
+    await mPage.locator('.choice-btn[data-option="demand_terms"]').tap();
+    const mAfterChoice = await mPage.evaluate(() => window.__AS.snapshot());
+    assert.strictEqual(mAfterChoice.openPinId, null, 'Mobile choice tap should close bottom sheet');
+    assert(mAfterChoice.pulses.some((p) => p.u === 2 && p.v === 1), 'Mobile choice should highlight the anchor spot');
+
+    // Mobile pin expiry check
+    await mPage.evaluate(() => {
+      window.__AS.startNew(202603);
+      window.__AS.setDaylight(true);
+      window.__AS.fastForward(1);
+      window.__AS.fastForward(4);
+    });
+    const mExpired = await mPage.evaluate(() => window.__AS.snapshot());
+    assert(mExpired.expiredPins >= 1 && mExpired.flags.includes('keystoneLeft'), 'Mobile ignored pin should expire and apply default');
 
     // Verify all 75+ cards fit cleanly on a 390x664 phone without vertical overflow
     const allCardIds = Object.keys(THRIVING_PICKS);
     assert(allCardIds.length >= 75, `Expected >=75 cards in deck, got ${allCardIds.length}`);
     const mobileCardAudit = await mPage.evaluate((ids) => {
       const eng = window.__AS.engine;
-      const savedActive = eng.state.activeCardId;
       const overflows = [];
       let checked = 0;
       for (const id of ids) {
-        eng.state.activeCardId = id;
-        const c = eng.getActiveCard();
-        if (!c) continue;
+        window.__AS.startNew(202603);
+        const pin = eng.spawnCardPin(id);
+        if (!pin) continue;
+        eng.openPin(pin.id);
         checked++;
-        eng.onCardOpen(c, eng.state);
         const el = document.querySelector('.decision-card');
         if (el && el.scrollHeight > el.clientHeight + 4) {
           overflows.push({ id, overflow: Math.round(el.scrollHeight - el.clientHeight) });
         }
       }
-      eng.state.activeCardId = savedActive;
-      if (savedActive && eng.getActiveCard()) {
-        eng.onCardOpen(eng.getActiveCard(), eng.state);
-      }
+      window.__AS.startNew(202603);
+      window.__AS.setDaylight(true);
+      window.__AS.renderer.resetCamera();
       return { checked, overflows };
     }, allCardIds);
     assert(mobileCardAudit.checked >= 75, `Expected >=75 valid cards rendered on phone, got ${mobileCardAudit.checked}`);
@@ -653,9 +920,9 @@ async function run() {
     );
 
     const mStartBuildings = await mPage.evaluate(() => window.__AS.snapshot().summary.activeBuildings);
-    await playYears(mPage, THRIVING_PICKS, 42);
+    await playYears(mPage, THRIVING_PICKS, 42, { useTouch: true });
     await mPage.evaluate(() => {
-      window.__AS.engine.state.nextCardMonth = window.__AS.engine.state.month + 10;
+      window.__AS.engine.state.nextPinMonth = window.__AS.engine.state.month + 10;
       window.__AS.fastForward(3);
     });
     const mobileThriving = await mPage.evaluate(() => window.__AS.snapshot());

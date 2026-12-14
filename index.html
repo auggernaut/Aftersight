@@ -16,7 +16,16 @@
   </head>
   <body>
     <div id="app">
-      <canvas id="townCanvas" aria-label="Living isometric valley town"></canvas>
+      <div id="mapStage" class="map-stage">
+        <canvas id="townCanvas" aria-label="Living isometric valley town"></canvas>
+        <div id="pinLayer" class="pin-layer hidden" aria-label="Map decisions"></div>
+      </div>
+
+      <svg id="pinLeader" class="pin-leader hidden" aria-hidden="true">
+        <path class="leader-glow" />
+        <path class="leader-line" />
+        <circle class="leader-dot" r="4.5" />
+      </svg>
 
       <header id="hud" class="hud hidden" aria-label="Town status">
         <div class="hud-left">
@@ -103,7 +112,7 @@
             <button id="btnContinue" class="btn-primary hidden" type="button">Continue</button>
             <button id="btnStart" class="btn-primary" type="button">Begin term</button>
           </div>
-          <p class="title-hint"><span>Click a building to inspect &nbsp; · &nbsp; </span>Drag to pan &nbsp; · &nbsp; Pinch or scroll to zoom</p>
+          <p class="title-hint"><span>Tap pins on the map to decide &nbsp; · &nbsp; </span>Drag to pan &nbsp; · &nbsp; Pinch or scroll to zoom</p>
         </div>
       </section>
     </div>
