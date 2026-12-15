@@ -1,6 +1,10 @@
 export const START_YEAR = 2026;
 export const START_MONTH = 2; // 0-indexed: 2 = March 2026
 
+export const TREASURY_MIN = -40;
+export const TREASURY_MAX = 60;
+export const BORROWING_LIMIT = -25;
+
 export const MILESTONES = [
   { id: 0, name: 'Valley Town', minPop: 0, minMood: 0, minWealth: 0, minOwn: 0 },
   { id: 1, name: 'Growing Town', minPop: 13800, minMood: 58, minWealth: 54, minOwn: 20 },
@@ -22,9 +26,32 @@ export function clamp(val, lo = 0, hi = 100) {
   return Math.max(lo, Math.min(hi, val));
 }
 
+export function meterLevel(value) {
+  const v = Number(value ?? 0);
+  if (v >= 65) return 'green';
+  if (v >= 40) return 'yellow';
+  return 'red';
+}
+
+export function meterState(_key, value) {
+  return meterLevel(value);
+}
+
+export function optionCost(option) {
+  const delta = option?.effects && typeof option.effects.treasury === 'number' ? option.effects.treasury : 0;
+  return delta < 0 ? -delta : 0;
+}
+
+export function canAffordOption(state, option) {
+  const cost = optionCost(option);
+  if (cost <= 0) return true;
+  const treasury = state && typeof state.treasury === 'number' ? state.treasury : 12;
+  return treasury - cost >= BORROWING_LIMIT;
+}
+
 export function createInitialState(seed = 202603) {
   return {
-    version: 4,
+    version: 5,
     seed,
     month: 0, // months elapsed since Mar 2026
     population: 11800,
@@ -49,6 +76,7 @@ export function createInitialState(seed = 202603) {
     delayed: [],
     decisionsMade: 0,
     expiredPins: 0,
+    followupsScheduled: 0,
     history: [],
     nextPinMonth: 1,
     pins: [],
@@ -84,14 +112,32 @@ export function formatTreasury(amount) {
   return `$${n}M`;
 }
 
+export function formatMonthlyNet(net) {
+  const v = Number(net ?? 0);
+  const rounded = Math.round(v * 10) / 10;
+  if (Math.abs(rounded) < 0.05) return '+0.0/mo';
+  const sign = rounded > 0 ? '+' : '-';
+  return `${sign}${Math.abs(rounded).toFixed(1)}/mo`;
+}
+
+// Soft floor: losses slow near the bottom so a struggling town settles deep in the red
+// instead of pinning every meter at zero (mirror of the diminishing returns near 100).
+export function softLoss(cur, d) {
+  if (d >= 0) return d;
+  if (cur < 12) return d * 0.3;
+  if (cur < 25) return d * 0.6;
+  return d;
+}
+
 export function applyForceDeltas(state, deltas) {
   if (!deltas) return;
   for (const key of FORCE_KEYS) {
     if (typeof deltas[key] === 'number') {
       let d = deltas[key];
       // Diminishing returns near the ceiling so top bars stay earned, not pegged at 100 in year 2
-      if (d > 0 && state.forces[key] > 88) d *= 0.35;
-      else if (d > 0 && state.forces[key] > 76) d *= 0.6;
+      if (d > 0 && state.forces[key] > 84) d *= 0.30;
+      else if (d > 0 && state.forces[key] > 72) d *= 0.55;
+      else if (d < 0 && key !== 'corporatePresence') d = softLoss(state.forces[key], d);
       state.forces[key] = clamp(state.forces[key] + d, 0, 100);
     }
   }
@@ -100,7 +146,7 @@ export function applyForceDeltas(state, deltas) {
   }
   if (typeof deltas.treasury === 'number') {
     const cur = typeof state.treasury === 'number' ? state.treasury : 12;
-    state.treasury = clamp(+(cur + deltas.treasury).toFixed(2), -40, 80);
+    state.treasury = clamp(+(cur + deltas.treasury).toFixed(2), TREASURY_MIN, TREASURY_MAX);
   }
 }
 
@@ -109,7 +155,7 @@ export function computeVitality(state) {
   // Shared abundance (localOwnership + wealthSpread) buffers traditional job automation
   const effectiveSecurity = Math.min(100, f.jobs * 0.55 + f.wealthSpread * 0.35 + f.localOwnership * 0.35);
   const treasury = typeof state.treasury === 'number' ? state.treasury : 12;
-  const debtDrag = treasury < -6 ? Math.min(14, (Math.abs(treasury) - 6) * 0.9) : 0;
+  const debtDrag = treasury < 0 ? Math.min(18, Math.abs(treasury) * 0.65) : 0;
   return clamp(
     f.mood * 0.34 +
     effectiveSecurity * 0.30 +

@@ -73,9 +73,12 @@
           <span class="pulse-label">Land</span>
           <span class="pulse-track"><i id="barLand"></i></span>
         </div>
-        <div class="pulse-item pulse-funds" data-metric="treasury" title="Town treasury (millions)">
+        <div class="pulse-item pulse-funds" data-metric="treasury" data-level="green" data-negative="false" title="Town treasury (millions) &amp; monthly net">
           <span class="pulse-label">Funds</span>
-          <span id="fundsVal" class="funds-val" data-level="high">$12M</span>
+          <span class="funds-wrap">
+            <span id="fundsVal" class="funds-val" data-level="green">$12M</span>
+            <span id="fundsNet" class="funds-net" data-sign="flat">+0.0/mo</span>
+          </span>
         </div>
       </div>
 

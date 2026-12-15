@@ -1,4 +1,4 @@
-import { MILESTONES, formatMonth, formatPop, formatTreasury } from '../sim/state.js';
+import { MILESTONES, formatMonth, formatMonthlyNet, formatPop, formatTreasury, meterState } from '../sim/state.js';
 
 export class HudView {
   constructor({ onSpeedChange, onResetCamera, onZoom, onToggleDayCycle, onNewGame }) {
@@ -13,6 +13,15 @@ export class HudView {
     this.barWealth = document.getElementById('barWealth');
     this.barLand = document.getElementById('barLand');
     this.fundsVal = document.getElementById('fundsVal');
+    this.fundsNet = document.getElementById('fundsNet');
+    this.metricItems = {
+      mood: this.pulseStrip.querySelector('[data-metric="mood"]'),
+      localOwnership: this.pulseStrip.querySelector('[data-metric="localOwnership"]'),
+      wealthSpread: this.pulseStrip.querySelector('[data-metric="wealthSpread"]'),
+      energyWater: this.pulseStrip.querySelector('[data-metric="energyWater"]'),
+      treasury: this.pulseStrip.querySelector('[data-metric="treasury"]'),
+    };
+    this.flashTimer = null;
 
     this.toastStack = document.getElementById('toastStack');
     this.lotTip = document.getElementById('lotTip');
@@ -81,15 +90,26 @@ export class HudView {
     this.dateLabel.textContent = formatMonth(state.month);
     this.popLabel.textContent = formatPop(state.population);
 
-    this.setBar(this.barMood, state.forces.mood);
-    this.setBar(this.barOwn, state.forces.localOwnership);
-    this.setBar(this.barWealth, state.forces.wealthSpread);
-    this.setBar(this.barLand, state.forces.energyWater);
+    this.setBar(this.barMood, 'mood', state.forces.mood);
+    this.setBar(this.barOwn, 'localOwnership', state.forces.localOwnership);
+    this.setBar(this.barWealth, 'wealthSpread', state.forces.wealthSpread);
+    this.setBar(this.barLand, 'energyWater', state.forces.energyWater);
 
     if (this.fundsVal) {
       const treasury = typeof state.treasury === 'number' ? state.treasury : 12;
+      const level = treasury >= 8 ? 'green' : treasury >= 0 ? 'yellow' : 'red';
       this.fundsVal.textContent = formatTreasury(treasury);
-      this.fundsVal.dataset.level = treasury >= 8 ? 'high' : treasury >= 0 ? 'mid' : 'low';
+      this.fundsVal.dataset.level = level;
+      const fundsItem = this.metricItems.treasury;
+      if (fundsItem) {
+        fundsItem.dataset.level = level;
+        fundsItem.dataset.negative = treasury < 0 ? 'true' : 'false';
+      }
+    }
+    if (this.fundsNet) {
+      const net = typeof state.monthlyNet === 'number' ? state.monthlyNet : 0;
+      this.fundsNet.textContent = formatMonthlyNet(net);
+      this.fundsNet.dataset.sign = net > 0.04 ? 'pos' : net < -0.04 ? 'neg' : 'flat';
     }
 
     for (const btn of this.speedButtons) {
@@ -97,10 +117,58 @@ export class HudView {
     }
   }
 
-  setBar(el, val) {
+  setBar(el, key, val) {
     const clamped = Math.max(4, Math.min(100, Math.round(val)));
+    const level = meterState(key, val);
     el.style.width = `${clamped}%`;
-    el.dataset.level = clamped >= 65 ? 'high' : clamped >= 40 ? 'mid' : 'low';
+    el.dataset.level = level;
+    const item = el.closest('.pulse-item');
+    if (item) item.dataset.level = level;
+  }
+
+  showImpact(deltas, source = 'choice') {
+    if (!deltas || this.pulseStrip.classList.contains('hidden')) return;
+
+    const meterKeys = ['mood', 'localOwnership', 'wealthSpread', 'energyWater'];
+    for (const key of meterKeys) {
+      const raw = deltas[key];
+      if (typeof raw !== 'number' || raw === 0) continue;
+      const item = this.metricItems[key];
+      if (!item) continue;
+      const val = Math.round(raw);
+      if (val === 0) continue;
+      this.spawnFloater(item, key, val > 0 ? `+${val}` : `${val}`, val > 0 ? 'pos' : 'neg', source);
+    }
+
+    if (typeof deltas.treasury === 'number' && deltas.treasury !== 0) {
+      const item = this.metricItems.treasury;
+      const val = Math.round(deltas.treasury * 10) / 10;
+      if (item && val !== 0) {
+        const label = val > 0 ? `+$${Math.abs(val)}M` : `-$${Math.abs(val)}M`;
+        this.spawnFloater(item, 'treasury', label, val > 0 ? 'pos' : 'neg', source);
+        clearTimeout(this.flashTimer);
+        item.classList.remove('flash-gain', 'flash-spend');
+        void item.offsetWidth;
+        item.classList.add(val > 0 ? 'flash-gain' : 'flash-spend');
+        this.flashTimer = setTimeout(() => {
+          item.classList.remove('flash-gain', 'flash-spend');
+        }, 700);
+      }
+    }
+  }
+
+  spawnFloater(hostEl, metric, text, sign, source) {
+    hostEl.querySelectorAll('.hud-floater').forEach((prev) => prev.remove());
+    const el = document.createElement('span');
+    el.className = `hud-floater ${sign}`;
+    el.dataset.metric = metric;
+    el.dataset.sign = sign;
+    el.dataset.source = source;
+    el.textContent = text;
+    hostEl.appendChild(el);
+    setTimeout(() => {
+      el.remove();
+    }, 1550);
   }
 
   showToast(message, kind = 'choice') {

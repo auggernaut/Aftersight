@@ -55,25 +55,25 @@ function findChrome() {
 const THRIVING_PICKS = {
   keystone_arrival: 'demand_terms',
   keystone_counter: 'big_equity_waiver',
-  tax_waiver_squeeze: 'bridge_notes',
+  tax_waiver_squeeze: 'freight_impact_fee',
   bond_crunch: 'raise_local_tax',
   coop_compute_fund: 'full_coop',
   school_ai_tutors: 'open_local_tutors',
   robot_crews_construction: 'worker_robot_coop',
   union_strike: 'transition_fund',
-  farmers_river_water: 'split_drip',
+  farmers_river_water: 'protect_farms',
   displaced_worker_clinic: 'makers_guild',
   solar_microgrid: 'solar_coop',
   ai_therapy_clinic: 'hybrid_clinic',
   coop_growing_pains: 'hire_pro_managers',
-  main_street_vacancies: 'coop_market',
+  main_street_vacancies: 'tax_bots',
   dividend_debate: 'split_kids_trust',
   agri_robotics_coop: 'finance_agri_coop',
   civic_assembly_hall: 'neighbor_robot_build',
   land_trust_housing: 'create_land_trust',
   night_hum_complaints: 'enforce_noise_cap',
   keystone_expansion: 'conditional_expansion',
-  open_model_breakthrough: 'release_commons',
+  open_model_breakthrough: 'license_fund',
   regional_grid_blackout: 'shed_industrial',
   automation_wave_2030: 'short_week_equity',
   valley_charter_future: 'commons_charter',
@@ -84,25 +84,25 @@ const THRIVING_PICKS = {
   valley_transit_bots: 'coop_shuttles',
   elder_care_bots: 'assisted_bot_coop',
   local_gazette_ai: 'reader_newsroom',
-  valley_ai_assistant: 'private_valley_agent',
+  valley_ai_assistant: 'opt_in_library_desks',
   dividend_residency: 'civic_hours_vest',
   teen_ai_companions: 'afterschool_guilds',
-  regional_grid_export: 'cost_solidarity',
+  regional_grid_export: 'market_export',
   civic_ai_oversight: 'open_permit_tools',
   abundance_arts_commons: 'arts_conservatory',
   meridian_phase_two: 'meridian_solar_expand',
   local_microfactory: 'coop_microfactory',
   waste_heat_greenhouses: 'district_heat_coop',
   open_clinic_diagnostics: 'local_open_screening',
-  fire_drone_watch: 'town_fire_bots',
+  fire_drone_watch: 'volunteer_fire_burns',
   apprentice_bot_hours: 'paid_youth_guild',
-  robot_bakery_row: 'worker_owned_cafes',
+  robot_bakery_row: 'craft_window_seal',
   data_co_op_royalties: 'charter_data_coop',
   night_delivery_curfew: 'widen_shaded_walks',
-  coop_dividend_dip: 'smooth_and_diversify',
+  coop_dividend_dip: 'float_transparent_check',
   soil_carbon_river_ai: 'open_watershed_sensors',
-  music_theater_commons: 'human_stage_theater',
-  intertown_compute_pact: 'valley_mutual_pact',
+  music_theater_commons: 'square_lawn_nights',
+  intertown_compute_pact: 'wholesale_hosting_deal',
   clinic_longevity_lab: 'sliding_scale_care_coop',
   shared_bot_library: 'bot_lending_shed',
   agrivoltaics_meadow: 'fund_agrivoltaics',
@@ -110,7 +110,7 @@ const THRIVING_PICKS = {
   climate_micro_cluster: 'cluster_closed_solar',
   electric_river_barges: 'coop_river_barges',
   community_dining_halls: 'fund_supper_halls',
-  compounding_pharmacy_coop: 'back_pharmacy_coop',
+  compounding_pharmacy_coop: 'partner_regional_hospital',
   keystone_fellowship: 'negotiate_local_service',
   dark_sky_curfew: 'dark_sky_ordinance',
   ai_neighbor_mediation: 'ai_prep_neighbor_panel',
@@ -124,10 +124,26 @@ const THRIVING_PICKS = {
   pulse_river_cleanup: 'restore_wetlands',
   pulse_small_biz_grant: 'fund_microgrants',
   pulse_housing_repair: 'barn_raising',
-  pulse_harvest_festival: 'street_festival',
+  pulse_harvest_festival: 'small_farmers_market',
   pulse_grid_upgrade: 'canopy_batteries',
   pulse_tool_library: 'sponsor_repair_cafe',
   pulse_orchard_commons: 'plant_edible_walks',
+  fu_ridge_wells: 'mandate_ridge_loop',
+  fu_ridge_grid_peak: 'throttle_ridge_peaks',
+  fu_coop_rack_crunch: 'cap_local_queue',
+  fu_solar_hail_storage: 'curtail_noon_solar',
+  fu_robot_coop_bid: 'stay_local_crews',
+  fu_school_ai_audit: 'hire_curriculum_coaches',
+  fu_farm_runoff_check: 'rotate_water_turns',
+  fu_clinic_waitlist: 'fund_evening_shift',
+  fu_main_st_rent: 'cap_commercial_hikes',
+  fu_agri_cold_storage: 'donate_surplus_local',
+  fu_hall_winter_bills: 'charge_outside_tickets',
+  fu_housing_sewer_tie: 'replace_sewer_main',
+  fu_microfactory_safety: 'cap_workshop_hours',
+  fu_transit_curb_jam: 'stagger_pickup_times',
+  fu_makers_tool_wear: 'rotate_guild_cohorts',
+  fu_pharmacy_audit: 'narrow_formulary',
 };
 
 const DECLINING_PICKS = {
@@ -201,6 +217,22 @@ const DECLINING_PICKS = {
   pulse_grid_upgrade: 'patch_transformers',
   pulse_tool_library: 'let_appliances_turn',
   pulse_orchard_commons: 'keep_mowed_turf',
+  fu_ridge_wells: 'pump_surcharge',
+  fu_ridge_grid_peak: 'allow_backup_gas',
+  fu_coop_rack_crunch: 'lease_overflow_cloud',
+  fu_solar_hail_storage: 'sell_raw_noon',
+  fu_robot_coop_bid: 'take_county_bid',
+  fu_school_ai_audit: 'opt_out_ai_grades',
+  fu_farm_runoff_check: 'waive_flow_floor',
+  fu_clinic_waitlist: 'add_ai_triage',
+  fu_main_st_rent: 'let_rents_float',
+  fu_agri_cold_storage: 'regional_distributor',
+  fu_hall_winter_bills: 'charge_outside_tickets',
+  fu_housing_sewer_tie: 'builder_hookup_fee',
+  fu_microfactory_safety: 'keep_night_shifts',
+  fu_transit_curb_jam: 'surge_curb_tolls',
+  fu_makers_tool_wear: 'guild_member_dues',
+  fu_pharmacy_audit: 'outsource_compounding',
 };
 
 async function playYears(page, picks, targetMonths = 54, { onAfterChoice, useTouch = false } = {}) {
@@ -227,14 +259,15 @@ async function playYears(page, picks, targetMonths = 54, { onAfterChoice, useTou
         await pinLocator.click();
       }
       const wanted = picks[cardId];
-      const selector = wanted
-        ? `.choice-btn[data-option="${wanted}"]`
-        : '.choice-btn';
-      await page.waitForSelector(selector, { state: 'visible', timeout: 3000 });
+      await page.waitForSelector('.choice-btn', { state: 'visible', timeout: 3000 });
+      const wantedLoc = wanted ? page.locator(`.choice-btn[data-option="${wanted}"]:not([disabled])`) : null;
+      const targetBtn = wantedLoc && (await wantedLoc.count()) > 0
+        ? wantedLoc.first()
+        : page.locator('.choice-btn:not([disabled])').first();
       if (useTouch) {
-        await page.locator(selector).first().tap();
+        await targetBtn.tap();
       } else {
-        await page.locator(selector).first().click();
+        await targetBtn.click();
       }
       answered++;
       snap = await page.evaluate(() => window.__AS.snapshot());
@@ -259,6 +292,40 @@ async function saveShot(page, name) {
 
 async function run() {
   assert(fs.existsSync(path.join(DIST_DIR, 'index.html')), 'dist/index.html missing — run npm run build first');
+
+  // --- 0. STATIC CARD DECK AUDIT ---
+  const { CARDS, CARD_BY_ID } = await import('../src/data/cards.js');
+  const { getDefaultOutcome } = await import('../src/sim/anchors.js');
+  assert(CARDS.length >= 90, `Expected >=90 cards (75 base + 15+ follow-ups), got ${CARDS.length}`);
+  const followUpParents = new Set();
+  for (const card of CARDS) {
+    const def = getDefaultOutcome(card);
+    const defTreasury = def.option ? (def.option.effects?.treasury ?? 0) : (def.effects?.treasury ?? 0);
+    assert(defTreasury >= 0, `Card ${card.id} default outcome must never be blocked by affordability (got treasury=${defTreasury})`);
+    for (const opt of card.options) {
+      const e = opt.effects || {};
+      const hasCost =
+        (e.treasury < 0) ||
+        (e.mood < 0) ||
+        (e.jobs < 0) ||
+        (e.wealthSpread < 0) ||
+        (e.trust < 0) ||
+        (e.localOwnership < 0) ||
+        (e.energyWater < 0) ||
+        (e.corporatePresence > 0) ||
+        (e.population < 0);
+      assert(hasCost, `Card ${card.id} option ${opt.id} has no negative trade-off: ${JSON.stringify(e)}`);
+      for (const d of opt.delayed || []) {
+        if (d.followUp) {
+          assert(CARD_BY_ID[d.followUp], `Card ${card.id} option ${opt.id} references unknown followUp ${d.followUp}`);
+          followUpParents.add(card.id);
+        }
+      }
+    }
+  }
+  assert(followUpParents.size >= 15, `Expected >=15 cards scheduling follow-up pins, got ${followUpParents.size}`);
+  console.log(`Static card audit passed: ${CARDS.length} cards, ${followUpParents.size} parent cards with follow-ups, 0 free-win options.`);
+
   const { server, url } = await startStaticServer(DIST_DIR);
   const errors = [];
 
@@ -432,24 +499,98 @@ async function run() {
     await page.waitForSelector('#cardHost', { state: 'hidden', timeout: 2000 });
     assert((await page.locator('.map-pin[data-card-id="keystone_arrival"]').count()) === 1, 'Dismissing sheet should keep pin on map');
 
-    // 5. Choosing builds/changes RIGHT on that anchor tile (construction + highlight pulse at anchor)
+    // 5. Choosing builds/changes RIGHT on that anchor tile (construction + highlight pulse + HUD delta floater)
     await page.locator('.map-pin[data-card-id="keystone_arrival"]').click();
     await page.waitForSelector('.choice-btn[data-option="accept_as_is"]', { state: 'visible', timeout: 3000 });
     await page.click('.choice-btn[data-option="accept_as_is"]');
     const afterRidgeChoice = await page.evaluate(() => {
       const snap = window.__AS.snapshot();
       const tile = window.__AS.engine.town.get(2, 1);
+      const floaters = [...document.querySelectorAll('#pulseStrip .hud-floater')].map((el) => ({
+        metric: el.dataset.metric,
+        text: el.textContent,
+        sign: el.dataset.sign,
+      }));
       return {
         openPinId: snap.openPinId,
         hasPulseAtAnchor: snap.pulses.some((p) => p.u === 2 && p.v === 1),
         phaseAtAnchor: tile?.lot?.phase,
         levelAtAnchor: tile?.lot?.level,
+        followupsScheduled: snap.followupsScheduled,
+        floaters,
       };
     });
     assert.strictEqual(afterRidgeChoice.openPinId, null, 'Choosing should close the choice sheet');
     assert(afterRidgeChoice.hasPulseAtAnchor, 'Choosing on a pin must emit a highlight pulse at the anchor tile (2,1)');
     assert.strictEqual(afterRidgeChoice.phaseAtAnchor, 'constructing', 'Choosing Keystone on Cedar Ridge must start construction at (2,1)');
     assert(afterRidgeChoice.levelAtAnchor >= 2, 'Cedar Ridge anchor lot should upgrade after approval');
+    assert(afterRidgeChoice.floaters.length >= 2, `Expected HUD delta floaters after choice, got ${JSON.stringify(afterRidgeChoice.floaters)}`);
+    assert(afterRidgeChoice.followupsScheduled >= 1, 'Accepting Keystone as-is should schedule a delayed map follow-up');
+
+    // 5b. Follow-up pin spawns 9 months later at the EXACT same tile (2,1) as the original Cedar Ridge pin
+    await page.evaluate(() => window.__AS.fastForward(9));
+    const followUpSnap = await page.evaluate(() => window.__AS.snapshot());
+    const fuPin = followUpSnap.pins.find((p) => p.cardId === 'fu_ridge_wells');
+    assert(fuPin, `Expected follow-up pin fu_ridge_wells to spawn after 9 months, active pins: ${JSON.stringify(followUpSnap.pins.map((p) => p.cardId))}`);
+    assert.strictEqual(fuPin.u, 2, `Follow-up pin u should match original pin tile (2), got ${fuPin.u}`);
+    assert.strictEqual(fuPin.v, 1, `Follow-up pin v should match original pin tile (1), got ${fuPin.v}`);
+
+    // 5c. Unaffordable options are disabled in choice sheet & refused by engine, and negative treasury turns money pill red
+    const debtAndAffordCheck = await page.evaluate(() => {
+      window.__AS.startNew(202603);
+      const eng = window.__AS.engine;
+      eng.state.treasury = -22;
+      eng.state.monthlyNet = eng.computeMonthlyCashflow(eng.state);
+      eng.onStateChange(eng.state, eng.town);
+      const pin = eng.spawnCardPin('coop_compute_fund');
+      eng.openPin(pin.id);
+      const fullBtn = document.querySelector('.choice-btn[data-option="full_coop"]');
+      const smallBtn = document.querySelector('.choice-btn[data-option="small_annex"]');
+      const declineBtn = document.querySelector('.choice-btn[data-option="decline_coop"]');
+      const cantAffordNote = fullBtn?.querySelector('.choice-cant-afford')?.textContent || '';
+      const refused = eng.chooseOption('full_coop', pin.id);
+      const fundsEl = document.getElementById('fundsVal');
+      const fundsPill = document.querySelector('.pulse-funds');
+      return {
+        fullDisabled: Boolean(fullBtn?.disabled),
+        fullUnaffordableClass: Boolean(fullBtn?.classList.contains('unaffordable')),
+        smallDisabled: Boolean(smallBtn?.disabled),
+        declineDisabled: Boolean(declineBtn?.disabled),
+        cantAffordNote,
+        refused,
+        fundsText: fundsEl?.textContent,
+        fundsLevel: fundsEl?.dataset.level,
+        fundsNegative: fundsPill?.dataset.negative,
+      };
+    });
+    assert.strictEqual(debtAndAffordCheck.fullDisabled, true, 'Unaffordable full_coop (-$11M at -$22M) must be disabled');
+    assert.strictEqual(debtAndAffordCheck.fullUnaffordableClass, true, 'Unaffordable button must have unaffordable class');
+    assert(debtAndAffordCheck.cantAffordNote.toLowerCase().includes('afford'), `Expected can't afford note, got "${debtAndAffordCheck.cantAffordNote}"`);
+    assert.strictEqual(debtAndAffordCheck.smallDisabled, true, 'small_annex (-$4M at -$22M -> -$26M < -$25M) must also be disabled');
+    assert.strictEqual(debtAndAffordCheck.declineDisabled, false, '$0 default option must remain enabled');
+    assert.strictEqual(debtAndAffordCheck.refused, null, 'chooseOption must refuse unaffordable option');
+    assert.strictEqual(debtAndAffordCheck.fundsText, '-$22M', `Expected -$22M in HUD, got ${debtAndAffordCheck.fundsText}`);
+    assert.strictEqual(debtAndAffordCheck.fundsLevel, 'red', `Negative treasury must set funds level red, got ${debtAndAffordCheck.fundsLevel}`);
+    assert.strictEqual(debtAndAffordCheck.fundsNegative, 'true', 'Negative treasury must mark .pulse-funds negative');
+
+    // 5d. Meters reach red state in the HUD when town is neglected (do-nothing)
+    await page.evaluate(() => {
+      window.__AS.startNew(202603);
+      window.__AS.setDaylight(true);
+      window.__AS.fastForward(30);
+    });
+    const redHudCheck = await page.evaluate(() => ({
+      mood: document.getElementById('barMood')?.dataset.level,
+      wealth: document.getElementById('barWealth')?.dataset.level,
+      land: document.getElementById('barLand')?.dataset.level,
+      own: document.getElementById('barOwn')?.dataset.level,
+      redCount: document.querySelectorAll('#pulseStrip .pulse-track > i[data-level="red"]').length,
+    }));
+    assert(
+      redHudCheck.mood === 'red' || redHudCheck.wealth === 'red',
+      `Expected mood or wealth HUD bar to turn red after 30 months of neglect, got ${JSON.stringify(redHudCheck)}`
+    );
+    await saveShot(page, 'v2-desktop-red-hud.png');
 
     // 6. Ignored pin expires after ~4 in-game months and applies the default outcome + visible expiry effect
     await page.evaluate(() => {

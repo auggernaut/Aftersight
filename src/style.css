@@ -480,59 +480,103 @@ body,
   left: 50%;
   transform: translateX(-50%);
   display: flex;
+  flex-wrap: nowrap;
   align-items: center;
-  gap: 16px;
-  padding: 8px 18px;
+  gap: 14px;
+  padding: 7px 16px;
   background: #123e44f5;
   backdrop-filter: blur(8px);
   border-radius: 999px;
   color: rgba(255, 255, 255, 0.9);
   font-size: 12px;
   z-index: 18;
-  max-width: calc(100vw - 24px);
+  max-width: calc(100vw - 16px);
+  overflow: visible;
 }
 
 .pulse-item {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 5px;
+  flex-shrink: 0;
 }
 
 .pulse-label {
   white-space: nowrap;
   font-weight: 500;
-  opacity: 0.85;
+  opacity: 0.86;
+  transition: color 0.25s ease;
+}
+
+.pulse-item[data-level='red'] .pulse-label {
+  color: #ff9c94;
+  font-weight: 700;
+  opacity: 1;
 }
 
 .pulse-track {
   display: inline-block;
   width: 34px;
-  height: 5px;
+  height: 6px;
   background: rgba(255, 255, 255, 0.18);
   border-radius: 999px;
   overflow: hidden;
+  transition: box-shadow 0.25s ease;
+}
+
+.pulse-item[data-level='red'] .pulse-track {
+  background: rgba(255, 77, 66, 0.22);
+  box-shadow: 0 0 0 1px rgba(255, 92, 82, 0.65), 0 0 8px rgba(255, 77, 66, 0.45);
+  animation: redMeterPulse 1.8s ease-in-out infinite;
 }
 
 .pulse-track > i {
   display: block;
   height: 100%;
+  min-width: 5px;
   width: 50%;
   border-radius: 999px;
-  background: #46c496;
+  background: #3fd09b;
   transition: width 0.35s ease, background-color 0.35s ease;
 }
 
-.pulse-track > i[data-level='mid'] {
-  background: #e6b347;
+.pulse-track > i[data-level='yellow'] {
+  background: #f0b429;
 }
 
-.pulse-track > i[data-level='low'] {
-  background: #e06353;
+.pulse-track > i[data-level='red'] {
+  background: #ff4d42;
 }
 
 .pulse-funds {
-  padding-left: 8px;
-  border-left: 1px solid rgba(255, 255, 255, 0.16);
+  padding: 2px 8px 2px 9px;
+  margin: -2px -4px -2px 0;
+  border-left: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 999px;
+  transition: background-color 0.25s ease, box-shadow 0.25s ease;
+}
+
+.pulse-funds[data-negative='true'] {
+  background: rgba(217, 48, 37, 0.34);
+  border-left-color: rgba(255, 118, 108, 0.55);
+  box-shadow: inset 0 0 0 1px rgba(255, 112, 102, 0.65);
+  animation: redMeterPulse 1.8s ease-in-out infinite;
+}
+
+.pulse-funds.flash-spend {
+  animation: fundsFlashSpend 0.65s ease;
+}
+
+.pulse-funds.flash-gain {
+  animation: fundsFlashGain 0.65s ease;
+}
+
+.funds-wrap {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  white-space: nowrap;
 }
 
 .funds-val {
@@ -542,12 +586,112 @@ body,
   color: #5ce0af;
 }
 
-.funds-val[data-level='mid'] {
-  color: #f0c259;
+.funds-val[data-level='yellow'] {
+  color: #f5c451;
 }
 
-.funds-val[data-level='low'] {
-  color: #ff8270;
+.funds-val[data-level='red'] {
+  color: #ff8075;
+}
+
+.funds-net {
+  font-size: 9.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  opacity: 0.85;
+  color: rgba(255, 255, 255, 0.72);
+}
+
+.funds-net[data-sign='pos'] {
+  color: #7ee8be;
+}
+
+.funds-net[data-sign='neg'] {
+  color: #ff9c94;
+}
+
+.hud-floater {
+  position: absolute;
+  left: 50%;
+  top: 100%;
+  margin-top: 4px;
+  transform: translateX(-50%);
+  pointer-events: none;
+  font-size: 11px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+  padding: 2px 6px;
+  border-radius: 999px;
+  white-space: nowrap;
+  z-index: 40;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.28);
+  animation: hudFloat 1.5s cubic-bezier(0.2, 0.8, 0.3, 1) forwards;
+}
+
+.hud-floater.pos {
+  background: #103d34;
+  color: #65f0bc;
+  border: 1px solid rgba(101, 240, 188, 0.45);
+}
+
+.hud-floater.neg {
+  background: #4f1714;
+  color: #ff948a;
+  border: 1px solid rgba(255, 118, 108, 0.55);
+}
+
+@keyframes redMeterPulse {
+  0%, 100% {
+    opacity: 1;
+    filter: brightness(1);
+  }
+  50% {
+    opacity: 0.78;
+    filter: brightness(1.22);
+  }
+}
+
+@keyframes hudFloat {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, 6px) scale(0.92);
+  }
+  16% {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+  }
+  75% {
+    opacity: 1;
+    transform: translate(-50%, -10px) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -18px) scale(0.96);
+  }
+}
+
+@keyframes fundsFlashSpend {
+  0% {
+    background: rgba(235, 68, 56, 0.55);
+    box-shadow: 0 0 0 2px rgba(255, 112, 102, 0.75);
+  }
+  100% {
+    background: transparent;
+    box-shadow: none;
+  }
+}
+
+@keyframes fundsFlashGain {
+  0% {
+    background: rgba(63, 208, 155, 0.42);
+    box-shadow: 0 0 0 2px rgba(92, 224, 175, 0.75);
+  }
+  100% {
+    background: transparent;
+    box-shadow: none;
+  }
 }
 
 /* Toasts */
@@ -866,6 +1010,51 @@ body,
   transform: scale(0.99);
 }
 
+.choice-btn.unaffordable,
+.choice-btn:disabled {
+  opacity: 0.54;
+  cursor: not-allowed;
+  background: #f4f2ec;
+  border-color: rgba(23, 33, 43, 0.1);
+}
+
+.choice-btn.unaffordable:hover,
+.choice-btn:disabled:hover {
+  border-color: rgba(23, 33, 43, 0.1);
+  background: #f4f2ec;
+  transform: none;
+}
+
+.choice-btn.unaffordable .choice-id,
+.choice-btn:disabled .choice-id {
+  background: rgba(23, 33, 43, 0.08);
+  color: var(--ink-soft);
+}
+
+.choice-badges {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.choice-cant-afford {
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: rgba(201, 78, 63, 0.14);
+  color: #9f3023;
+  white-space: nowrap;
+}
+
+.choice-cost.unaffordable {
+  background: rgba(23, 33, 43, 0.08);
+  color: #6b767c;
+  text-decoration: line-through;
+}
+
 .choice-top {
   display: flex;
   align-items: flex-start;
@@ -1093,21 +1282,32 @@ body,
 
   .pulse-strip {
     top: calc(max(10px, env(safe-area-inset-top)) + 43px);
-    gap: 6px;
-    padding: 4px 9px;
-    font-size: 10px;
+    gap: 5px;
+    padding: 4px 8px;
+    font-size: 9.5px;
+    max-width: calc(100vw - 8px);
   }
 
   .pulse-item {
-    gap: 4px;
+    gap: 3px;
   }
 
   .pulse-track {
-    width: 19px;
+    width: 15px;
+    height: 5px;
   }
 
   .pulse-funds {
-    padding-left: 6px;
+    padding: 1px 5px 1px 6px;
+    margin: -1px -3px -1px 0;
+  }
+
+  .funds-wrap {
+    gap: 2px;
+  }
+
+  .funds-net {
+    font-size: 8px;
   }
 
   .card-host {
