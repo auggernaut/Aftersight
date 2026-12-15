@@ -830,6 +830,155 @@ async function run() {
     assert(mPanCheck.moved > 18, `Touch drag starting on mobile pin must pan camera, moved=${mPanCheck.moved}`);
     assert.strictEqual(mPanCheck.openPinId, null, 'Touch drag starting on mobile pin must not open choice sheet');
 
+    // Double pinch-zoom regression check: staggered finger release with slight drift must never jump the camera or open a pin
+    for (const [orderIdx, liftOrder] of ['finger1-first', 'finger2-first'].entries()) {
+      await mPage.evaluate(() => {
+        window.__AS.closePin();
+        window.__AS.renderer.resetCamera();
+      });
+      await mPage.waitForTimeout(80);
+
+      const pinchRun = await mPage.evaluate(({ liftOrder, baseId }) => {
+        const r = window.__AS.renderer;
+        const stage = document.getElementById('mapStage');
+        const midX = 185;
+        const midY = 315;
+        const before = { zoom: r.zoom, panX: r.panX, panY: r.panY };
+        const origin0 = r.getOrigin();
+        const dx0 = (midX - origin0.ox) / (32 * r.zoom);
+        const dy0 = (midY - origin0.oy) / (16 * r.zoom);
+        const worldAnchor = { u: (dx0 + dy0) / 2, v: (dy0 - dx0) / 2 };
+
+        const mk = (type, id, x, y, isPrimary) =>
+          new PointerEvent(type, {
+            bubbles: true,
+            cancelable: true,
+            pointerId: id,
+            pointerType: 'touch',
+            clientX: x,
+            clientY: y,
+            isPrimary,
+          });
+
+        const doPinch = (id1, id2, startSpanX, startSpanY, endSpanX, endSpanY) => {
+          let f1x = midX - startSpanX;
+          let f1y = midY - startSpanY;
+          let f2x = midX + startSpanX;
+          let f2y = midY + startSpanY;
+
+          stage.dispatchEvent(mk('pointerdown', id1, f1x, f1y, true));
+          stage.dispatchEvent(mk('pointerdown', id2, f2x, f2y, false));
+
+          const steps = 4;
+          for (let i = 1; i <= steps; i++) {
+            const t = i / steps;
+            f1x = midX - (startSpanX + (endSpanX - startSpanX) * t);
+            f1y = midY - (startSpanY + (endSpanY - startSpanY) * t);
+            f2x = midX + (startSpanX + (endSpanX - startSpanX) * t);
+            f2y = midY + (startSpanY + (endSpanY - startSpanY) * t);
+            stage.dispatchEvent(mk('pointermove', id1, f1x, f1y, true));
+            stage.dispatchEvent(mk('pointermove', id2, f2x, f2y, false));
+          }
+
+          const panBeforeLift = { x: r.panX, y: r.panY };
+
+          if (liftOrder === 'finger1-first') {
+            stage.dispatchEvent(mk('pointerup', id1, f1x, f1y, true));
+            for (const [ddx, ddy] of [[2, 1], [2, 1], [1, 1]]) {
+              f2x += ddx;
+              f2y += ddy;
+              stage.dispatchEvent(mk('pointermove', id2, f2x, f2y, false));
+            }
+            stage.dispatchEvent(mk('pointerup', id2, f2x, f2y, false));
+          } else {
+            stage.dispatchEvent(mk('pointerup', id2, f2x, f2y, false));
+            for (const [ddx, ddy] of [[-2, -1], [-2, -1], [-1, -1]]) {
+              f1x += ddx;
+              f1y += ddy;
+              stage.dispatchEvent(mk('pointermove', id1, f1x, f1y, true));
+            }
+            stage.dispatchEvent(mk('pointerup', id1, f1x, f1y, true));
+          }
+
+          const panAfterLift = { x: r.panX, y: r.panY };
+          return {
+            panBeforeLift,
+            panAfterLift,
+            releaseJump: Math.hypot(panAfterLift.x - panBeforeLift.x, panAfterLift.y - panBeforeLift.y),
+            zoom: r.zoom,
+          };
+        };
+
+        const p1 = doPinch(baseId, baseId + 1, 45, 15, 70, 23);
+        const p2 = doPinch(baseId + 2, baseId + 3, 42, 14, 63, 21);
+        return { midX, midY, before, worldAnchor, p1, p2 };
+      }, { liftOrder, baseId: 20 + orderIdx * 10 });
+
+      await mPage.waitForTimeout(500);
+
+      const afterPinch = await mPage.evaluate(({ midX, midY, worldAnchor }) => {
+        const r = window.__AS.renderer;
+        const origin = r.getOrigin();
+        const sx = origin.ox + (worldAnchor.u - worldAnchor.v) * 32 * r.zoom;
+        const sy = origin.oy + (worldAnchor.u + worldAnchor.v) * 16 * r.zoom;
+        const card = document.querySelector('.decision-card');
+        const cardVisible = Boolean(card && card.offsetParent !== null);
+        return {
+          zoom: r.zoom,
+          panX: r.panX,
+          panY: r.panY,
+          worldDrift: Math.hypot(sx - midX, sy - midY),
+          openPinId: window.__AS.snapshot().openPinId,
+          cardVisible,
+        };
+      }, { midX: pinchRun.midX, midY: pinchRun.midY, worldAnchor: pinchRun.worldAnchor });
+
+      assert(
+        afterPinch.zoom > pinchRun.before.zoom * 1.6,
+        `Double pinch (${liftOrder}) should zoom in cleanly: before=${pinchRun.before.zoom.toFixed(2)}, after=${afterPinch.zoom.toFixed(2)}`
+      );
+      assert.strictEqual(afterPinch.openPinId, null, `Double pinch (${liftOrder}) must not open any pin`);
+      assert(!afterPinch.cardVisible, `Double pinch (${liftOrder}) must not show any decision card`);
+      assert(
+        pinchRun.p1.releaseJump <= 12,
+        `First pinch (${liftOrder}) jumped on release by ${pinchRun.p1.releaseJump.toFixed(1)}px`
+      );
+      assert(
+        pinchRun.p2.releaseJump <= 12,
+        `Second pinch (${liftOrder}) jumped on release by ${pinchRun.p2.releaseJump.toFixed(1)}px`
+      );
+      assert(
+        afterPinch.worldDrift <= 24,
+        `Double pinch (${liftOrder}) drifted world anchor by ${afterPinch.worldDrift.toFixed(1)}px`
+      );
+    }
+
+    // After double pinch, one-finger drag must still pan and a single tap on a pin must still open it
+    const postPinchDrag = await mPage.evaluate(() => {
+      const stage = document.getElementById('mapStage');
+      const r = window.__AS.renderer;
+      const before = { x: r.panX, y: r.panY };
+      const mk = (type, x, y) =>
+        new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 41, pointerType: 'touch', clientX: x, clientY: y, isPrimary: true });
+      stage.dispatchEvent(mk('pointerdown', 180, 310));
+      stage.dispatchEvent(mk('pointermove', 216, 338));
+      stage.dispatchEvent(mk('pointerup', 216, 338));
+      return {
+        moved: Math.hypot(r.panX - before.x, r.panY - before.y),
+        openPinId: window.__AS.snapshot().openPinId,
+      };
+    });
+    assert(postPinchDrag.moved > 25, `One-finger drag after double pinch must still pan, moved=${postPinchDrag.moved}`);
+    assert.strictEqual(postPinchDrag.openPinId, null, 'One-finger drag after double pinch must not open a pin');
+
+    await mPage.evaluate(() => window.__AS.renderer.resetCamera());
+    await mPage.waitForTimeout(100);
+    await mPage.locator('.map-pin[data-card-id="keystone_arrival"]').tap();
+    await mPage.waitForSelector('.decision-card[data-card-id="keystone_arrival"]', { state: 'visible', timeout: 3000 });
+    await mPage.locator('.card-close').tap();
+    await mPage.waitForTimeout(80);
+    assert.strictEqual(await mPage.evaluate(() => window.__AS.snapshot().openPinId), null, 'Closing pin sheet after post-pinch tap should clear openPinId');
+
     // Reset camera, then real touch .tap() on the pin opens the compact bottom sheet + leader line
     await mPage.evaluate(() => window.__AS.renderer.resetCamera());
     await mPage.waitForTimeout(100);
