@@ -2,7 +2,10 @@ import { CARDS, CARD_BY_ID } from '../data/cards.js';
 import { hash2 } from './rng.js';
 import {
   MILESTONES,
+  TREASURY_MAX,
+  TREASURY_MIN,
   applyForceDeltas,
+  canAffordOption,
   clamp,
   computeVitality,
   createInitialState,
@@ -33,6 +36,7 @@ export class GameEngine {
     onToast,
     onMilestone,
     onSpotsChanged,
+    onImpact,
   } = {}) {
     this.onStateChange = onStateChange || (() => {});
     this.onPinsChange = onPinsChange || (() => {});
@@ -42,6 +46,7 @@ export class GameEngine {
     this.onToast = onToast || (() => {});
     this.onMilestone = onMilestone || (() => {});
     this.onSpotsChanged = onSpotsChanged || (() => {});
+    this.onImpact = onImpact || (() => {});
 
     this.speed = 1; // 0 = paused, 1 = normal, 2 = fast
     this.running = false;
@@ -53,6 +58,7 @@ export class GameEngine {
     this.agents = createAgentWorld(this.town);
     evolveTown(this.town, this.state, { isInit: true });
     syncAgentCounts(this.agents, this.state, this.town);
+    this.state.monthlyNet = this.computeMonthlyCashflow(this.state);
   }
 
   hasSavedGame() {
@@ -62,7 +68,7 @@ export class GameEngine {
       const parsed = JSON.parse(raw);
       return Boolean(
         parsed &&
-          (parsed.version === 4 || parsed.version === 3 || parsed.version === 2) &&
+          [2, 3, 4, 5].includes(parsed.version) &&
           typeof parsed.month === 'number',
       );
     } catch {
@@ -96,6 +102,7 @@ export class GameEngine {
     this.running = true;
     evolveTown(this.town, this.state, { isInit: true });
     syncAgentCounts(this.agents, this.state, this.town);
+    this.state.monthlyNet = this.computeMonthlyCashflow(this.state);
     this.save();
     this.onPinClose('reset');
     this.onPinsChange(this.state.pins, this.openPinId, this.state);
@@ -107,7 +114,7 @@ export class GameEngine {
       const raw = localStorage.getItem(SAVE_KEY);
       if (!raw) return false;
       const parsed = JSON.parse(raw);
-      if (!parsed || ![2, 3, 4].includes(parsed.version)) return false;
+      if (!parsed || ![2, 3, 4, 5].includes(parsed.version)) return false;
 
       // Migrate v2 -> v3 fields
       if (parsed.version === 2) {
@@ -115,6 +122,7 @@ export class GameEngine {
         parsed.tileMeta = parsed.tileMeta || {};
       }
       if (typeof parsed.treasury !== 'number') parsed.treasury = 12;
+      parsed.treasury = clamp(+(parsed.treasury).toFixed(2), TREASURY_MIN, TREASURY_MAX);
       if (typeof parsed.monthlyNet !== 'number') parsed.monthlyNet = 0;
       if (parsed.flags && parsed.flags.dcApproved && !parsed.flags.keystoneOnRidge && !parsed.flags.meridianOnRidge) {
         parsed.flags.keystoneOnRidge = true;
@@ -123,7 +131,6 @@ export class GameEngine {
       // Migrate v2/v3 -> v4 map pins
       const legacyActiveCardId = parsed.version < 4 ? parsed.activeCardId : null;
       if (parsed.version < 4) {
-        parsed.version = 4;
         parsed.pins = [];
         parsed.pinSeq = 1;
         parsed.expiredPins = 0;
@@ -138,6 +145,13 @@ export class GameEngine {
         parsed.expiredPins = typeof parsed.expiredPins === 'number' ? parsed.expiredPins : 0;
         if (typeof parsed.nextPinMonth !== 'number') parsed.nextPinMonth = (parsed.month || 0) + 1;
       }
+
+      // Migrate v4 -> v5 follow-ups & tight-treasury fields
+      if (parsed.version < 5) {
+        parsed.followupsScheduled = typeof parsed.followupsScheduled === 'number' ? parsed.followupsScheduled : 0;
+      }
+      if (typeof parsed.followupsScheduled !== 'number') parsed.followupsScheduled = 0;
+      parsed.version = 5;
 
       this.openPinId = null;
       this.state = parsed;
@@ -154,6 +168,7 @@ export class GameEngine {
         this.state.pins.push(pin);
       }
 
+      this.state.monthlyNet = this.computeMonthlyCashflow(this.state);
       this.save();
       this.onPinClose('reset');
       this.onPinsChange(this.state.pins, this.openPinId, this.state);
@@ -190,84 +205,117 @@ export class GameEngine {
     }
   }
 
+  canAfford(option) {
+    return canAffordOption(this.state, option);
+  }
+
   computeMonthlyCashflow(state) {
     const f = state.forces;
     const fl = state.flags;
 
-    // Modest local tax base tied to population & household economic health
-    const popBase = ((state.population - 10500) / 10000) * 0.22;
-    const econBase = (f.jobs * 0.45 + f.wealthSpread * 0.55 - 55) * 0.0055;
-    let net = popBase + econBase;
+    // Local tax revenue vs base municipal upkeep (roads, water, schools, fire) that scales with population
+    const popUnits = state.population / 10000;
+    const popTax = popUnits * 0.54;
+    const baseUpkeep = -(popUnits * 0.26 + Math.max(0, state.population - 11800) / 10000 * 0.14);
+
+    // Automation erodes payroll & local sales tax base as jobs fall below 62
+    const jobGap = f.jobs - 62;
+    const jobTax = jobGap < 0 ? jobGap * 0.011 : jobGap * 0.005;
+    const wealthTax = (f.wealthSpread - 54) * 0.005;
+    let net = popTax + baseUpkeep + jobTax + wealthTax;
 
     // Data-center revenue depends on deal structure and vesting
     if (fl.dcApproved) {
       if (fl.bigEquity) {
-        net += fl.equityRevenueActive ? 0.85 : -0.26;
+        net += fl.equityRevenueActive ? 0.50 : -0.28;
       } else {
-        net += 0.24 + (fl.equityRevenueActive ? 0.30 : 0);
+        net += 0.20 + (fl.equityRevenueActive ? 0.18 : 0);
       }
     }
     if (fl.keystoneExpanded) {
-      net += fl.equityDeal ? 0.32 : 0.16;
+      net += fl.equityDeal ? 0.22 : 0.12;
     }
 
-    // Productive locally owned assets earn ongoing revenue once built/mature
-    if (fl.coopComputeMature) net += 0.28;
-    else if (fl.coopComputeSmall) net += 0.10;
-    if (fl.solarCoopMature) net += 0.24;
-    if (fl.robotCrewsCoop) net += 0.15;
-    if (fl.agriCoop) net += 0.12;
-    if (fl.openLicenseRevenue) net += 0.38;
-    if (fl.coopProManagers) net += 0.18;
-    if (fl.curbFeeActive) net += 0.14;
-    if (fl.muniFiber) net += 0.16;
-    if (fl.gridExportProfit) net += 0.22;
-    if (fl.openScienceLab) net += 0.18;
-    if (fl.microfactoryCoop) net += 0.16;
-    if (fl.districtHeatLoop) net += 0.10;
-    if (fl.dataCoop) net += 0.12;
-    if (fl.regionalHosting) net += 0.18;
-    if (fl.agrivoltaics) net += 0.14;
-    if (fl.riverBarges) net += 0.10;
-    if (fl.hardwareRefurb) net += 0.10;
+    // Productive locally owned assets: carry upkeep early, earn modest revenue only once mature
+    if (fl.coopComputeMature) net += 0.18;
+    else if (fl.coopCompute) net -= 0.08;
+    else if (fl.coopComputeSmall) net += 0.04;
 
-    // Ongoing public services & dividends carry real monthly upkeep
-    if (fl.dividendActive) net -= fl.kidsTrust ? 0.45 : 0.62;
-    if (fl.hybridClinic) net -= 0.18;
-    if (fl.makersGuild) net -= 0.14;
-    if (fl.civicHall) net -= 0.12;
-    if (fl.landTrust) net -= 0.12;
-    if (fl.coopMarket) net -= 0.08;
-    if (fl.schoolLocalAi) net -= 0.09;
-    if (fl.shuttleCoop) net -= 0.10;
-    if (fl.elderCareCoop) net -= 0.12;
-    if (fl.valleyAssistant) net -= 0.10;
+    if (fl.solarCoopMature) net += 0.15;
+    else if (fl.solarCoop) net -= 0.06;
+
+    if (fl.robotCrewsCoop) net += 0.06;
+    if (fl.openLicenseRevenue) net += 0.20;
+    if (fl.coopProManagers) net += 0.10;
+    if (fl.curbFeeActive) net += 0.10;
+    if (fl.gridExportProfit) net += 0.14;
+    if (fl.regionalHosting) net += 0.12;
+    if (fl.dataCoop) net += 0.05;
+    if (fl.agriCoop) net += 0.04;
+
+    // Ongoing public services, infrastructure & civic programs carry real monthly upkeep
+    if (fl.dividendActive) net -= fl.kidsTrust ? 0.30 : 0.44;
+    if (fl.hybridClinic) net -= 0.13;
+    if (fl.makersGuild) net -= 0.10;
+    if (fl.civicHall) net -= 0.09;
+    if (fl.landTrust) net -= 0.09;
+    if (fl.coopMarket) net -= 0.07;
+    if (fl.schoolLocalAi) net -= 0.08;
+    if (fl.shuttleCoop) net -= 0.09;
+    if (fl.elderCareCoop) net -= 0.10;
+    if (fl.valleyAssistant) net -= 0.09;
     if (fl.localNewsroom) net -= 0.05;
     if (fl.civicArtsCommons) net -= 0.10;
     if (fl.preventiveCareFree) net -= 0.14;
-    if (fl.supperHalls) net -= 0.08;
-    if (fl.civicFellows) net -= 0.10;
+    if (fl.supperHalls) net -= 0.07;
+    if (fl.civicFellows) net -= 0.08;
     if (fl.botLibrary) net -= 0.06;
-    if (fl.austerityActive) net += 0.34;
+    if (fl.muniFiber) net -= 0.04;
+    if (fl.openScienceLab) net -= 0.07;
+    if (fl.microfactoryCoop) net -= 0.04;
+    if (fl.districtHeatLoop) net -= 0.04;
+    if (fl.agrivoltaics) net -= 0.03;
+    if (fl.riverBarges) net -= 0.04;
+    if (fl.hardwareRefurb) net -= 0.03;
+    if (fl.youthGuilds) net -= 0.06;
+    if (fl.townFireBots) net -= 0.05;
+    if (fl.wetlandsRestored) net -= 0.04;
+    if (fl.streetCanopy) net -= 0.03;
+    if (fl.pharmacyCoop) net -= 0.07;
+    if (fl.humanTheater) net -= 0.06;
+    if (fl.careCoopWing) net -= 0.05;
+    if (fl.climateCluster) net -= 0.04;
+    if (fl.postLaborCharter) net -= 0.12;
+    if (fl.commonsCharter) net -= 0.10;
+    if (fl.parksAndSports) net -= 0.04;
+    if (fl.austerityActive) net += 0.28;
 
     // Environmental & remediation strain from polluting designs
-    if (fl.dcRiverCooling && !fl.farmWaterProtected) net -= 0.14;
-    if (fl.dieselEmergency) net -= 0.15;
+    if (fl.dcRiverCooling && !fl.farmWaterProtected) net -= 0.16;
+    if (fl.dcGasTurbines && !fl.dcSolarPowered) net -= 0.09;
+    if (fl.dieselEmergency) net -= 0.16;
 
-    // Municipal bond interest when borrowing in deficit
+    // Municipal bond interest grows with debt depth
     const treasury = typeof state.treasury === 'number' ? state.treasury : 12;
     if (treasury < 0) {
-      net -= Math.min(0.65, Math.abs(treasury) * 0.038);
+      const debt = Math.abs(treasury);
+      net -= Math.min(0.68, debt * 0.026 + Math.max(0, debt - 16) * 0.015);
     }
 
     return +net.toFixed(2);
   }
 
-  createPinForCard(card) {
+  createPinForCard(card, overrideAnchor = null) {
     const s = this.state;
     const occupied = new Set((s.pins || []).map((p) => `${p.u},${p.v}`));
     const anchorKey = inferAnchorKey(card);
-    const { u, v, placeName } = resolveCardAnchor(card, this.town, occupied);
+    const { u, v, placeName } = overrideAnchor
+      ? {
+          u: overrideAnchor.u,
+          v: overrideAnchor.v,
+          placeName: overrideAnchor.placeName || resolveCardAnchor(card, this.town, occupied).placeName,
+        }
+      : resolveCardAnchor(card, this.town, occupied);
     const kind = inferPinKind(card);
     const icon = inferPinIcon(card, anchorKey);
     const seq = s.pinSeq || 1;
@@ -280,17 +328,18 @@ export class GameEngine {
       placeName,
       kind,
       icon,
+      isFollowUp: Boolean(overrideAnchor),
       spawnMonth: s.month,
       expiresMonth: s.month + PIN_LIFETIME_MONTHS,
     };
   }
 
-  spawnCardPin(cardId) {
+  spawnCardPin(cardId, overrideAnchor = null) {
     const card = CARD_BY_ID[cardId];
     if (!card) return null;
     const existing = this.state.pins.find((p) => p.cardId === cardId);
     if (existing) return existing;
-    const pin = this.createPinForCard(card);
+    const pin = this.createPinForCard(card, overrideAnchor);
     this.state.pins.push(pin);
     this.onPinsChange(this.state.pins, this.openPinId, this.state);
     this.save();
@@ -317,6 +366,9 @@ export class GameEngine {
     const toast = (opt && opt.toast) || outcome.toast || `${card.title}: no action taken.`;
 
     applyForceDeltas(s, effects);
+    if (effects && Object.keys(effects).length > 0) {
+      this.onImpact(effects, 'expire');
+    }
     if (setFlags) {
       for (const fl of setFlags) s.flags[fl] = true;
     }
@@ -325,14 +377,20 @@ export class GameEngine {
     }
     if (delayed && delayed.length) {
       for (const d of delayed) {
-        s.delayed.push({
+        const entry = {
           triggerMonth: s.month + (d.months || 6),
           effects: d.effects || {},
           setFlags: d.setFlags || null,
           clearFlags: d.clearFlags || null,
           queueCard: d.queueCard || null,
+          followUp: d.followUp || null,
+          origin: d.followUp ? { u: pin.u, v: pin.v, placeName: pin.placeName } : null,
           toast: d.toast || null,
-        });
+        };
+        s.delayed.push(entry);
+        if (d.followUp) {
+          s.followupsScheduled = (s.followupsScheduled || 0) + 1;
+        }
       }
     }
 
@@ -369,6 +427,9 @@ export class GameEngine {
 
     for (const item of due) {
       applyForceDeltas(s, item.effects);
+      if (item.effects && Object.keys(item.effects).length > 0) {
+        this.onImpact(item.effects, 'delayed');
+      }
       if (item.setFlags) {
         for (const fl of item.setFlags) s.flags[fl] = true;
       }
@@ -376,6 +437,15 @@ export class GameEngine {
         for (const fl of item.clearFlags) delete s.flags[fl];
       }
       if (
+        item.followUp &&
+        CARD_BY_ID[item.followUp] &&
+        !s.seenCards[item.followUp] &&
+        !s.pins.some((p) => p.cardId === item.followUp)
+      ) {
+        const fuCard = CARD_BY_ID[item.followUp];
+        const fuPin = this.createPinForCard(fuCard, item.origin || null);
+        s.pins.push(fuPin);
+      } else if (
         item.queueCard &&
         !s.seenCards[item.queueCard] &&
         !s.cardQueue.includes(item.queueCard) &&
@@ -410,30 +480,40 @@ export class GameEngine {
     const f = s.forces;
     const years = s.month / 12;
 
-    const automationDrag = years > 1 ? -0.35 - Math.min(0.45, years * 0.06) : -0.15;
+    const automationDrag = years > 0.75 ? -0.34 - Math.min(0.36, years * 0.045) : -0.15;
     const corpBotDrag = s.flags.robotCrewsCorp && !s.flags.robotCrewsCoop ? -0.45 : 0;
-    const localWorkLift = (s.flags.makersGuild ? 0.30 : 0) + (s.flags.robotCrewsCoop ? 0.25 : 0);
+    const localWorkLift =
+      (s.flags.makersGuild ? 0.24 : 0) +
+      (s.flags.robotCrewsCoop ? 0.22 : 0) +
+      (s.flags.youthGuilds ? 0.12 : 0) +
+      (s.flags.microfactoryCoop ? 0.10 : 0);
     f.jobs = clamp(f.jobs + automationDrag + corpBotDrag + localWorkLift);
 
-    const ownershipDividend = (f.localOwnership - 36) * 0.011;
-    const corporateDrain = Math.max(0, f.corporatePresence - f.localOwnership * 1.1) * 0.018;
+    const ownershipDividend = (f.localOwnership - 38) * 0.013;
+    const corporateDrain = Math.max(0, f.corporatePresence - f.localOwnership * 0.95) * 0.020;
+    const autoInequality = f.jobs < 54 ? -(54 - f.jobs) * 0.006 : 0;
     const dividendBonus = s.flags.dividendActive ? 0.22 : 0;
-    const kidsTrustBonus = s.flags.kidsTrust ? 0.14 : 0;
+    const kidsTrustBonus = s.flags.kidsTrust ? 0.12 : 0;
 
-    f.wealthSpread = clamp(f.wealthSpread + ownershipDividend - corporateDrain + dividendBonus);
+    f.wealthSpread = clamp(f.wealthSpread + ownershipDividend - corporateDrain + autoInequality + dividendBonus);
 
-    let envDrift = 0.04;
+    // Aging grid, warming summers & growth erode energyWater unless actively tended
+    let envDrift = -0.18 - Math.min(0.20, years * 0.024) - Math.max(0, s.population - 11800) / 10000 * 0.10;
+    if (s.flags.dcApproved) envDrift -= 0.05;
     if (s.flags.dcRiverCooling && !s.flags.farmWaterProtected) envDrift -= 0.42;
-    if (s.flags.dcGasTurbines) envDrift -= 0.38;
+    if (s.flags.dcGasTurbines && !s.flags.dcSolarPowered) envDrift -= 0.38;
     if (s.flags.dieselEmergency) envDrift -= 0.32;
-    if (s.flags.solarCoop) envDrift += 0.28;
-    if (s.flags.agriCoop) envDrift += 0.14;
+    if (s.flags.solarCoop) envDrift += 0.22;
+    if (s.flags.agriCoop) envDrift += 0.10;
+    if (s.flags.wetlandsRestored) envDrift += 0.10;
+    if (s.flags.agrivoltaics) envDrift += 0.10;
+    if (s.flags.streetCanopy) envDrift += 0.06;
     f.energyWater = clamp(f.energyWater + envDrift);
 
     // Monthly municipal cashflow & debt tension
     s.monthlyNet = this.computeMonthlyCashflow(s);
     const prevTreasury = typeof s.treasury === 'number' ? s.treasury : 12;
-    s.treasury = clamp(+(prevTreasury + s.monthlyNet).toFixed(2), -40, 80);
+    s.treasury = clamp(+(prevTreasury + s.monthlyNet).toFixed(2), TREASURY_MIN, TREASURY_MAX);
 
     if (s.treasury <= -2 && !s.flags._inDeficit) {
       s.flags._inDeficit = true;
@@ -443,20 +523,28 @@ export class GameEngine {
       this.onToast('Cedar Valley’s treasury is back in the black.', 'delayed');
     }
 
-    const fiscalMoodDrag = s.treasury < -5 ? -0.35 : s.flags.austerityActive ? -0.25 : 0;
-    const fiscalTrustDrag = s.treasury < -5 ? -0.25 : 0;
+    const debtDepth = s.treasury < 0 ? Math.abs(s.treasury) : 0;
+    const fiscalMoodDrag =
+      (debtDepth > 0 ? -(0.14 + debtDepth * 0.028) : 0) +
+      (s.flags.austerityActive ? -0.25 : 0);
+    const fiscalTrustDrag = debtDepth > 0 ? -(0.12 + debtDepth * 0.025) : 0;
 
-    const incomeFloor = Math.min(100, f.jobs * 0.5 + f.wealthSpread * 0.45 + f.localOwnership * 0.32);
+    const incomeFloor = Math.min(100, f.jobs * 0.48 + f.wealthSpread * 0.44 + f.localOwnership * 0.30);
     const moodTarget =
-      incomeFloor * 0.55 +
-      f.trust * 0.25 +
-      f.energyWater * 0.20 +
-      (s.flags.civicHall ? 5 : 0) +
-      (s.flags.hybridClinic ? 4 : 0);
-    f.mood = clamp(f.mood + (moodTarget - f.mood) * 0.08 + kidsTrustBonus * 0.45 + fiscalMoodDrag);
+      incomeFloor * 0.52 +
+      f.trust * 0.24 +
+      f.energyWater * 0.24 +
+      (s.flags.civicHall ? 4 : 0) +
+      (s.flags.hybridClinic ? 3 : 0);
+    f.mood = clamp(f.mood + (moodTarget - f.mood) * 0.08 - 0.07 + kidsTrustBonus * 0.4 + fiscalMoodDrag);
 
-    const trustTarget = f.mood * 0.48 + f.wealthSpread * 0.32 + f.localOwnership * 0.20 - (s.flags.unionStrike ? 12 : 0);
-    f.trust = clamp(f.trust + (trustTarget - f.trust) * 0.055 + fiscalTrustDrag);
+    const corpTrustDrag = Math.max(0, f.corporatePresence - 34) * 0.010;
+    const trustTarget =
+      f.mood * 0.46 +
+      f.wealthSpread * 0.32 +
+      f.localOwnership * 0.22 -
+      (s.flags.unionStrike ? 12 : 0);
+    f.trust = clamp(f.trust + (trustTarget - f.trust) * 0.06 - 0.05 - corpTrustDrag + fiscalTrustDrag);
 
     const vitality = computeVitality(s);
     let popDelta = (vitality - 50) * 6.0;
@@ -513,6 +601,7 @@ export class GameEngine {
 
   isCardEligible(card) {
     const s = this.state;
+    if (card.followUpOnly) return false;
     if (s.pins && s.pins.some((p) => p.cardId === card.id)) return false;
     if (!card.repeatable && s.seenCards[card.id]) return false;
     if (card.repeatable && s.cooldowns[card.id] && s.month < s.cooldowns[card.id]) return false;
@@ -639,6 +728,7 @@ export class GameEngine {
 
     const option = card.options.find((o) => o.id === optionId);
     if (!option) return null;
+    if (!this.canAfford(option)) return null;
 
     s.seenCards[card.id] = s.month;
     if (card.repeatable) {
@@ -647,6 +737,9 @@ export class GameEngine {
 
     const prevFlags = { ...s.flags };
     applyForceDeltas(s, option.effects);
+    if (option.effects && Object.keys(option.effects).length > 0) {
+      this.onImpact(option.effects, 'choice');
+    }
     if (option.setFlags) {
       for (const fl of option.setFlags) s.flags[fl] = true;
     }
@@ -656,14 +749,20 @@ export class GameEngine {
 
     if (option.delayed && option.delayed.length) {
       for (const d of option.delayed) {
-        s.delayed.push({
+        const entry = {
           triggerMonth: s.month + (d.months || 6),
           effects: d.effects || {},
           setFlags: d.setFlags || null,
           clearFlags: d.clearFlags || null,
           queueCard: d.queueCard || null,
+          followUp: d.followUp || null,
+          origin: d.followUp ? { u: pin.u, v: pin.v, placeName: pin.placeName } : null,
           toast: d.toast || null,
-        });
+        };
+        s.delayed.push(entry);
+        if (d.followUp) {
+          s.followupsScheduled = (s.followupsScheduled || 0) + 1;
+        }
       }
     }
 
@@ -690,6 +789,7 @@ export class GameEngine {
     this.checkMilestones();
     const { changedSpots } = evolveTown(this.town, s);
     syncAgentCounts(this.agents, s, this.town);
+    s.monthlyNet = this.computeMonthlyCashflow(s);
 
     // Emit targeted visual pulses for street, sky & civic choices that don't swap a lot's signature
     const worldPulses = [

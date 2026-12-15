@@ -107,6 +107,9 @@ engine = new GameEngine({
   onSpotsChanged: (spots) => {
     renderer.focusAndPulse(spots);
   },
+  onImpact: (deltas, source) => {
+    hud.showImpact(deltas, source);
+  },
 });
 
 window.addEventListener('resize', () => {
@@ -154,6 +157,7 @@ requestAnimationFrame(frame);
 window.__AS = {
   engine,
   renderer,
+  hud,
   pinLayer,
   cardView,
   startNew: (seed = 202603) => {
@@ -190,6 +194,7 @@ window.__AS = {
     summary: { ...engine.town.summary },
     decisionsMade: engine.state.decisionsMade,
     expiredPins: engine.state.expiredPins || 0,
+    followupsScheduled: engine.state.followupsScheduled || 0,
     openPinId: engine.openPinId,
     activeCardId: engine.getOpenPin()?.cardId || null,
     pins: (engine.state.pins || []).map((p) => ({

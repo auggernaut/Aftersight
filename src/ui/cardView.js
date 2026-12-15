@@ -1,4 +1,5 @@
 import { renderPortraitSVG } from '../render/portraits.js';
+import { canAffordOption } from '../sim/state.js';
 
 const KIND_COLORS = {
   offer: '#7b4ce2',
@@ -37,18 +38,23 @@ export class CardView {
     const optionsHtml = card.options
       .map((opt, i) => {
         const delta = opt.effects && typeof opt.effects.treasury === 'number' ? opt.effects.treasury : 0;
+        const affordable = canAffordOption(state, opt);
         let costBadge = '';
         if (delta !== 0) {
           const sign = delta > 0 ? '+' : '-';
-          const cls = delta > 0 ? 'gain' : treasury + delta < 0 ? 'debt' : 'cost';
+          const cls = !affordable ? 'unaffordable' : delta > 0 ? 'gain' : treasury + delta < 0 ? 'debt' : 'cost';
           costBadge = `<span class="choice-cost ${cls}">${sign}$${Math.abs(delta)}M</span>`;
         }
+        const cantAffordTag = affordable ? '' : '<span class="choice-cant-afford">can’t afford</span>';
+        const badgeGroup = costBadge || cantAffordTag
+          ? `<span class="choice-badges">${cantAffordTag}${costBadge}</span>`
+          : '';
         return `
-        <button class="choice-btn" type="button" data-option="${escapeHtml(opt.id)}">
+        <button class="choice-btn${affordable ? '' : ' unaffordable'}" type="button" data-option="${escapeHtml(opt.id)}"${affordable ? '' : ' disabled aria-disabled="true"'}>
           <span class="choice-id" aria-hidden="true">${String.fromCharCode(65 + i)}</span>
           <span class="choice-top">
             <span class="choice-label">${escapeHtml(opt.label)}</span>
-            ${costBadge}
+            ${badgeGroup}
           </span>
           ${opt.hint ? `<span class="choice-hint">${escapeHtml(opt.hint)}</span>` : ''}
         </button>`;
@@ -82,6 +88,7 @@ export class CardView {
 
     this.host.querySelectorAll('.choice-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
+        if (btn.disabled) return;
         this.onChoose(btn.dataset.option);
       });
     });

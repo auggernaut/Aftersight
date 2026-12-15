@@ -39,6 +39,28 @@ const POLICIES = {
     return opts[0].id;
   },
   nothing() { return null; },
+  thoughtful(engine, card) {
+    const opts = card.options.filter((o) => affordable(engine, o));
+    if (!opts.length) return null;
+    const treasury = engine.state.treasury ?? 12;
+    const score = (o) => {
+      const e = o.effects || {};
+      return (
+        (e.mood || 0) +
+        (e.jobs || 0) +
+        (e.wealthSpread || 0) +
+        (e.trust || 0) +
+        (e.localOwnership || 0) +
+        (e.energyWater || 0) -
+        (e.corporatePresence || 0) * 0.5 +
+        (e.treasury || 0) * 1.5
+      );
+    };
+    const nonDebt = opts.filter((o) => treasury + (o.effects?.treasury ?? 0) >= 0);
+    const pool = nonDebt.length > 0 ? nonDebt : opts;
+    pool.sort((a, b) => score(b) - score(a));
+    return pool[0].id;
+  },
 };
 
 function runOne(policy, seed) {
@@ -77,13 +99,14 @@ for (const policy of Object.keys(POLICIES)) {
   const runs = [];
   for (let i = 0; i < RUNS; i++) runs.push(runOne(policy, i + 1));
   const mins = runs.map((r) => r.minT), finals = runs.map((r) => r.finalT);
+  const fups = runs.map((r) => r.followups);
   const debtShare = runs.filter((r) => r.everDebt).length / RUNS;
   const debtTime = runs.reduce((a, r) => a + r.debtMonths, 0) / (RUNS * MONTHS);
   const reds = runs.filter((r) => r.firstRed !== null);
   console.log('\n== ' + policy + ' (' + RUNS + ' runs x ' + MONTHS + ' months)');
   console.log('treasury min-over-run: min ' + fmt(Math.min(...mins)) + ' / median ' + fmt(q(mins, 0.5)) + ' / max ' + fmt(Math.max(...mins)));
   console.log('treasury final:        min ' + fmt(Math.min(...finals)) + ' / median ' + fmt(q(finals, 0.5)) + ' / max ' + fmt(Math.max(...finals)));
-  console.log('runs ever in debt: ' + Math.round(debtShare * 100) + '%   share of months in debt: ' + Math.round(debtTime * 100) + '%');
+  console.log('runs ever in debt: ' + Math.round(debtShare * 100) + '%   share of months in debt: ' + Math.round(debtTime * 100) + '%   follow-ups scheduled (median): ' + fmt(q(fups, 0.5)));
   console.log('runs with a HUD meter in red (ownership only once below its start): ' + Math.round(reds.length / RUNS * 100) + '%' + (reds.length ? '   median first red: month ' + q(reds.map((r) => r.firstRed), 0.5) : ''));
   for (const m of METERS) {
     const t = runs.reduce((a, r) => ({ red: a.red + r.bands[m].red, yellow: a.yellow + r.bands[m].yellow, green: a.green + r.bands[m].green }), { red: 0, yellow: 0, green: 0 });
