@@ -889,6 +889,84 @@ async function run() {
     const mExpired = await mPage.evaluate(() => window.__AS.snapshot());
     assert(mExpired.expiredPins >= 1 && mExpired.flags.includes('keystoneLeft'), 'Mobile ignored pin should expire and apply default');
 
+    // Mobile clustered pins must separate cleanly (>= 44px apart) and each must be individually tappable
+    await mPage.evaluate(() => {
+      window.__AS.startNew(202603);
+      window.__AS.setDaylight(true);
+      window.__AS.renderer.resetCamera();
+      window.__AS.spawnPin('school_ai_tutors');
+      window.__AS.spawnPin('ai_therapy_clinic');
+      window.__AS.spawnPin('valley_transit_bots');
+    });
+    await mPage.waitForTimeout(120);
+    const clusterCheck = await mPage.evaluate(() => {
+      const pins = [...document.querySelectorAll('.map-pin')].map((el) => {
+        const r = el.getBoundingClientRect();
+        return { cardId: el.dataset.cardId, cx: r.left + r.width / 2, cy: r.top + r.height / 2, w: r.width, h: r.height };
+      });
+      let minDist = Infinity;
+      for (let i = 0; i < pins.length; i++) {
+        for (let j = i + 1; j < pins.length; j++) {
+          const d = Math.hypot(pins[i].cx - pins[j].cx, pins[i].cy - pins[j].cy);
+          if (d < minDist) minDist = d;
+        }
+      }
+      const tetherCount = document.querySelectorAll('.pin-tethers .tether-line').length;
+      return { count: pins.length, minDist, tetherCount };
+    });
+    assert.strictEqual(clusterCheck.count, 3, 'Expected 3 clustered downtown pins');
+    assert(clusterCheck.minDist >= 44, `Clustered mobile pins must stay >=44px apart, got ${clusterCheck.minDist.toFixed(1)}px`);
+    assert(clusterCheck.tetherCount >= 1, 'Separated clustered pins should render callout tethers to their tiles');
+    await mPage.locator('.map-pin[data-card-id="school_ai_tutors"]').tap();
+    await mPage.waitForSelector('.decision-card[data-card-id="school_ai_tutors"]', { state: 'visible', timeout: 3000 });
+    await mPage.locator('.card-close').tap();
+
+    // Mobile off-screen pins (when zoomed in) must dock inside the safe viewport with directional arrow and pan on tap
+    await mPage.evaluate(() => {
+      window.__AS.startNew(202603);
+      window.__AS.setDaylight(true);
+      window.__AS.renderer.resetCamera();
+      window.__AS.renderer.zoomBy(1.9, 195, 330);
+      window.__AS.spawnPin('solar_microgrid');
+      window.__AS.spawnPin('farmers_river_water');
+    });
+    await mPage.waitForTimeout(120);
+    const offscreenCheck = await mPage.evaluate(() => {
+      const el = document.querySelector('.map-pin[data-card-id="solar_microgrid"]');
+      const r = el.getBoundingClientRect();
+      return {
+        offscreen: el.dataset.offscreen === 'true',
+        left: r.left,
+        right: r.right,
+        top: r.top,
+        bottom: r.bottom,
+        w: r.width,
+        h: r.height,
+        vw: window.innerWidth,
+        vh: window.innerHeight,
+      };
+    });
+    assert(offscreenCheck.offscreen, 'Zoomed off-screen solar_microgrid pin should dock as an edge indicator');
+    assert(
+      offscreenCheck.left >= 0 && offscreenCheck.right <= offscreenCheck.vw && offscreenCheck.top >= 76 && offscreenCheck.bottom <= offscreenCheck.vh,
+      `Docked off-screen pin must stay inside safe mobile viewport: ${JSON.stringify(offscreenCheck)}`
+    );
+    await mPage.locator('.map-pin[data-card-id="solar_microgrid"]').tap();
+    await mPage.waitForSelector('.decision-card[data-card-id="solar_microgrid"]', { state: 'visible', timeout: 3000 });
+    await mPage.waitForTimeout(450);
+    const afterEdgeTap = await mPage.evaluate(() => {
+      const el = document.querySelector('.map-pin[data-card-id="solar_microgrid"]');
+      const r = el.getBoundingClientRect();
+      const card = document.querySelector('.decision-card').getBoundingClientRect();
+      return {
+        offscreen: el.dataset.offscreen === 'true',
+        pinCy: r.top + r.height / 2,
+        cardTop: card.top,
+      };
+    });
+    assert(!afterEdgeTap.offscreen, 'Tapping an edge-docked pin should pan onto its tile');
+    assert(afterEdgeTap.pinCy > 48 && afterEdgeTap.pinCy < afterEdgeTap.cardTop, 'Focused edge pin should sit clearly above mobile bottom sheet');
+
     // Verify all 75+ cards fit cleanly on a 390x664 phone without vertical overflow
     const allCardIds = Object.keys(THRIVING_PICKS);
     assert(allCardIds.length >= 75, `Expected >=75 cards in deck, got ${allCardIds.length}`);

@@ -366,11 +366,32 @@ export function resolveCardAnchor(card, town, occupiedKeys = new Set()) {
   }
 
   const area = ANCHOR_AREAS[spec] || ANCHOR_AREAS.town_hall;
+  const occupiedCoords = [];
+  for (const key of occupiedKeys) {
+    const [ou, ov] = String(key).split(',').map(Number);
+    if (Number.isFinite(ou) && Number.isFinite(ov)) occupiedCoords.push([ou, ov]);
+  }
+  const minDistToOccupied = (u, v) => {
+    if (!occupiedCoords.length) return Infinity;
+    let best = Infinity;
+    for (const [ou, ov] of occupiedCoords) {
+      const d = Math.hypot(u - ou, v - ov);
+      if (d < best) best = d;
+    }
+    return best;
+  };
+
+  // Prefer the canonical tile when clear of nearby pins; otherwise pick the furthest unoccupied tile in the area
   let chosen = area.tiles[0];
-  for (const [u, v] of area.tiles) {
-    if (!occupiedKeys.has(`${u},${v}`)) {
-      chosen = [u, v];
-      break;
+  if (minDistToOccupied(chosen[0], chosen[1]) < 3) {
+    let bestScore = -1;
+    for (const [u, v] of area.tiles) {
+      if (occupiedKeys.has(`${u},${v}`)) continue;
+      const dist = minDistToOccupied(u, v);
+      if (dist > bestScore) {
+        bestScore = dist;
+        chosen = [u, v];
+      }
     }
   }
 
