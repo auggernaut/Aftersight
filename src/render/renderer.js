@@ -856,18 +856,22 @@ export class TownRenderer {
     if (kind === 'road') {
       quad(ctx, P, u, v, u + 1, v + 1, '#e7d4ad', z);
       quad(ctx, P, u + 0.1, v + 0.1, u + 0.9, v + 0.9, '#586070', z + 0.01);
-      if (isRoadTile(u + 1, v, town)) quad(ctx, P, u + 0.88, v + 0.1, u + 1, v + 0.9, '#586070', z + 0.01);
-      if (isRoadTile(u - 1, v, town)) quad(ctx, P, u, v + 0.1, u + 0.12, v + 0.9, '#586070', z + 0.01);
-      if (isRoadTile(u, v + 1, town)) quad(ctx, P, u + 0.1, v + 0.88, u + 0.9, v + 1, '#586070', z + 0.01);
-      if (isRoadTile(u, v - 1, town)) quad(ctx, P, u + 0.1, v, u + 0.9, v + 0.12, '#586070', z + 0.01);
+      const eastRoad = isRoadTile(u + 1, v, town);
+      const westRoad = isRoadTile(u - 1, v, town);
+      const southRoad = isRoadTile(u, v + 1, town);
+      const northRoad = isRoadTile(u, v - 1, town);
+      if (eastRoad || (u === GRID_SIZE - 1 && westRoad)) quad(ctx, P, u + 0.88, v + 0.1, u + 1, v + 0.9, '#586070', z + 0.01);
+      if (westRoad || (u === 0 && eastRoad)) quad(ctx, P, u, v + 0.1, u + 0.12, v + 0.9, '#586070', z + 0.01);
+      if (southRoad || (v === GRID_SIZE - 1 && northRoad)) quad(ctx, P, u + 0.1, v + 0.88, u + 0.9, v + 1, '#586070', z + 0.01);
+      if (northRoad || (v === 0 && southRoad)) quad(ctx, P, u + 0.1, v, u + 0.9, v + 0.12, '#586070', z + 0.01);
 
-      const alongU = isRoadTile(u - 1, v, town) || isRoadTile(u + 1, v, town);
-      const alongV = isRoadTile(u, v - 1, town) || isRoadTile(u, v + 1, town);
+      const alongU = westRoad || eastRoad;
+      const alongV = northRoad || southRoad;
       if (alongU && alongV) {
         for (let i = 0; i < 5; i++) {
           const a = 0.2 + i * 0.14;
-          if (isRoadTile(u + 1, v, town)) quad(ctx, P, u + 0.8, v + a, u + 0.96, v + a + 0.068, '#e3dec9', z + 0.02);
-          if (isRoadTile(u, v + 1, town)) quad(ctx, P, u + a, v + 0.8, u + a + 0.068, v + 0.96, '#e3dec9', z + 0.02);
+          if (eastRoad) quad(ctx, P, u + 0.8, v + a, u + 0.96, v + a + 0.068, '#e3dec9', z + 0.02);
+          if (southRoad) quad(ctx, P, u + a, v + 0.8, u + a + 0.068, v + 0.96, '#e3dec9', z + 0.02);
         }
       } else {
         for (const a of [0.08, 0.58]) {
