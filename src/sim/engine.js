@@ -7,6 +7,7 @@ import {
   applyForceDeltas,
   canAffordOption,
   clamp,
+  softLoss,
   computeVitality,
   createInitialState,
   formatMonth,
@@ -487,7 +488,7 @@ export class GameEngine {
       (s.flags.robotCrewsCoop ? 0.22 : 0) +
       (s.flags.youthGuilds ? 0.12 : 0) +
       (s.flags.microfactoryCoop ? 0.10 : 0);
-    f.jobs = clamp(f.jobs + automationDrag + corpBotDrag + localWorkLift);
+    f.jobs = clamp(f.jobs + softLoss(f.jobs, automationDrag + corpBotDrag + localWorkLift));
 
     const ownershipDividend = (f.localOwnership - 38) * 0.013;
     const corporateDrain = Math.max(0, f.corporatePresence - f.localOwnership * 0.95) * 0.020;
@@ -495,7 +496,7 @@ export class GameEngine {
     const dividendBonus = s.flags.dividendActive ? 0.22 : 0;
     const kidsTrustBonus = s.flags.kidsTrust ? 0.12 : 0;
 
-    f.wealthSpread = clamp(f.wealthSpread + ownershipDividend - corporateDrain + autoInequality + dividendBonus);
+    f.wealthSpread = clamp(f.wealthSpread + softLoss(f.wealthSpread, ownershipDividend - corporateDrain + autoInequality + dividendBonus));
 
     // Aging grid, warming summers & growth erode energyWater unless actively tended
     let envDrift = -0.18 - Math.min(0.20, years * 0.024) - Math.max(0, s.population - 11800) / 10000 * 0.10;
@@ -508,7 +509,7 @@ export class GameEngine {
     if (s.flags.wetlandsRestored) envDrift += 0.10;
     if (s.flags.agrivoltaics) envDrift += 0.10;
     if (s.flags.streetCanopy) envDrift += 0.06;
-    f.energyWater = clamp(f.energyWater + envDrift);
+    f.energyWater = clamp(f.energyWater + softLoss(f.energyWater, envDrift));
 
     // Monthly municipal cashflow & debt tension
     s.monthlyNet = this.computeMonthlyCashflow(s);
@@ -536,7 +537,7 @@ export class GameEngine {
       f.energyWater * 0.24 +
       (s.flags.civicHall ? 4 : 0) +
       (s.flags.hybridClinic ? 3 : 0);
-    f.mood = clamp(f.mood + (moodTarget - f.mood) * 0.08 - 0.07 + kidsTrustBonus * 0.4 + fiscalMoodDrag);
+    f.mood = clamp(f.mood + softLoss(f.mood, (moodTarget - f.mood) * 0.08 - 0.07 + kidsTrustBonus * 0.4 + fiscalMoodDrag));
 
     const corpTrustDrag = Math.max(0, f.corporatePresence - 34) * 0.010;
     const trustTarget =
@@ -544,7 +545,7 @@ export class GameEngine {
       f.wealthSpread * 0.32 +
       f.localOwnership * 0.22 -
       (s.flags.unionStrike ? 12 : 0);
-    f.trust = clamp(f.trust + (trustTarget - f.trust) * 0.06 - 0.05 - corpTrustDrag + fiscalTrustDrag);
+    f.trust = clamp(f.trust + softLoss(f.trust, (trustTarget - f.trust) * 0.06 - 0.05 - corpTrustDrag + fiscalTrustDrag));
 
     const vitality = computeVitality(s);
     let popDelta = (vitality - 50) * 6.0;

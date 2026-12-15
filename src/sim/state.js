@@ -120,6 +120,15 @@ export function formatMonthlyNet(net) {
   return `${sign}${Math.abs(rounded).toFixed(1)}/mo`;
 }
 
+// Soft floor: losses slow near the bottom so a struggling town settles deep in the red
+// instead of pinning every meter at zero (mirror of the diminishing returns near 100).
+export function softLoss(cur, d) {
+  if (d >= 0) return d;
+  if (cur < 12) return d * 0.3;
+  if (cur < 25) return d * 0.6;
+  return d;
+}
+
 export function applyForceDeltas(state, deltas) {
   if (!deltas) return;
   for (const key of FORCE_KEYS) {
@@ -128,6 +137,7 @@ export function applyForceDeltas(state, deltas) {
       // Diminishing returns near the ceiling so top bars stay earned, not pegged at 100 in year 2
       if (d > 0 && state.forces[key] > 84) d *= 0.30;
       else if (d > 0 && state.forces[key] > 72) d *= 0.55;
+      else if (d < 0 && key !== 'corporatePresence') d = softLoss(state.forces[key], d);
       state.forces[key] = clamp(state.forces[key] + d, 0, 100);
     }
   }
