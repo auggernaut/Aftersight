@@ -601,6 +601,9 @@ export class TownRenderer {
     }
     this.drawPuffs(ctx, P, agents);
     this.drawDrones(ctx, P, agents, dusk);
+    if (!this.title && state.residents?.length) {
+      this.drawResidentMarkers(ctx, P, town, state.residents);
+    }
 
     if (dusk > 0.05) {
       ctx.fillStyle = `rgba(18, 28, 52, ${(dusk * 0.53).toFixed(3)})`;
@@ -1015,6 +1018,56 @@ export class TownRenderer {
         ctx.arc(pos[0], pos[1], Math.max(1.4, 1.8 * this.zoom), 0, Math.PI * 2);
         ctx.fill();
       }
+    }
+  }
+
+  projectTile(u, v, town) {
+    const { ox, oy } = this.getOrigin();
+    const P = makeProjector(ox, oy, this.zoom);
+    const tile = town?.get(u, v);
+    const elev = tile ? tile.elev : 0;
+    const heightOffset =
+      tile?.lot && tile.lot.level > 0 ? Math.min(2.4, 0.75 + tile.lot.level * 0.45) : 0.4;
+    const [x, y] = P(u + 0.5, v + 0.5, elev + heightOffset);
+    const [gx, gy] = P(u + 0.5, v + 0.5, elev);
+    return { x, y, gx, gy };
+  }
+
+  drawResidentMarkers(ctx, P, town, residents) {
+    const r = Math.max(2.6, Math.min(4.2, 3.2 * this.zoom));
+    for (const res of residents) {
+      if (typeof res.u !== 'number' || typeof res.v !== 'number') continue;
+      const tile = town.get(res.u, res.v);
+      const z = (tile ? tile.elev : 0) + 0.14;
+      const [px, py] = P(res.u + 0.84, res.v + 0.84, z);
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(px, py, r + 1.1, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(13, 36, 42, 0.55)';
+      ctx.fill();
+
+      ctx.beginPath();
+      ctx.arc(px, py, r, 0, Math.PI * 2);
+      if (res.status === 'left') {
+        ctx.fillStyle = 'rgba(214, 210, 198, 0.45)';
+        ctx.fill();
+        ctx.strokeStyle = '#d8d2c2';
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+      } else {
+        ctx.fillStyle =
+          res.status === 'thriving'
+            ? '#3fd09b'
+            : res.status === 'struggling'
+              ? '#ff875c'
+              : '#ffe08a';
+        ctx.fill();
+        ctx.strokeStyle = '#fffbef';
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+      }
+      ctx.restore();
     }
   }
 

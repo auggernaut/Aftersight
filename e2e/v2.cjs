@@ -296,8 +296,11 @@ async function run() {
   // --- 0. STATIC CARD DECK AUDIT ---
   const { CARDS, CARD_BY_ID } = await import('../src/data/cards.js');
   const { getDefaultOutcome } = await import('../src/sim/anchors.js');
+  const { RESIDENT_DEFS, RESIDENT_DEF_BY_ID } = await import('../src/data/residents.js');
   assert(CARDS.length >= 90, `Expected >=90 cards (75 base + 15+ follow-ups), got ${CARDS.length}`);
+  assert(RESIDENT_DEFS.length >= 5 && RESIDENT_DEFS.length <= 6, `Expected 5-6 named residents, got ${RESIDENT_DEFS.length}`);
   const followUpParents = new Set();
+  let residentHookOptions = 0;
   for (const card of CARDS) {
     const def = getDefaultOutcome(card);
     const defTreasury = def.option ? (def.option.effects?.treasury ?? 0) : (def.effects?.treasury ?? 0);
@@ -315,6 +318,13 @@ async function run() {
         (e.corporatePresence > 0) ||
         (e.population < 0);
       assert(hasCost, `Card ${card.id} option ${opt.id} has no negative trade-off: ${JSON.stringify(e)}`);
+      if (Array.isArray(opt.residents) && opt.residents.length > 0) {
+        residentHookOptions++;
+        for (const rh of opt.residents) {
+          assert(RESIDENT_DEF_BY_ID[rh.who], `Card ${card.id} option ${opt.id} references unknown resident ${rh.who}`);
+          assert(!String(rh.headline || '').includes('!'), `Resident headline must not use exclamation marks: ${rh.headline}`);
+        }
+      }
       for (const d of opt.delayed || []) {
         if (d.followUp) {
           assert(CARD_BY_ID[d.followUp], `Card ${card.id} option ${opt.id} references unknown followUp ${d.followUp}`);
@@ -324,7 +334,8 @@ async function run() {
     }
   }
   assert(followUpParents.size >= 15, `Expected >=15 cards scheduling follow-up pins, got ${followUpParents.size}`);
-  console.log(`Static card audit passed: ${CARDS.length} cards, ${followUpParents.size} parent cards with follow-ups, 0 free-win options.`);
+  assert(residentHookOptions >= 20, `Expected >=20 card options with resident hooks, got ${residentHookOptions}`);
+  console.log(`Static card audit passed: ${CARDS.length} cards, ${followUpParents.size} follow-up parents, ${residentHookOptions} resident-hook options, 0 free-win options.`);
 
   const { server, url } = await startStaticServer(DIST_DIR);
   const errors = [];
@@ -499,18 +510,31 @@ async function run() {
     await page.waitForSelector('#cardHost', { state: 'hidden', timeout: 2000 });
     assert((await page.locator('.map-pin[data-card-id="keystone_arrival"]').count()) === 1, 'Dismissing sheet should keep pin on map');
 
-    // 5. Choosing builds/changes RIGHT on that anchor tile (construction + highlight pulse + HUD delta floater)
+    // 5. Choosing builds/changes RIGHT on that anchor tile (construction + highlight pulse + HUD delta floater + resident headline)
     await page.locator('.map-pin[data-card-id="keystone_arrival"]').click();
     await page.waitForSelector('.choice-btn[data-option="accept_as_is"]', { state: 'visible', timeout: 3000 });
     await page.click('.choice-btn[data-option="accept_as_is"]');
+    await page.waitForTimeout(80);
     const afterRidgeChoice = await page.evaluate(() => {
       const snap = window.__AS.snapshot();
       const tile = window.__AS.engine.town.get(2, 1);
-      const floaters = [...document.querySelectorAll('#pulseStrip .hud-floater')].map((el) => ({
-        metric: el.dataset.metric,
-        text: el.textContent,
-        sign: el.dataset.sign,
-      }));
+      const floaters = [...document.querySelectorAll('#pulseStrip .hud-floater')].map((el) => {
+        const fr = el.getBoundingClientRect();
+        const labelEl = el.closest('.pulse-item')?.querySelector('.pulse-label');
+        const lr = labelEl ? labelEl.getBoundingClientRect() : null;
+        return {
+          metric: el.dataset.metric,
+          text: el.textContent,
+          value: Number(el.dataset.value),
+          sign: el.dataset.sign,
+          top: fr.top,
+          labelBottom: lr ? lr.bottom : 0,
+        };
+      });
+      const priya = snap.residents.find((r) => r.id === 'priya');
+      const hlEl = document.querySelector('#headlineLayer .map-headline');
+      const hlRect = hlEl ? hlEl.getBoundingClientRect() : null;
+      const proj = priya ? window.__AS.projectTile(priya.u, priya.v) : null;
       return {
         openPinId: snap.openPinId,
         hasPulseAtAnchor: snap.pulses.some((p) => p.u === 2 && p.v === 1),
@@ -518,6 +542,20 @@ async function run() {
         levelAtAnchor: tile?.lot?.level,
         followupsScheduled: snap.followupsScheduled,
         floaters,
+        toastCount: document.querySelectorAll('#toastStack .toast').length,
+        priya,
+        headline: hlEl
+          ? {
+              residentId: hlEl.dataset.residentId,
+              kind: hlEl.dataset.kind,
+              u: Number(hlEl.dataset.u),
+              v: Number(hlEl.dataset.v),
+              text: hlEl.textContent.trim(),
+              cx: hlRect.left + hlRect.width / 2,
+              bottom: hlRect.bottom,
+            }
+          : null,
+        priyaProj: proj,
       };
     });
     assert.strictEqual(afterRidgeChoice.openPinId, null, 'Choosing should close the choice sheet');
@@ -525,7 +563,95 @@ async function run() {
     assert.strictEqual(afterRidgeChoice.phaseAtAnchor, 'constructing', 'Choosing Keystone on Cedar Ridge must start construction at (2,1)');
     assert(afterRidgeChoice.levelAtAnchor >= 2, 'Cedar Ridge anchor lot should upgrade after approval');
     assert(afterRidgeChoice.floaters.length >= 2, `Expected HUD delta floaters after choice, got ${JSON.stringify(afterRidgeChoice.floaters)}`);
+    assert.strictEqual(afterRidgeChoice.toastCount, 0, 'Old #toastStack banners must not appear after choices');
+    for (const fl of afterRidgeChoice.floaters) {
+      assert(
+        fl.top >= fl.labelBottom - 1,
+        `Desktop floater ${fl.metric} overlapped its label (floaterTop=${fl.top.toFixed(1)}, labelBottom=${fl.labelBottom.toFixed(1)})`
+      );
+    }
+    assert(afterRidgeChoice.priya && afterRidgeChoice.priya.job === 'Keystone ridge tech', `Expected Priya job to update after accept_as_is, got ${JSON.stringify(afterRidgeChoice.priya)}`);
+    assert(afterRidgeChoice.priya.historyCount >= 1, 'Expected Priya resident history to record the event');
+    assert(afterRidgeChoice.headline, 'Expected a map-anchored headline after choice');
+    assert.strictEqual(afterRidgeChoice.headline.residentId, 'priya', `Expected headline for Priya, got ${JSON.stringify(afterRidgeChoice.headline)}`);
+    assert(afterRidgeChoice.headline.text.startsWith('Priya'), `Resident headline must lead with first name, got "${afterRidgeChoice.headline.text}"`);
+    assert(
+      Math.hypot(afterRidgeChoice.headline.cx - afterRidgeChoice.priyaProj.x, afterRidgeChoice.headline.bottom - afterRidgeChoice.priyaProj.y) < 180,
+      `Headline should sit near Priya's projected tile (hl=${afterRidgeChoice.headline.cx.toFixed(0)},${afterRidgeChoice.headline.bottom.toFixed(0)} vs tile=${afterRidgeChoice.priyaProj.x.toFixed(0)},${afterRidgeChoice.priyaProj.y.toFixed(0)})`
+    );
+    await page.waitForTimeout(240);
+    await saveShot(page, 'v2-desktop-headline.png');
     assert(afterRidgeChoice.followupsScheduled >= 1, 'Accepting Keystone as-is should schedule a delayed map follow-up');
+
+    // 5a-2. Floaters exclude monthly drift: advance several months so drift happens, then choose an option
+    // and assert each floater equals ONLY that option's applied delta (never including prior drift)
+    const floaterDriftCheck = await page.evaluate(() => {
+      window.__AS.startNew(202603);
+      window.__AS.setDaylight(true);
+      window.__AS.renderer.resetCamera();
+      // Advance 4 months so automation & env drift visibly moves meters away from start
+      window.__AS.fastForward(4);
+      const pin = window.__AS.spawnPin('coop_compute_fund');
+      window.__AS.openPin(pin.id);
+      const before = {
+        forces: { ...window.__AS.engine.state.forces },
+        treasury: window.__AS.engine.state.treasury,
+      };
+      window.__AS.choose('full_coop', pin.id);
+      const after = {
+        forces: { ...window.__AS.engine.state.forces },
+        treasury: window.__AS.engine.state.treasury,
+      };
+      const impact = window.__AS.lastImpact();
+      const floaters = [...document.querySelectorAll('#pulseStrip .hud-floater')].map((el) => ({
+        metric: el.dataset.metric,
+        value: Number(el.dataset.value),
+        text: el.textContent,
+        source: el.dataset.source,
+      }));
+      return { before, after, impact, floaters };
+    });
+    assert(floaterDriftCheck.floaters.length >= 4, `Expected >=4 floaters on full_coop, got ${JSON.stringify(floaterDriftCheck.floaters)}`);
+    for (const fl of floaterDriftCheck.floaters) {
+      assert.strictEqual(fl.source, 'choice', `Expected choice floater source, got ${fl.source}`);
+      if (fl.metric === 'treasury') {
+        const expected = Math.round((floaterDriftCheck.after.treasury - floaterDriftCheck.before.treasury) * 10) / 10;
+        assert.strictEqual(fl.value, expected, `Treasury floater ${fl.value} must equal option-only diff ${expected}`);
+      } else {
+        const expected = Math.round(floaterDriftCheck.after.forces[fl.metric] - floaterDriftCheck.before.forces[fl.metric]);
+        assert.strictEqual(fl.value, expected, `Meter ${fl.metric} floater ${fl.value} must equal option-only diff ${expected} (no drift)`);
+      }
+    }
+
+    // 5a-3. Tapping a resident's tile shows their current one-liner in the headline chip style
+    await page.evaluate(() => {
+      window.__AS.startNew(202603);
+      window.__AS.setDaylight(true);
+      window.__AS.renderer.resetCamera();
+    });
+    await page.waitForTimeout(80);
+    const daleTilePt = await page.evaluate(() => {
+      const dale = window.__AS.residents().find((r) => r.id === 'dale');
+      const pt = window.__AS.projectTile(dale.u, dale.v);
+      return { dale, gx: pt.gx, gy: pt.gy };
+    });
+    await page.mouse.click(daleTilePt.gx, daleTilePt.gy);
+    await page.waitForSelector('#headlineLayer .map-headline[data-kind="inspect"]', { state: 'visible', timeout: 2000 });
+    const inspectText = await page.locator('#headlineLayer .map-headline').innerText();
+    assert(
+      inspectText.includes(daleTilePt.dale.name) && inspectText.includes(daleTilePt.dale.job),
+      `Expected resident inspect chip to show Dale's name & job, got "${inspectText}"`
+    );
+
+    // Re-run Keystone accept_as_is to verify follow-up pin spawns 9 months later at (2,1)
+    await page.evaluate(() => {
+      window.__AS.startNew(202603);
+      window.__AS.setDaylight(true);
+      window.__AS.fastForward(1);
+      const p = window.__AS.pins().find((x) => x.cardId === 'keystone_arrival');
+      window.__AS.openPin(p.id);
+      window.__AS.choose('accept_as_is', p.id);
+    });
 
     // 5b. Follow-up pin spawns 9 months later at the EXACT same tile (2,1) as the original Cedar Ridge pin
     await page.evaluate(() => window.__AS.fastForward(9));
@@ -603,7 +729,9 @@ async function run() {
     await page.evaluate(() => window.__AS.fastForward(4)); // month 5: keystone_arrival expires -> default 'reject' (keystoneLeft)
     const afterExpire = await page.evaluate(() => {
       const snap = window.__AS.snapshot();
-      const toastCount = document.querySelectorAll('#toastStack .toast-expire').length;
+      const toastCount = document.querySelectorAll('#toastStack .toast').length;
+      const hl = document.querySelector('#headlineLayer .map-headline');
+      const dale = snap.residents.find((r) => r.id === 'dale');
       return {
         expiredPins: snap.expiredPins,
         hasKeystonePin: snap.pins.some((p) => p.cardId === 'keystone_arrival'),
@@ -611,13 +739,18 @@ async function run() {
         hasExpirePulse: snap.pulses.some((p) => p.u === 2 && p.v === 1 && p.tone === 'expire'),
         puffsCount: window.__AS.engine.agents.puffs.length,
         toastCount,
+        headlineCount: document.querySelectorAll('#headlineLayer .map-headline').length,
+        headlineSource: hl?.dataset.source || '',
+        daleStatus: dale?.status,
       };
     });
     assert(afterExpire.expiredPins >= 1, `Expected ignored pin to expire, got expiredPins=${afterExpire.expiredPins}`);
     assert(!afterExpire.hasKeystonePin, 'Expired pin must be removed from the map');
     assert(afterExpire.keystoneLeft, 'Expired keystone_arrival pin should apply default choice (keystoneLeft)');
     assert(afterExpire.hasExpirePulse && afterExpire.puffsCount > 0, 'Expired pin should show brief fade/puff at its anchor tile');
-    assert(afterExpire.toastCount >= 1, 'Expired pin should display a brief expiry toast');
+    assert.strictEqual(afterExpire.toastCount, 0, 'Expired pin must not show old #toastStack banners');
+    assert.strictEqual(afterExpire.headlineCount, 1, 'Expired pin should display a single map-anchored headline');
+    assert.strictEqual(afterExpire.daleStatus, 'struggling', 'Expired keystone_arrival default (reject) should update Dale');
 
     // 7. Legacy v3 save migration test (activeCardId converts cleanly to a map pin)
     const migratedOk = await page.evaluate(() => {
@@ -650,6 +783,11 @@ async function run() {
     assert(
       migratedSnap.pins.some((p) => p.cardId === 'coop_compute_fund' && p.u === 6 && p.v === 6),
       'Legacy v3 activeCardId should migrate into a map pin at its anchor (6,6)'
+    );
+    assert.strictEqual(
+      migratedSnap.residents.length,
+      6,
+      `Legacy save without residents must create the fresh resident cast, got ${migratedSnap.residents.length}`
     );
 
     // Reset fresh for full 54-month Thriving playtest through real map pins
@@ -876,6 +1014,7 @@ async function run() {
       window.__AS.engine.state.nextPinMonth = window.__AS.engine.state.month + 10;
       window.__AS.fastForward(4);
       document.getElementById('toastStack').innerHTML = '';
+      window.__AS.headlineLayer.clear();
       document.getElementById('lotTip').classList.add('hidden');
       window.__AS.renderer.selectedTile = null;
       window.__AS.renderer.pulses = [];
@@ -885,12 +1024,26 @@ async function run() {
     const thrivingShot = await saveShot(page, 'v2-evolve-thriving.png');
     console.log('Saved thriving town shot:', thrivingShot);
 
-    // Verify autosave & Continue on reload
+    // Verify autosave & Continue on reload (including full residents state round-trip)
+    const residentsBeforeReload = await page.evaluate(() => window.__AS.residents());
+    assert(residentsBeforeReload.length === 6, 'Expected 6 residents before reload');
+    assert(
+      residentsBeforeReload.some((r) => r.history.length > 0),
+      'Expected at least one resident to have recorded events before reload'
+    );
     await page.reload({ waitUntil: 'networkidle' });
     await page.waitForSelector('#btnContinue:not(.hidden)', { timeout: 2500 });
     await page.click('#btnContinue');
-    const reloadedSnap = await page.evaluate(() => window.__AS.snapshot());
-    assert(reloadedSnap.month >= 50, `Expected reloaded save month >= 50, got ${reloadedSnap.month}`);
+    const reloadedSnap = await page.evaluate(() => ({
+      snap: window.__AS.snapshot(),
+      residents: window.__AS.residents(),
+    }));
+    assert(reloadedSnap.snap.month >= 50, `Expected reloaded save month >= 50, got ${reloadedSnap.snap.month}`);
+    assert.deepStrictEqual(
+      reloadedSnap.residents.map((r) => ({ id: r.id, name: r.name, job: r.job, status: r.status, situation: r.situation, u: r.u, v: r.v, historyLen: r.history.length })),
+      residentsBeforeReload.map((r) => ({ id: r.id, name: r.name, job: r.job, status: r.status, situation: r.situation, u: r.u, v: r.v, historyLen: r.history.length })),
+      'Residents state must round-trip cleanly across save and reload'
+    );
 
     // Play 4.5+ years on Declining path
     await page.evaluate(() => window.__AS.startNew(202603));
@@ -922,6 +1075,7 @@ async function run() {
 
     await page.evaluate(() => {
       document.getElementById('toastStack').innerHTML = '';
+      window.__AS.headlineLayer.clear();
       document.getElementById('lotTip').classList.add('hidden');
       window.__AS.renderer.selectedTile = null;
       window.__AS.renderer.pulses = [];
@@ -1185,11 +1339,55 @@ async function run() {
       `Highlighted mobile pin should be visible above the bottom sheet (pinY=${layout.pinCenterY}, hudBottom=${layout.hudBottom}, cardTop=${layout.cardTop})`
     );
 
-    // Choose via touch tap and verify pulse triggers at the anchor spot
+    // Choose via touch tap and verify pulse triggers at the anchor spot + single map headline + zero old .toast banners
     await mPage.locator('.choice-btn[data-option="demand_terms"]').tap();
-    const mAfterChoice = await mPage.evaluate(() => window.__AS.snapshot());
-    assert.strictEqual(mAfterChoice.openPinId, null, 'Mobile choice tap should close bottom sheet');
-    assert(mAfterChoice.pulses.some((p) => p.u === 2 && p.v === 1), 'Mobile choice should highlight the anchor spot');
+    await mPage.waitForTimeout(100);
+    const mAfterChoice = await mPage.evaluate(() => ({
+      snap: window.__AS.snapshot(),
+      toastCount: document.querySelectorAll('#toastStack .toast').length,
+      headlineCount: document.querySelectorAll('#headlineLayer .map-headline').length,
+    }));
+    assert.strictEqual(mAfterChoice.snap.openPinId, null, 'Mobile choice tap should close bottom sheet');
+    assert(mAfterChoice.snap.pulses.some((p) => p.u === 2 && p.v === 1), 'Mobile choice should highlight the anchor spot');
+    assert.strictEqual(mAfterChoice.toastCount, 0, 'Phone must never show old .toast banners under the HUD');
+    assert.strictEqual(mAfterChoice.headlineCount, 1, 'Phone should show exactly one map-anchored headline after a choice');
+
+    // Burst several events at once on 390x664 phone: at most ONE headline visible at a time, clear of HUD, zero .toast banners
+    const mobileBurstCheck = await mPage.evaluate(() => {
+      const hl = window.__AS.headlineLayer;
+      hl.clear();
+      hl.push({ text: 'Dale lost two runs on the river route.', u: 4, v: 11, kind: 'resident', priority: 3, residentId: 'dale' });
+      hl.push({ text: 'Rosa picked up an extra evening clinic shift.', u: 9, v: 10, kind: 'resident', priority: 3, residentId: 'rosa' });
+      hl.push({ text: 'Tessa switched to odd-morning irrigation.', u: 16, v: 11, kind: 'resident', priority: 3, residentId: 'tessa' });
+      hl.push({ text: 'Town treasury slipped into deficit.', u: 9, v: 6, kind: 'deficit', priority: 1 });
+      hl.push({ text: 'Mei stayed open under the 5% rent cap.', u: 7, v: 7, kind: 'resident', priority: 3, residentId: 'mei' });
+      hl.push({ text: 'Low priority notice that should drop from full queue.', u: 9, v: 6, kind: 'choice', priority: 1 });
+      const pulseRect = document.getElementById('pulseStrip').getBoundingClientRect();
+      const els = [...document.querySelectorAll('#headlineLayer .map-headline')];
+      const r = els[0] ? els[0].getBoundingClientRect() : null;
+      return {
+        visibleCount: els.length,
+        queueLen: hl.queue.length,
+        toastCount: document.querySelectorAll('#toastStack .toast').length,
+        pulseBottom: pulseRect.bottom,
+        rect: r ? { left: r.left, right: r.right, top: r.top, bottom: r.bottom } : null,
+        vw: window.innerWidth,
+        vh: window.innerHeight,
+      };
+    });
+    assert.strictEqual(mobileBurstCheck.visibleCount, 1, `Phone must render at most 1 headline even when 6 fire at once, got ${mobileBurstCheck.visibleCount}`);
+    assert(mobileBurstCheck.queueLen <= 4, `Headline queue must be capped at <=4, got ${mobileBurstCheck.queueLen}`);
+    assert.strictEqual(mobileBurstCheck.toastCount, 0, 'Phone must show zero .toast banners under HUD');
+    assert(
+      mobileBurstCheck.rect &&
+        mobileBurstCheck.rect.left >= 0 &&
+        mobileBurstCheck.rect.right <= mobileBurstCheck.vw + 1 &&
+        mobileBurstCheck.rect.top >= mobileBurstCheck.pulseBottom + 2 &&
+        mobileBurstCheck.rect.bottom <= mobileBurstCheck.vh,
+      `Phone headline must stay clamped inside screen and clear of HUD: ${JSON.stringify(mobileBurstCheck)}`
+    );
+    await mPage.waitForTimeout(240);
+    await saveShot(mPage, 'v2-mobile-headline.png');
 
     // Mobile pin expiry check
     await mPage.evaluate(() => {
@@ -1324,6 +1522,7 @@ async function run() {
 
     await mPage.evaluate(() => {
       document.getElementById('toastStack').innerHTML = '';
+      window.__AS.headlineLayer.clear();
       window.__AS.renderer.pulses = [];
       window.__AS.renderer.resetCamera();
     });

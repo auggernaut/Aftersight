@@ -11,9 +11,16 @@ import {
   computeVitality,
   createInitialState,
   formatMonth,
+  formatPop,
 } from './state.js';
 import { createTown, evolveTown, tickConstruction } from './town.js';
 import { createAgentWorld, stepAgents, syncAgentCounts } from './agents.js';
+import {
+  applyResidentHooks,
+  ensureResidents,
+  initResidents,
+  stepResidents,
+} from './residents.js';
 import {
   getDefaultOutcome,
   inferAnchorKey,
@@ -35,6 +42,7 @@ export class GameEngine {
     onPinClose,
     onPinExpired,
     onToast,
+    onHeadline,
     onMilestone,
     onSpotsChanged,
     onImpact,
@@ -45,6 +53,7 @@ export class GameEngine {
     this.onPinClose = onPinClose || (() => {});
     this.onPinExpired = onPinExpired || (() => {});
     this.onToast = onToast || (() => {});
+    this.onHeadline = onHeadline || (() => {});
     this.onMilestone = onMilestone || (() => {});
     this.onSpotsChanged = onSpotsChanged || (() => {});
     this.onImpact = onImpact || (() => {});
@@ -56,10 +65,27 @@ export class GameEngine {
 
     this.state = createInitialState();
     this.town = createTown(this.state.seed);
+    this.state.residents = initResidents(this.town);
     this.agents = createAgentWorld(this.town);
     evolveTown(this.town, this.state, { isInit: true });
     syncAgentCounts(this.agents, this.state, this.town);
     this.state.monthlyNet = this.computeMonthlyCashflow(this.state);
+  }
+
+  emitHeadline({ text, u = 9, v = 6, placeName = 'Town Hall', kind = 'choice', source = kind, priority = 2, residentId = null }) {
+    if (!text) return;
+    const clean = String(text).trim().replace(/!+$/, '.');
+    if (!clean) return;
+    this.onHeadline({
+      text: clean,
+      u: Number.isFinite(u) ? u : 9,
+      v: Number.isFinite(v) ? v : 6,
+      placeName,
+      kind,
+      source,
+      priority,
+      residentId,
+    });
   }
 
   hasSavedGame() {
@@ -69,7 +95,7 @@ export class GameEngine {
       const parsed = JSON.parse(raw);
       return Boolean(
         parsed &&
-          [2, 3, 4, 5].includes(parsed.version) &&
+          [2, 3, 4, 5, 6].includes(parsed.version) &&
           typeof parsed.month === 'number',
       );
     } catch {
@@ -97,6 +123,7 @@ export class GameEngine {
     this.openPinId = null;
     this.state = createInitialState(seed);
     this.town = createTown(this.state.seed);
+    this.state.residents = initResidents(this.town);
     this.agents = createAgentWorld(this.town);
     this.monthAccumulator = 0;
     this.speed = 1;
@@ -115,7 +142,7 @@ export class GameEngine {
       const raw = localStorage.getItem(SAVE_KEY);
       if (!raw) return false;
       const parsed = JSON.parse(raw);
-      if (!parsed || ![2, 3, 4, 5].includes(parsed.version)) return false;
+      if (!parsed || ![2, 3, 4, 5, 6].includes(parsed.version)) return false;
 
       // Migrate v2 -> v3 fields
       if (parsed.version === 2) {
@@ -152,11 +179,14 @@ export class GameEngine {
         parsed.followupsScheduled = typeof parsed.followupsScheduled === 'number' ? parsed.followupsScheduled : 0;
       }
       if (typeof parsed.followupsScheduled !== 'number') parsed.followupsScheduled = 0;
-      parsed.version = 5;
+
+      // Migrate v5 -> v6 named residents (old saves without residents get a fresh cast)
+      parsed.version = 6;
 
       this.openPinId = null;
       this.state = parsed;
       this.town = createTown(this.state.seed || 202603);
+      ensureResidents(this.state, this.town);
       this.agents = createAgentWorld(this.town);
       this.monthAccumulator = 0;
       this.speed = 1;
@@ -366,9 +396,9 @@ export class GameEngine {
     const delayed = opt ? opt.delayed : null;
     const toast = (opt && opt.toast) || outcome.toast || `${card.title}: no action taken.`;
 
-    applyForceDeltas(s, effects);
-    if (effects && Object.keys(effects).length > 0) {
-      this.onImpact(effects, 'expire');
+    const applied = applyForceDeltas(s, effects);
+    if (Object.keys(applied).length > 0) {
+      this.onImpact(applied, 'expire');
     }
     if (setFlags) {
       for (const fl of setFlags) s.flags[fl] = true;
@@ -385,8 +415,9 @@ export class GameEngine {
           clearFlags: d.clearFlags || null,
           queueCard: d.queueCard || null,
           followUp: d.followUp || null,
-          origin: d.followUp ? { u: pin.u, v: pin.v, placeName: pin.placeName } : null,
+          origin: { u: pin.u, v: pin.v, placeName: pin.placeName },
           toast: d.toast || null,
+          residents: d.residents || null,
         };
         s.delayed.push(entry);
         if (d.followUp) {
@@ -394,6 +425,8 @@ export class GameEngine {
         }
       }
     }
+
+    const resEvents = applyResidentHooks(s, opt?.residents, { month: s.month, source: 'expire' });
 
     s.expiredPins = (s.expiredPins || 0) + 1;
     s.history.push({
@@ -407,7 +440,21 @@ export class GameEngine {
     if (s.history.length > 40) s.history.shift();
 
     this.onPinExpired(pin, card, { option: opt, toast });
-    this.onToast(`${pin.placeName} · ${toast}`, 'expire');
+    if (resEvents.length > 0) {
+      for (const ev of resEvents) {
+        this.emitHeadline({ ...ev, source: 'expire' });
+      }
+    } else {
+      this.emitHeadline({
+        text: `${pin.placeName} · ${toast}`,
+        u: pin.u,
+        v: pin.v,
+        placeName: pin.placeName,
+        kind: 'expire',
+        source: 'expire',
+        priority: 2,
+      });
+    }
   }
 
   advanceOneMonth() {
@@ -427,9 +474,9 @@ export class GameEngine {
     s.delayed = remaining;
 
     for (const item of due) {
-      applyForceDeltas(s, item.effects);
-      if (item.effects && Object.keys(item.effects).length > 0) {
-        this.onImpact(item.effects, 'delayed');
+      const applied = applyForceDeltas(s, item.effects);
+      if (Object.keys(applied).length > 0) {
+        this.onImpact(applied, 'delayed');
       }
       if (item.setFlags) {
         for (const fl of item.setFlags) s.flags[fl] = true;
@@ -437,6 +484,8 @@ export class GameEngine {
       if (item.clearFlags) {
         for (const fl of item.clearFlags) delete s.flags[fl];
       }
+      const resEvents = applyResidentHooks(s, item.residents, { month: s.month, source: 'delayed' });
+      let fuPin = null;
       if (
         item.followUp &&
         CARD_BY_ID[item.followUp] &&
@@ -444,7 +493,7 @@ export class GameEngine {
         !s.pins.some((p) => p.cardId === item.followUp)
       ) {
         const fuCard = CARD_BY_ID[item.followUp];
-        const fuPin = this.createPinForCard(fuCard, item.origin || null);
+        fuPin = this.createPinForCard(fuCard, item.origin || null);
         s.pins.push(fuPin);
       } else if (
         item.queueCard &&
@@ -455,8 +504,21 @@ export class GameEngine {
         s.cardQueue.unshift(item.queueCard);
         s.nextPinMonth = Math.min(s.nextPinMonth, s.month);
       }
-      if (item.toast) {
-        this.onToast(item.toast, 'delayed');
+      if (resEvents.length > 0) {
+        for (const ev of resEvents) {
+          this.emitHeadline({ ...ev, source: 'delayed' });
+        }
+      } else if (item.toast) {
+        const anchor = fuPin || item.origin || { u: 9, v: 6, placeName: 'Town Hall' };
+        this.emitHeadline({
+          text: item.toast,
+          u: anchor.u,
+          v: anchor.v,
+          placeName: anchor.placeName || 'Cedar Valley',
+          kind: 'delayed',
+          source: 'delayed',
+          priority: 2,
+        });
       }
     }
 
@@ -518,10 +580,26 @@ export class GameEngine {
 
     if (s.treasury <= -2 && !s.flags._inDeficit) {
       s.flags._inDeficit = true;
-      this.onToast('Town treasury dipped into deficit—municipal borrowing costs rising.', 'delayed');
+      this.emitHeadline({
+        text: 'Town treasury slipped into deficit; municipal borrowing costs are rising.',
+        u: 9,
+        v: 6,
+        placeName: 'Town Hall',
+        kind: 'deficit',
+        source: 'deficit',
+        priority: 1,
+      });
     } else if (s.treasury >= 2 && s.flags._inDeficit) {
       delete s.flags._inDeficit;
-      this.onToast('Cedar Valley’s treasury is back in the black.', 'delayed');
+      this.emitHeadline({
+        text: 'Cedar Valley’s municipal treasury is back in the black.',
+        u: 9,
+        v: 6,
+        placeName: 'Town Hall',
+        kind: 'deficit',
+        source: 'deficit',
+        priority: 1,
+      });
     }
 
     const debtDepth = s.treasury < 0 ? Math.abs(s.treasury) : 0;
@@ -556,6 +634,12 @@ export class GameEngine {
 
     // 3. Check permanent town-to-city milestones
     this.checkMilestones();
+
+    // 3b. Step named residents (meter thresholds, departures, newcomer move-ins)
+    const driftResidentEvents = stepResidents(s, this.town);
+    for (const ev of driftResidentEvents) {
+      this.emitHeadline({ ...ev, source: 'drift' });
+    }
 
     // 4. Recompute living town lots, expansion roads & agent network
     const { changedSpots } = evolveTown(this.town, s);
@@ -595,7 +679,15 @@ export class GameEngine {
       ) {
         s.highestMilestone = m.id;
         this.onMilestone(m);
-        this.onToast(`Milestone reached: Cedar Valley is now a ${m.name}!`, 'milestone');
+        this.emitHeadline({
+          text: `Cedar Valley passed ${formatPop(s.population)} residents, now a ${m.name}.`,
+          u: 9,
+          v: 6,
+          placeName: 'Town Hall',
+          kind: 'milestone',
+          source: 'milestone',
+          priority: 3,
+        });
       }
     }
   }
@@ -737,9 +829,9 @@ export class GameEngine {
     }
 
     const prevFlags = { ...s.flags };
-    applyForceDeltas(s, option.effects);
-    if (option.effects && Object.keys(option.effects).length > 0) {
-      this.onImpact(option.effects, 'choice');
+    const applied = applyForceDeltas(s, option.effects);
+    if (Object.keys(applied).length > 0) {
+      this.onImpact(applied, 'choice');
     }
     if (option.setFlags) {
       for (const fl of option.setFlags) s.flags[fl] = true;
@@ -757,8 +849,9 @@ export class GameEngine {
           clearFlags: d.clearFlags || null,
           queueCard: d.queueCard || null,
           followUp: d.followUp || null,
-          origin: d.followUp ? { u: pin.u, v: pin.v, placeName: pin.placeName } : null,
+          origin: { u: pin.u, v: pin.v, placeName: pin.placeName },
           toast: d.toast || null,
+          residents: d.residents || null,
         };
         s.delayed.push(entry);
         if (d.followUp) {
@@ -766,6 +859,8 @@ export class GameEngine {
         }
       }
     }
+
+    const resEvents = applyResidentHooks(s, option.residents, { month: s.month, source: 'choice' });
 
     s.decisionsMade += 1;
     s.history.push({
@@ -851,8 +946,20 @@ export class GameEngine {
     if (changedSpots.length > 0) {
       this.onSpotsChanged(changedSpots);
     }
-    if (option.toast) {
-      this.onToast(option.toast, 'choice');
+    if (resEvents.length > 0) {
+      for (const ev of resEvents) {
+        this.emitHeadline({ ...ev, source: 'choice' });
+      }
+    } else if (option.toast) {
+      this.emitHeadline({
+        text: option.toast,
+        u: pin.u,
+        v: pin.v,
+        placeName: pin.placeName,
+        kind: 'choice',
+        source: 'choice',
+        priority: 2,
+      });
     }
     this.onStateChange(s, this.town);
     return option;

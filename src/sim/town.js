@@ -617,12 +617,20 @@ export function evolveTown(town, state, opts = {}) {
     plattedNewLots: 0,
   };
 
+  const leftResidentByTile = new Map();
+  for (const res of state.residents || []) {
+    if (res && res.status === 'left' && typeof res.u === 'number' && typeof res.v === 'number') {
+      leftResidentByTile.set(`${res.u},${res.v}`, res);
+    }
+  }
+
   for (const tile of town.tiles) {
     const lot = tile.lot;
     if (!lot) continue;
 
     const key = `${tile.u},${tile.v}`;
     const prevMeta = state.tileMeta[key];
+    lot.residentVacant = false;
     let spotPriority = 1;
     let spotTone = 'growth';
     let spotLabel = '';
@@ -1521,6 +1529,47 @@ export function evolveTown(town, state, opts = {}) {
           summary.activeBuildings++;
           if (lot.solar) summary.solarRoofs++;
         }
+      }
+    }
+
+    // Reflect departed residents on their home or storefront tile (boarded / for-sale)
+    const leftRes = leftResidentByTile.get(key);
+    if (leftRes) {
+      if (
+        lot.role === 'residential' &&
+        leftRes.tileRole === 'home' &&
+        lot.level > 0 &&
+        lot.condition !== 'boarded' &&
+        lot.condition !== 'ruin' &&
+        lot.condition !== 'vacant_weeds'
+      ) {
+        if (lot.condition === 'vibrant' && summary.housesVibrant > 0) summary.housesVibrant--;
+        if (lot.solar && summary.solarRoofs > 0) summary.solarRoofs--;
+        lot.level = 1;
+        lot.condition = 'boarded';
+        lot.owner = 'vacant';
+        lot.archetype = 'cottage';
+        lot.solar = false;
+        lot.garden = false;
+        lot.residentVacant = true;
+        lot.label = `${leftRes.name}’s Empty Home`;
+        lot.statusText = `For sale · ${leftRes.name} moved away`;
+        summary.housesBoarded++;
+      } else if (
+        lot.role === 'commercial' &&
+        leftRes.tileRole === 'work' &&
+        lot.archetype === 'shop' &&
+        lot.condition !== 'boarded'
+      ) {
+        if (lot.condition === 'vibrant' && summary.shopsVibrant > 0) summary.shopsVibrant--;
+        lot.level = 1;
+        lot.condition = 'boarded';
+        lot.owner = 'vacant';
+        lot.solar = false;
+        lot.residentVacant = true;
+        lot.label = `${leftRes.name}’s Empty Shop`;
+        lot.statusText = `For lease · ${leftRes.name} closed the shop`;
+        summary.shopsShuttered++;
       }
     }
 

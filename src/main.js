@@ -4,8 +4,10 @@ import { TownRenderer } from './render/renderer.js';
 import { HudView } from './ui/hud.js';
 import { CardView } from './ui/cardView.js';
 import { PinLayer } from './ui/pinLayer.js';
+import { HeadlineLayer } from './ui/headlineLayer.js';
 import { computeVitality, formatMonth } from './sim/state.js';
 import { auditRoads } from './sim/town.js';
+import { getResidentAtTile } from './sim/residents.js';
 
 const canvas = document.getElementById('townCanvas');
 const mapStage = document.getElementById('mapStage');
@@ -17,7 +19,11 @@ let renderer;
 let hud;
 let cardView;
 let pinLayer;
+let headlineLayer;
 let engine;
+let lastImpact = null;
+
+headlineLayer = new HeadlineLayer();
 
 hud = new HudView({
   onSpeedChange: (speed) => engine.setSpeed(speed),
@@ -26,9 +32,18 @@ hud = new HudView({
   onToggleDayCycle: () => renderer.toggleDayCycle(),
   onNewGame: () => {
     engine.clearSave();
+    headlineLayer.clear();
     engine.newGame(Math.floor(Date.now() % 1000000));
     renderer.resetCamera();
-    hud.showToast('A fresh term begins in Cedar Valley.', 'choice');
+    headlineLayer.push({
+      text: 'A fresh term begins in Cedar Valley.',
+      u: 9,
+      v: 6,
+      placeName: 'Town Hall',
+      kind: 'choice',
+      source: 'choice',
+      priority: 1,
+    });
   },
 });
 
@@ -44,6 +59,7 @@ cardView = new CardView({
 pinLayer = new PinLayer({
   onActivatePin: (pinId) => {
     hud.showLotTip(null);
+    headlineLayer.clearInspect();
     engine.openPin(pinId);
   },
 });
@@ -53,6 +69,7 @@ renderer = new TownRenderer(canvas, {
   cardHost: cardView.host,
   onTapPin: (pinId) => {
     hud.showLotTip(null);
+    headlineLayer.clearInspect();
     engine.openPin(pinId);
   },
   onTapTile: (u, v, cx, cy) => {
@@ -62,13 +79,22 @@ renderer = new TownRenderer(canvas, {
     }
     if (u < 0 || v < 0) {
       hud.showLotTip(null);
+      headlineLayer.clearInspect();
       return;
     }
+    const resident = getResidentAtTile(engine.state, u, v);
+    if (resident) {
+      hud.showLotTip(null);
+      headlineLayer.showInspect(resident);
+      return;
+    }
+    headlineLayer.clearInspect();
     const tile = engine.town.get(u, v);
     hud.showLotTip(tile, cx, cy);
   },
   onFrameProject: (P, town) => {
     pinLayer.updatePositions(P, town);
+    headlineLayer.updatePositions(P, town, cardView.host);
     const openPin = engine.getOpenPin();
     if (openPin) {
       const pos = pinLayer.getScreenPosition(openPin.id);
@@ -102,12 +128,24 @@ engine = new GameEngine({
     renderer.spawnExpiryPuff(pin.u, pin.v, engine.agents, engine.town);
   },
   onToast: (msg, kind) => {
-    hud.showToast(msg, kind);
+    headlineLayer.push({
+      text: msg,
+      u: 9,
+      v: 6,
+      placeName: 'Town Hall',
+      kind: kind || 'choice',
+      source: kind || 'choice',
+      priority: 1,
+    });
+  },
+  onHeadline: (headline) => {
+    headlineLayer.push(headline);
   },
   onSpotsChanged: (spots) => {
     renderer.focusAndPulse(spots);
   },
   onImpact: (deltas, source) => {
+    lastImpact = { deltas: { ...deltas }, source };
     hud.showImpact(deltas, source);
   },
 });
@@ -131,6 +169,8 @@ function enterGame(continueSave) {
   renderer.clock = 0;
   hud.setVisible(true);
   pinLayer.setVisible(true);
+  headlineLayer.setVisible(true);
+  headlineLayer.clear();
   if (continueSave && engine.loadSavedGame()) {
     hud.update(engine.state, engine.speed);
   } else {
@@ -159,18 +199,25 @@ window.__AS = {
   renderer,
   hud,
   pinLayer,
+  headlineLayer,
   cardView,
   startNew: (seed = 202603) => {
     titleScreen.classList.add('hidden');
     renderer.title = false;
     hud.setVisible(true);
     pinLayer.setVisible(true);
+    headlineLayer.setVisible(true);
+    headlineLayer.clear();
+    lastImpact = null;
     engine.newGame(seed);
     hud.update(engine.state, engine.speed);
     renderer.resize();
   },
   fastForward: (months) => engine.fastForward(months),
   pins: () => engine.getPins(),
+  residents: () => (engine.state.residents || []).map((r) => ({ ...r, history: [...(r.history || [])] })),
+  projectTile: (u, v) => renderer.projectTile(u, v, engine.town),
+  lastImpact: () => (lastImpact ? { deltas: { ...lastImpact.deltas }, source: lastImpact.source } : null),
   openPin: (pinId) => engine.openPin(pinId),
   closePin: () => engine.closePin('dismiss'),
   spawnPin: (cardId) => engine.spawnCardPin(cardId),
@@ -208,5 +255,18 @@ window.__AS = {
     })),
     activePulses: renderer.pulses.length,
     pulses: renderer.pulses.map((p) => ({ u: p.u, v: p.v, tone: p.tone })),
+    residents: (engine.state.residents || []).map((r) => ({
+      id: r.id,
+      name: r.name,
+      job: r.job,
+      status: r.status,
+      situation: r.situation,
+      u: r.u,
+      v: r.v,
+      placeName: r.placeName,
+      historyCount: (r.history || []).length,
+    })),
+    residentStats: { ...(engine.state.residentStats || {}) },
+    activeHeadline: headlineLayer.getActiveState(),
   }),
 };

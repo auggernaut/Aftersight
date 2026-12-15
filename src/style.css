@@ -290,6 +290,141 @@ body,
   }
 }
 
+/* Map-anchored local-news headlines & resident chips */
+.headline-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 26;
+  overflow: hidden;
+}
+
+.map-headline {
+  --hl-accent: #56d6a6;
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: inline-flex;
+  align-items: flex-start;
+  gap: 7px;
+  max-width: min(440px, calc(100vw - 28px));
+  padding: 7px 11px;
+  border-radius: 12px;
+  background: rgba(13, 45, 51, 0.94);
+  backdrop-filter: blur(8px);
+  color: #f8f6ef;
+  font-size: 12.5px;
+  line-height: 1.32;
+  border: 1px solid rgba(255, 251, 239, 0.16);
+  box-shadow: 0 8px 22px rgba(10, 22, 28, 0.34);
+  pointer-events: none;
+  will-change: transform, opacity;
+  animation: headlinePop 0.18s ease-out;
+  transition: opacity 0.22s ease;
+}
+
+.map-headline.fade-out {
+  opacity: 0;
+}
+
+.map-headline.headline-kind-resident {
+  --hl-accent: #ffe08a;
+}
+
+.map-headline.headline-status-thriving {
+  --hl-accent: #3fd09b;
+}
+
+.map-headline.headline-status-struggling {
+  --hl-accent: #ff8c5a;
+}
+
+.map-headline.headline-status-left {
+  --hl-accent: #ff6e66;
+}
+
+.map-headline.headline-kind-milestone {
+  --hl-accent: #ffd966;
+  background: linear-gradient(135deg, rgba(22, 90, 70, 0.96), rgba(16, 66, 62, 0.96));
+  font-weight: 600;
+}
+
+.map-headline.headline-kind-expire,
+.map-headline.headline-kind-delayed {
+  --hl-accent: #f0b44c;
+}
+
+.map-headline.headline-kind-deficit {
+  --hl-accent: #ff7c70;
+}
+
+.map-headline.headline-kind-inspect {
+  --hl-accent: #ffe08a;
+  background: rgba(16, 52, 59, 0.96);
+}
+
+.hl-dot {
+  flex: 0 0 7px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  margin-top: 5px;
+  background: var(--hl-accent);
+  box-shadow: 0 0 0 2px rgba(255, 251, 239, 0.14);
+}
+
+.hl-text {
+  display: inline;
+}
+
+.hl-name {
+  font-weight: 700;
+  color: #fff8de;
+}
+
+.hl-meta {
+  color: rgba(255, 251, 239, 0.72);
+  font-weight: 500;
+}
+
+.hl-sep {
+  color: rgba(255, 251, 239, 0.52);
+}
+
+.hl-body {
+  color: #f8f6ef;
+}
+
+.hl-tail {
+  position: absolute;
+  left: 50%;
+  bottom: -6px;
+  width: 0;
+  height: 0;
+  transform: translateX(calc(-50% + var(--tail-x, 0px)));
+  border-left: 6px solid transparent;
+  border-right: 6px solid transparent;
+  border-top: 6px solid rgba(13, 45, 51, 0.94);
+  filter: drop-shadow(0 2px 2px rgba(10, 22, 28, 0.25));
+}
+
+.map-headline.headline-kind-milestone .hl-tail {
+  border-top-color: rgba(18, 74, 64, 0.96);
+}
+
+.map-headline.no-tail .hl-tail {
+  display: none;
+}
+
+@keyframes headlinePop {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
 /* Leader line tying choice sheet to its map anchor */
 .pin-leader {
   position: fixed;
@@ -614,8 +749,7 @@ body,
 .hud-floater {
   position: absolute;
   left: 50%;
-  top: 100%;
-  margin-top: 4px;
+  top: calc(100% + 10px);
   transform: translateX(-50%);
   pointer-events: none;
   font-size: 11px;
@@ -656,19 +790,19 @@ body,
 @keyframes hudFloat {
   0% {
     opacity: 0;
-    transform: translate(-50%, 6px) scale(0.92);
+    transform: translate(-50%, 0px) scale(0.92);
   }
   16% {
     opacity: 1;
-    transform: translate(-50%, 0) scale(1);
+    transform: translate(-50%, 2px) scale(1);
   }
   75% {
     opacity: 1;
-    transform: translate(-50%, -10px) scale(1);
+    transform: translate(-50%, 8px) scale(1);
   }
   100% {
     opacity: 0;
-    transform: translate(-50%, -18px) scale(0.96);
+    transform: translate(-50%, 14px) scale(0.96);
   }
 }
 
@@ -1241,6 +1375,24 @@ body,
   .camera { right: 8px; bottom: 12px; flex-direction: row; }
   #app:has(.decision-card) .camera { display: none; }
   .toast-stack { top: calc(max(10px, env(safe-area-inset-top)) + 73px); }
+  .map-headline {
+    max-width: min(336px, calc(100vw - 20px));
+    padding: 6px 10px;
+    font-size: 11.5px;
+    line-height: 1.3;
+    border-radius: 10px;
+  }
+  .hl-dot {
+    width: 6px;
+    height: 6px;
+    flex-basis: 6px;
+    margin-top: 4px;
+  }
+  .hud-floater {
+    top: calc(100% + 7px);
+    font-size: 9.5px;
+    padding: 1.5px 5px;
+  }
   .menu-popover { top: calc(max(10px, env(safe-area-inset-top)) + 43px); }
 
   .hud {
