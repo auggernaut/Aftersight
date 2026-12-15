@@ -72,6 +72,7 @@ export class TownRenderer {
     this.pinchStartDist = 0;
     this.pinchStartZoom = 1;
     this.movedDuringTap = false;
+    this.multiTouchGesture = false;
 
     this.bindEvents();
     this.resize();
@@ -302,7 +303,23 @@ export class TownRenderer {
 
   bindEvents() {
     const el = this.stageEl;
+    const resetGestureState = () => {
+      this.dragStart = null;
+      this.pinchStartDist = 0;
+      this.movedDuringTap = false;
+      this.multiTouchGesture = false;
+    };
+    const anchorPinch = () => {
+      const pts = [...this.pointers.values()];
+      this.pinchStartDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+      this.pinchStartZoom = this.zoom;
+    };
+
     window.addEventListener('resize', () => this.resize());
+    window.addEventListener('blur', () => {
+      this.pointers.clear();
+      resetGestureState();
+    });
 
     el.addEventListener('pointerdown', (e) => {
       try {
@@ -310,8 +327,10 @@ export class TownRenderer {
       } catch {
         // Ignore capture failures on synthetic events
       }
+      if (this.pointers.size === 0) {
+        resetGestureState();
+      }
       this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-      this.movedDuringTap = false;
 
       if (this.pointers.size === 1) {
         const pinEl = e.target && typeof e.target.closest === 'function' ? e.target.closest('.map-pin') : null;
@@ -320,12 +339,16 @@ export class TownRenderer {
           this.cameraTarget = null;
         }
         this.dragStart = { x: e.clientX, y: e.clientY, panX: this.panX, panY: this.panY, pinId };
-      } else if (this.pointers.size === 2) {
+      } else {
         this.cameraTarget = null;
         this.movedDuringTap = true;
-        const pts = [...this.pointers.values()];
-        this.pinchStartDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
-        this.pinchStartZoom = this.zoom;
+        this.multiTouchGesture = true;
+        this.dragStart = null;
+        if (this.pointers.size === 2) {
+          anchorPinch();
+        } else {
+          this.pinchStartDist = 0;
+        }
       }
     });
 
@@ -345,13 +368,18 @@ export class TownRenderer {
           this.panX = this.dragStart.panX + dx;
           this.panY = this.dragStart.panY + dy;
         }
-      } else if (this.pointers.size === 2 && this.pinchStartDist > 0) {
+      } else if (this.pointers.size === 2) {
         this.movedDuringTap = true;
         this.cameraTarget = null;
         this.hasManualCamera = true;
         const pts = [...this.pointers.values()];
         const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
-        if (dist > 0) {
+        if (this.pinchStartDist <= 0) {
+          if (dist > 0) {
+            this.pinchStartDist = dist;
+            this.pinchStartZoom = this.zoom;
+          }
+        } else if (dist > 0) {
           this.zoomBy(
             (this.pinchStartZoom * dist) / (this.pinchStartDist * this.zoom),
             (pts[0].x + pts[1].x) / 2,
@@ -362,11 +390,31 @@ export class TownRenderer {
     });
 
     const endPointer = (e) => {
-      const wasSingleTap = e.type === 'pointerup' && this.pointers.size === 1 && !this.movedDuringTap;
+      if (!this.pointers.has(e.pointerId)) return;
+      const wasSingleTap =
+        e.type === 'pointerup' &&
+        this.pointers.size === 1 &&
+        !this.movedDuringTap &&
+        !this.multiTouchGesture;
       const tappedPinId = this.dragStart?.pinId || null;
       this.pointers.delete(e.pointerId);
-      if (this.pointers.size < 2) this.pinchStartDist = 0;
-      if (this.pointers.size === 0) this.dragStart = null;
+
+      if (this.pointers.size === 0) {
+        resetGestureState();
+      } else if (this.pointers.size === 1) {
+        this.pinchStartDist = 0;
+        const [rem] = this.pointers.values();
+        this.dragStart = { x: rem.x, y: rem.y, panX: this.panX, panY: this.panY, pinId: null };
+        if (this.multiTouchGesture) {
+          this.movedDuringTap = true;
+        }
+      } else if (this.pointers.size === 2) {
+        this.dragStart = null;
+        anchorPinch();
+      } else {
+        this.dragStart = null;
+        this.pinchStartDist = 0;
+      }
 
       if (wasSingleTap) {
         if (tappedPinId) {
