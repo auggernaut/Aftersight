@@ -137,7 +137,7 @@ export class HudView {
       if (!item) continue;
       const val = Math.round(raw);
       if (val === 0) continue;
-      this.spawnFloater(item, key, val > 0 ? `+${val}` : `${val}`, val > 0 ? 'pos' : 'neg', source);
+      this.spawnFloater(item, key, val > 0 ? `+${val}` : `${val}`, val > 0 ? 'pos' : 'neg', source, val);
     }
 
     if (typeof deltas.treasury === 'number' && deltas.treasury !== 0) {
@@ -145,7 +145,7 @@ export class HudView {
       const val = Math.round(deltas.treasury * 10) / 10;
       if (item && val !== 0) {
         const label = val > 0 ? `+$${Math.abs(val)}M` : `-$${Math.abs(val)}M`;
-        this.spawnFloater(item, 'treasury', label, val > 0 ? 'pos' : 'neg', source);
+        this.spawnFloater(item, 'treasury', label, val > 0 ? 'pos' : 'neg', source, val);
         clearTimeout(this.flashTimer);
         item.classList.remove('flash-gain', 'flash-spend');
         void item.offsetWidth;
@@ -157,13 +157,14 @@ export class HudView {
     }
   }
 
-  spawnFloater(hostEl, metric, text, sign, source) {
+  spawnFloater(hostEl, metric, text, sign, source, value = 0) {
     hostEl.querySelectorAll('.hud-floater').forEach((prev) => prev.remove());
     const el = document.createElement('span');
     el.className = `hud-floater ${sign}`;
     el.dataset.metric = metric;
     el.dataset.sign = sign;
     el.dataset.source = source;
+    el.dataset.value = String(value);
     el.textContent = text;
     hostEl.appendChild(el);
     setTimeout(() => {
@@ -171,22 +172,8 @@ export class HudView {
     }, 1550);
   }
 
-  showToast(message, kind = 'choice') {
-    const el = document.createElement('div');
-    el.className = `toast toast-${kind}`;
-    el.textContent = message;
-    this.toastStack.appendChild(el);
-
-    // Keep max 2 toasts on screen so canvas stays unobstructed
-    while (this.toastStack.children.length > 2) {
-      this.toastStack.firstChild.remove();
-    }
-
-    const duration = kind === 'milestone' ? 5500 : 3800;
-    setTimeout(() => {
-      el.classList.add('fade-out');
-      setTimeout(() => el.remove(), 350);
-    }, duration);
+  showToast() {
+    // Banner toasts are folded into map-anchored headlines (HeadlineLayer).
   }
 
   showLotTip(tile, clientX, clientY) {

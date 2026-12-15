@@ -68,7 +68,17 @@ function runOne(policy, seed) {
   const engine = new GameEngine({});
   engine.newGame(202603 + seed);
   const s0Own = engine.state.forces.localOwnership;
-  const st = { minT: Infinity, finalT: 0, debtMonths: 0, everDebt: false, bands: {}, followups: 0, firstRed: null };
+  const st = {
+    minT: Infinity,
+    finalT: 0,
+    debtMonths: 0,
+    everDebt: false,
+    bands: {},
+    followups: 0,
+    firstRed: null,
+    residentEvents: 0,
+    residentsLeft: 0,
+  };
   for (const m of METERS) st.bands[m] = { red: 0, yellow: 0, green: 0 };
   for (let mo = 0; mo < MONTHS; mo++) {
     for (const pin of [...engine.state.pins]) {
@@ -89,6 +99,8 @@ function runOne(policy, seed) {
   }
   st.finalT = engine.state.treasury;
   st.followups = engine.state.followupsScheduled || 0;
+  st.residentEvents = engine.state.residentStats?.totalEvents || 0;
+  st.residentsLeft = engine.state.residentStats?.totalLeft || 0;
   return st;
 }
 
@@ -100,6 +112,9 @@ for (const policy of Object.keys(POLICIES)) {
   for (let i = 0; i < RUNS; i++) runs.push(runOne(policy, i + 1));
   const mins = runs.map((r) => r.minT), finals = runs.map((r) => r.finalT);
   const fups = runs.map((r) => r.followups);
+  const resEvts = runs.map((r) => r.residentEvents);
+  const resLeft = runs.map((r) => r.residentsLeft);
+  const anyLeftShare = runs.filter((r) => r.residentsLeft > 0).length / RUNS;
   const debtShare = runs.filter((r) => r.everDebt).length / RUNS;
   const debtTime = runs.reduce((a, r) => a + r.debtMonths, 0) / (RUNS * MONTHS);
   const reds = runs.filter((r) => r.firstRed !== null);
@@ -107,6 +122,23 @@ for (const policy of Object.keys(POLICIES)) {
   console.log('treasury min-over-run: min ' + fmt(Math.min(...mins)) + ' / median ' + fmt(q(mins, 0.5)) + ' / max ' + fmt(Math.max(...mins)));
   console.log('treasury final:        min ' + fmt(Math.min(...finals)) + ' / median ' + fmt(q(finals, 0.5)) + ' / max ' + fmt(Math.max(...finals)));
   console.log('runs ever in debt: ' + Math.round(debtShare * 100) + '%   share of months in debt: ' + Math.round(debtTime * 100) + '%   follow-ups scheduled (median): ' + fmt(q(fups, 0.5)));
+  console.log(
+    'residents: events median ' +
+      fmt(q(resEvts, 0.5)) +
+      ' (range ' +
+      Math.min(...resEvts) +
+      '..' +
+      Math.max(...resEvts) +
+      ')   left median ' +
+      fmt(q(resLeft, 0.5)) +
+      ' (range ' +
+      Math.min(...resLeft) +
+      '..' +
+      Math.max(...resLeft) +
+      ', ' +
+      Math.round(anyLeftShare * 100) +
+      '% of runs >=1 left)',
+  );
   console.log('runs with a HUD meter in red (ownership only once below its start): ' + Math.round(reds.length / RUNS * 100) + '%' + (reds.length ? '   median first red: month ' + q(reds.map((r) => r.firstRed), 0.5) : ''));
   for (const m of METERS) {
     const t = runs.reduce((a, r) => ({ red: a.red + r.bands[m].red, yellow: a.yellow + r.bands[m].yellow, green: a.green + r.bands[m].green }), { red: 0, yellow: 0, green: 0 });

@@ -51,7 +51,7 @@ export function canAffordOption(state, option) {
 
 export function createInitialState(seed = 202603) {
   return {
-    version: 5,
+    version: 6,
     seed,
     month: 0, // months elapsed since Mar 2026
     population: 11800,
@@ -81,6 +81,20 @@ export function createInitialState(seed = 202603) {
     nextPinMonth: 1,
     pins: [],
     pinSeq: 1,
+    residents: [],
+    residentStreaks: {
+      jobsRed: 0,
+      wealthRed: 0,
+      moodRed: 0,
+      waterRed: 0,
+      debtDeep: 0,
+      recoveryGreen: 0,
+    },
+    residentStats: {
+      totalEvents: 0,
+      totalLeft: 0,
+      lastDriftMonth: -5,
+    },
   };
 }
 
@@ -130,24 +144,35 @@ export function softLoss(cur, d) {
 }
 
 export function applyForceDeltas(state, deltas) {
-  if (!deltas) return;
+  const applied = {};
+  if (!deltas) return applied;
   for (const key of FORCE_KEYS) {
     if (typeof deltas[key] === 'number') {
+      const before = state.forces[key];
       let d = deltas[key];
       // Diminishing returns near the ceiling so top bars stay earned, not pegged at 100 in year 2
-      if (d > 0 && state.forces[key] > 84) d *= 0.30;
-      else if (d > 0 && state.forces[key] > 72) d *= 0.55;
-      else if (d < 0 && key !== 'corporatePresence') d = softLoss(state.forces[key], d);
-      state.forces[key] = clamp(state.forces[key] + d, 0, 100);
+      if (d > 0 && before > 84) d *= 0.30;
+      else if (d > 0 && before > 72) d *= 0.55;
+      else if (d < 0 && key !== 'corporatePresence') d = softLoss(before, d);
+      const after = clamp(before + d, 0, 100);
+      state.forces[key] = after;
+      const diff = +(after - before).toFixed(2);
+      if (diff !== 0) applied[key] = diff;
     }
   }
   if (typeof deltas.population === 'number') {
-    state.population = Math.max(4200, Math.min(42000, Math.round(state.population + deltas.population)));
+    const before = state.population;
+    state.population = Math.max(4200, Math.min(42000, Math.round(before + deltas.population)));
+    const diff = state.population - before;
+    if (diff !== 0) applied.population = diff;
   }
   if (typeof deltas.treasury === 'number') {
-    const cur = typeof state.treasury === 'number' ? state.treasury : 12;
-    state.treasury = clamp(+(cur + deltas.treasury).toFixed(2), TREASURY_MIN, TREASURY_MAX);
+    const before = typeof state.treasury === 'number' ? state.treasury : 12;
+    state.treasury = clamp(+(before + deltas.treasury).toFixed(2), TREASURY_MIN, TREASURY_MAX);
+    const diff = +(state.treasury - before).toFixed(2);
+    if (diff !== 0) applied.treasury = diff;
   }
+  return applied;
 }
 
 export function computeVitality(state) {

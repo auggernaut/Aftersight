@@ -23,6 +23,15 @@ export const CARDS = [
         effects: { treasury: 13, jobs: 9, corporatePresence: 28, energyWater: -12, trust: -8, wealthSpread: -4, population: 650 },
         setFlags: ['dcApproved', 'keystoneOnRidge', 'dcRiverCooling', 'dcGasTurbines'],
         toast: 'Bulldozers roll onto Cedar Ridge. Keystone breaks ground.',
+        residents: [
+          {
+            who: 'priya',
+            job: 'Keystone ridge tech',
+            status: 'staying',
+            line: 'Took a night-shift cooling tech job up on Cedar Ridge.',
+            headline: 'Priya took a night-shift tech job up at the new Keystone ridge campus.',
+          },
+        ],
         delayed: [
           {
             months: 9,
@@ -44,6 +53,14 @@ export const CARDS = [
         effects: { treasury: -2, trust: 6, localOwnership: 4, jobs: -3, mood: 2 },
         setFlags: ['demandedKeystoneTerms'],
         toast: 'You send Keystone back to the drawing board on water, power, and equity.',
+        residents: [
+          {
+            who: 'priya',
+            status: 'staying',
+            line: 'Holding off on ridge applications while Town Hall negotiates terms.',
+            headline: 'Priya stayed on remote work while Town Hall sent Keystone back on water and equity.',
+          },
+        ],
         delayed: [
           {
             months: 3,
@@ -60,6 +77,14 @@ export const CARDS = [
         effects: { trust: 5, energyWater: 5, jobs: -6, mood: -2 },
         setFlags: ['keystoneLeft'],
         toast: 'Keystone packs up its plans. Cedar Ridge stays quiet.',
+        residents: [
+          {
+            who: 'dale',
+            status: 'struggling',
+            line: 'Lost two expected ridge-supply freight runs when Keystone left.',
+            headline: 'Dale lost two ridge-supply runs after Keystone packed up its plans.',
+          },
+        ],
         delayed: [
           {
             months: 10,
@@ -90,6 +115,16 @@ export const CARDS = [
         effects: { treasury: 5, jobs: 6, localOwnership: 9, corporatePresence: 20, energyWater: -3, trust: 4, wealthSpread: 4, mood: 3, population: 700 },
         setFlags: ['dcApproved', 'keystoneOnRidge', 'dcClosedLoop', 'dcSolarPowered', 'equityDeal'],
         toast: 'Clean-powered campus approved—with the valley holding 4% equity.',
+        residents: [
+          {
+            who: 'priya',
+            job: 'Keystone ridge tech',
+            status: 'thriving',
+            protected: true,
+            line: 'Runs cooling controls on the solar ridge campus, ten minutes from home.',
+            headline: 'Priya started on the Cedar Ridge solar campus, ten minutes from her porch.',
+          },
+        ],
         delayed: [
           {
             months: 11,
@@ -107,6 +142,16 @@ export const CARDS = [
         effects: { treasury: -4, jobs: 4, localOwnership: 14, corporatePresence: 20, energyWater: -3, trust: 1, mood: -5, population: 500 },
         setFlags: ['dcApproved', 'keystoneOnRidge', 'dcClosedLoop', 'dcSolarPowered', 'equityDeal', 'bigEquity'],
         toast: 'Cedar Valley trades short-term tax receipts for an 8% ownership stake.',
+        residents: [
+          {
+            who: 'priya',
+            job: 'Keystone ridge tech',
+            status: 'staying',
+            protected: true,
+            line: 'Landed a ridge tech shift, though Maple Ave. road repairs wait another year.',
+            headline: 'Priya landed a ridge tech job while Maple Ave. waits on road repairs.',
+          },
+        ],
         delayed: [
           {
             months: 8,
@@ -130,6 +175,14 @@ export const CARDS = [
         effects: { trust: 5, energyWater: 5, jobs: -5, mood: -2 },
         setFlags: ['keystoneLeft'],
         toast: 'Negotiations end. Keystone moves on to the next county.',
+        residents: [
+          {
+            who: 'dale',
+            status: 'struggling',
+            line: 'Trimmed his weekly freight hours after Keystone moved to the next county.',
+            headline: 'Dale trimmed his freight hours after Keystone walked away from Cedar Ridge.',
+          },
+        ],
       },
     ],
   },
@@ -230,6 +283,16 @@ export const CARDS = [
         effects: { treasury: -11, localOwnership: 11, trust: 5, mood: 4, wealthSpread: 3, energyWater: -5, population: 350 },
         setFlags: ['coopCompute'],
         toast: 'Volunteers and electricians begin fitting out the Co-op Compute Commons.',
+        residents: [
+          {
+            who: 'priya',
+            job: 'co-op rack engineer',
+            status: 'thriving',
+            protected: true,
+            line: 'Left remote work to wire the rail-shed compute co-op at a pay cut.',
+            headline: 'Priya left remote work to wire the rail-shed compute co-op at a pay cut.',
+          },
+        ],
         delayed: [
           {
             months: 10,
@@ -247,6 +310,15 @@ export const CARDS = [
         effects: { treasury: -4, localOwnership: 6, trust: 3, mood: 2, energyWater: -2 },
         setFlags: ['coopComputeSmall'],
         toast: 'A tidy cluster of open-source racks hums beneath the library.',
+        residents: [
+          {
+            who: 'jaylen',
+            job: 'library rack helper',
+            status: 'staying',
+            line: 'Picks up ten hours a week tending open-source racks under the library.',
+            headline: 'Jaylen picked up ten hours a week tending the library basement racks.',
+          },
+        ],
         delayed: [
           {
             months: 10,
@@ -262,6 +334,14 @@ export const CARDS = [
         hint: 'Preserves cash, leaves AI infrastructure to outside platforms',
         effects: { localOwnership: -6, trust: -4, corporatePresence: 6 },
         toast: 'The rail shed stays padlocked. Residents rent AI tools from outside platforms.',
+        residents: [
+          {
+            who: 'mei',
+            status: 'struggling',
+            line: 'Paying higher outside software fees to keep her Main Street register running.',
+            headline: 'Mei stayed on pricier outside software plans after the rail shed stayed closed.',
+          },
+        ],
       },
     ],
   },
@@ -285,6 +365,14 @@ export const CARDS = [
         effects: { treasury: 1, mood: 4, corporatePresence: 12, trust: -6, localOwnership: -6 },
         setFlags: ['schoolAiData'],
         toast: 'Helix tablets arrive at Cedar Valley High.',
+        residents: [
+          {
+            who: 'jaylen',
+            status: 'struggling',
+            line: 'Finishes math faster on a Helix tablet, though his essays are logged off-site.',
+            headline: 'Jaylen got a free Helix tablet at school while his study logs go out of state.',
+          },
+        ],
         delayed: [
           {
             months: 8,
@@ -301,6 +389,14 @@ export const CARDS = [
         effects: { treasury: -6, localOwnership: 6, trust: 6, mood: -2, wealthSpread: 3, population: 300 },
         setFlags: ['schoolLocalAi'],
         toast: 'Teachers and parents launch Cedar Valley’s open-source tutoring lab.',
+        residents: [
+          {
+            who: 'jaylen',
+            status: 'thriving',
+            line: 'Uses open-source tutors on town racks, though his afternoon classes got bigger.',
+            headline: 'Jaylen moved onto Cedar Valley High’s local AI tutors as class sizes stretched.',
+          },
+        ],
         delayed: [
           {
             months: 8,
@@ -316,6 +412,14 @@ export const CARDS = [
         hint: 'Zero extra cost and strong privacy; families worry kids fall behind',
         effects: { trust: 3, mood: -2, jobs: -5 },
         toast: 'Cedar Valley High commits to paper, chalkboards, and small seminars.',
+        residents: [
+          {
+            who: 'jaylen',
+            status: 'staying',
+            line: 'Stays after school in paper study hall at Cedar Valley High.',
+            headline: 'Jaylen stayed in screen-free classes at Cedar Valley High.',
+          },
+        ],
       },
     ],
   },
@@ -339,6 +443,16 @@ export const CARDS = [
         effects: { treasury: -10, localOwnership: 10, jobs: -3, wealthSpread: 7, trust: 6, mood: 4, population: 450 },
         setFlags: ['robotCrewsCoop'],
         toast: 'Local trades form a worker-owned robot co-op at the Mill St. yard.',
+        residents: [
+          {
+            who: 'dale',
+            job: 'co-op rig driver',
+            status: 'struggling',
+            protected: true,
+            line: 'Drives for the freight and robot co-op now, at half his old pay.',
+            headline: 'Dale’s route got automated. He drives for the co-op now, at half the pay.',
+          },
+        ],
         delayed: [
           {
             months: 9,
@@ -355,6 +469,15 @@ export const CARDS = [
         effects: { treasury: 4, jobs: -14, corporatePresence: 18, wealthSpread: -12, trust: -11, mood: -8 },
         setFlags: ['robotCrewsCorp'],
         toast: 'Keystone Automation opens a gated robot yard on Mill Street.',
+        residents: [
+          {
+            who: 'dale',
+            job: 'laid-off trucker',
+            status: 'struggling',
+            line: 'Parked his rig after corporate robot crews took over valley hauls.',
+            headline: 'Dale lost his regular hauling run after corporate robot crews moved onto Mill Street.',
+          },
+        ],
         delayed: [
           {
             months: 5,
@@ -371,6 +494,16 @@ export const CARDS = [
         effects: { jobs: 4, trust: 3, wealthSpread: -5, mood: -2, population: -200 },
         setFlags: ['robotBan'],
         toast: 'Town permits require human-only crews. Building costs stay steep.',
+        residents: [
+          {
+            who: 'dale',
+            job: 'local freight trucker',
+            status: 'staying',
+            protected: true,
+            line: 'Kept his timber routes under the bot ban, though fewer builds are starting.',
+            headline: 'Dale kept his lumber routes under the bot ban, with fewer jobs on the board.',
+          },
+        ],
       },
     ],
   },
@@ -395,6 +528,16 @@ export const CARDS = [
         setFlags: ['strikeResolved', 'robotCrewsCoop'],
         clearFlags: ['unionStrike'],
         toast: 'The picket lines fold into a worker-owned robotics guild.',
+        residents: [
+          {
+            who: 'dale',
+            job: 'co-op rig operator',
+            status: 'staying',
+            protected: true,
+            line: 'Traded his picket sign for a bay in the Mill Street robotics guild.',
+            headline: 'Dale folded his picket sign and joined the Mill Street robot co-op.',
+          },
+        ],
       },
       {
         id: 'modest_severance',
@@ -403,6 +546,15 @@ export const CARDS = [
         effects: { trust: -2, wealthSpread: 2, mood: -2, jobs: -6 },
         setFlags: ['strikeResolved'],
         toast: 'Workers accept six months of bridge pay and clear the ridge road.',
+        residents: [
+          {
+            who: 'dale',
+            job: 'temp driver',
+            status: 'struggling',
+            line: 'Stretching six months of bridge pay while looking for steady hauls.',
+            headline: 'Dale took six months of severance pay and cleared off Ridge Road.',
+          },
+        ],
       },
       {
         id: 'clear_road',
@@ -411,6 +563,15 @@ export const CARDS = [
         effects: { treasury: 2, trust: -18, mood: -15, corporatePresence: 10, wealthSpread: -8 },
         setFlags: ['strikeResolved', 'unionStrike'],
         toast: 'Flashing lights on Main Street. Neighbors stop speaking to Town Hall.',
+        residents: [
+          {
+            who: 'dale',
+            job: 'former trucker',
+            status: 'left',
+            line: 'Put Elmwood Duplex up for sale after police broke the picket line.',
+            headline: 'Dale put Elmwood Duplex up for sale after police cleared the picket line.',
+          },
+        ],
       },
     ],
   },
@@ -431,6 +592,15 @@ export const CARDS = [
         effects: { treasury: -2, energyWater: 10, trust: 5, mood: 4, jobs: -4, corporatePresence: -6 },
         setFlags: ['farmWaterProtected'],
         toast: 'River gauges stabilize. Valley orchards keep their irrigation.',
+        residents: [
+          {
+            who: 'tessa',
+            status: 'thriving',
+            protected: true,
+            line: 'Bottomland peach rows stayed green under protected river draws.',
+            headline: 'Tessa kept her east-bank irrigation wells running through August.',
+          },
+        ],
       },
       {
         id: 'split_drip',
@@ -439,6 +609,15 @@ export const CARDS = [
         effects: { treasury: -6, energyWater: 8, localOwnership: 4, wealthSpread: 3, mood: -2 },
         setFlags: ['farmWaterProtected'],
         toast: 'Sensor-guided drip lines cut farm water use in half.',
+        residents: [
+          {
+            who: 'tessa',
+            status: 'staying',
+            protected: true,
+            line: 'Laid smart drip lines across the bottomland and carries a pipe loan.',
+            headline: 'Tessa installed smart drip lines on the bottomland, halving her water draw.',
+          },
+        ],
         delayed: [
           {
             months: 9,
@@ -455,6 +634,14 @@ export const CARDS = [
         effects: { treasury: 5, energyWater: -16, trust: -12, mood: -9, wealthSpread: -7, corporatePresence: 10 },
         setFlags: ['farmsCutOff'],
         toast: 'East-bank orchards turn brown as collector wells divert uphill.',
+        residents: [
+          {
+            who: 'tessa',
+            status: 'struggling',
+            line: 'Lost half the east-bank peach crop when river wells diverted uphill.',
+            headline: 'Tessa lost half her peach harvest after collector wells diverted to the ridge.',
+          },
+        ],
         delayed: [
           {
             months: 9,
@@ -483,6 +670,16 @@ export const CARDS = [
         effects: { treasury: -8, mood: 7, trust: 6, jobs: 6, localOwnership: 6, wealthSpread: 4, energyWater: -2, population: 300 },
         setFlags: ['makersGuild'],
         toast: 'Displaced machinists open a bustling repair & solar-fitting guild.',
+        residents: [
+          {
+            who: 'dale',
+            job: 'guild solar fitter',
+            status: 'thriving',
+            protected: true,
+            line: 'Rebuilds inverters and solar racks at the Mill Street Makers Guild.',
+            headline: 'Dale moved from long-haul trucking to fitting solar racks at the Makers Guild.',
+          },
+        ],
         delayed: [
           {
             months: 10,
@@ -505,6 +702,15 @@ export const CARDS = [
         hint: 'Zero town cost; erodes hope and empties porches',
         effects: { mood: -13, trust: -13, wealthSpread: -9, population: -550 },
         toast: 'Three families on Maple Street pack moving vans before spring.',
+        residents: [
+          {
+            who: 'dale',
+            job: 'former trucker',
+            status: 'left',
+            line: 'Loaded a moving van on Elmwood Street and headed for the interstate.',
+            headline: 'Dale packed a moving van on Elmwood Street and left Cedar Valley for work.',
+          },
+        ],
       },
     ],
   },
@@ -572,6 +778,16 @@ export const CARDS = [
         effects: { treasury: -9, mood: 9, trust: 6, localOwnership: 5, wealthSpread: 4, energyWater: -2, population: 350 },
         setFlags: ['hybridClinic'],
         toast: 'The Valley Healing Clinic opens with nurses, counselors, and open AI tools.',
+        residents: [
+          {
+            who: 'rosa',
+            job: 'lead clinic nurse',
+            status: 'struggling',
+            protected: true,
+            line: 'Helped open the expanded hybrid clinic and is already pulling double shifts.',
+            headline: 'Rosa helped launch the expanded clinic and is already working double shifts.',
+          },
+        ],
         delayed: [
           {
             months: 10,
@@ -588,6 +804,15 @@ export const CARDS = [
         effects: { treasury: 2, mood: 2, corporatePresence: 10, trust: -6 },
         setFlags: ['aiOnlyClinic'],
         toast: 'Glowing Helix Wellness kiosks open on Cross Avenue.',
+        residents: [
+          {
+            who: 'rosa',
+            job: 'part-time nurse',
+            status: 'struggling',
+            line: 'Cut to two days a week after automated kiosks took over clinic intake.',
+            headline: 'Rosa’s clinic hours got cut in half after AI therapy kiosks opened downtown.',
+          },
+        ],
         delayed: [
           {
             months: 10,
@@ -604,6 +829,14 @@ export const CARDS = [
         effects: { treasury: -4, mood: 4, energyWater: 3, trust: -2 },
         setFlags: ['parksAndSports'],
         toast: 'Evening soccer lights and walking paths bring neighbors outside.',
+        residents: [
+          {
+            who: 'jaylen',
+            status: 'thriving',
+            line: 'Plays pick-up soccer under the new evening lights near the clinic.',
+            headline: 'Jaylen joined the evening soccer league over by the clinic park.',
+          },
+        ],
       },
     ],
   },
@@ -661,6 +894,16 @@ export const CARDS = [
         effects: { treasury: -8, mood: 6, wealthSpread: 6, localOwnership: 7, trust: 5, energyWater: -2, population: 300 },
         setFlags: ['coopMarket'],
         toast: 'Colorful awnings return to Main Street as the Co-op Market opens.',
+        residents: [
+          {
+            who: 'mei',
+            job: 'co-op market vendor',
+            status: 'thriving',
+            protected: true,
+            line: 'Locked in a rent-capped Main Street stall with steady Friday foot traffic.',
+            headline: 'Mei kept her Main Street counter open under the new co-op market rent cap.',
+          },
+        ],
         delayed: [
           {
             months: 10,
@@ -677,6 +920,14 @@ export const CARDS = [
         effects: { treasury: 3, wealthSpread: 4, jobs: 3, corporatePresence: -6, mood: -4 },
         setFlags: ['curbFeeActive'],
         toast: 'Curb fees fund Main Street sidewalks and slow down highway vans.',
+        residents: [
+          {
+            who: 'mei',
+            status: 'staying',
+            line: 'Lunch foot traffic returned once curb fees slowed interstate delivery vans.',
+            headline: 'Mei saw walk-in lunch orders pick up once curb fees slowed highway vans.',
+          },
+        ],
       },
       {
         id: 'luxury_condos',
@@ -685,6 +936,15 @@ export const CARDS = [
         effects: { treasury: 6, population: 550, wealthSpread: -13, trust: -10, mood: -6, corporatePresence: 8 },
         setFlags: ['luxuryLofts'],
         toast: 'Outside developers buy up the corner block; longtime shopkeepers close.',
+        residents: [
+          {
+            who: 'mei',
+            job: 'former shop owner',
+            status: 'left',
+            line: 'Closed her Main Street storefront when the corner block rezoned to lofts.',
+            headline: 'Mei locked her Main Street storefront for good after the block went to luxury lofts.',
+          },
+        ],
         delayed: [
           {
             months: 10,
@@ -713,6 +973,14 @@ export const CARDS = [
         effects: { treasury: -6, wealthSpread: 10, mood: 8, trust: 6, localOwnership: 5, jobs: -3, population: 550 },
         setFlags: ['dividendActive'],
         toast: 'First Valley Dividend deposits land—cafés and shops pack out Friday night.',
+        residents: [
+          {
+            who: 'mei',
+            status: 'thriving',
+            line: 'Hired a Friday counter helper after monthly Valley Dividend checks started.',
+            headline: 'Mei hired a Friday helper after the first Valley Dividend checks landed.',
+          },
+        ],
       },
       {
         id: 'split_kids_trust',
@@ -721,6 +989,14 @@ export const CARDS = [
         effects: { treasury: -5, wealthSpread: 7, localOwnership: 9, trust: 7, mood: -2, population: 650 },
         setFlags: ['dividendActive', 'kidsTrust'],
         toast: 'Cedar Valley charters both a modest dividend and a generational Kids’ Trust.',
+        residents: [
+          {
+            who: 'jaylen',
+            status: 'thriving',
+            line: 'Part of the first graduating class with a Cedar Valley Kids’ Compute Trust.',
+            headline: 'Jaylen’s class became the first in Cedar Valley with a Kids’ Compute Trust.',
+          },
+        ],
         delayed: [
           {
             months: 14,
@@ -735,6 +1011,14 @@ export const CARDS = [
         hint: 'Attracts outside commercial capital while widening the gap across town',
         effects: { treasury: 4, wealthSpread: -15, trust: -10, mood: -8, corporatePresence: 8 },
         toast: 'Large commercial holders celebrate; working households see little change.',
+        residents: [
+          {
+            who: 'rosa',
+            status: 'struggling',
+            line: 'Rent crept up again while large landowners collected the tax cut.',
+            headline: 'Rosa saw no relief on rent after the town cut taxes for major landowners.',
+          },
+        ],
       },
     ],
   },
@@ -755,6 +1039,16 @@ export const CARDS = [
         effects: { treasury: -9, energyWater: 9, localOwnership: 7, wealthSpread: 5, mood: 4, jobs: -3, population: 300 },
         setFlags: ['agriCoop'],
         toast: 'Greenhouses and solar field bots roll out across the east-bank orchards.',
+        residents: [
+          {
+            who: 'tessa',
+            job: 'co-op orchard grower',
+            status: 'thriving',
+            protected: true,
+            line: 'Shares solar weeding bots and a winter greenhouse with five river farms.',
+            headline: 'Tessa brought solar weeding bots onto the bottomland with the farmers’ co-op.',
+          },
+        ],
         delayed: [
           {
             months: 11,
@@ -771,6 +1065,15 @@ export const CARDS = [
         effects: { treasury: 4, jobs: -6, corporatePresence: 14, localOwnership: -10, wealthSpread: -8 },
         setFlags: ['agriCorp'],
         toast: 'Corporate harvesters take over the east-bank bottomland.',
+        residents: [
+          {
+            who: 'tessa',
+            job: 'contract grower',
+            status: 'struggling',
+            line: 'Leased half her east-bank acreage to the agritech syndicate to cover notes.',
+            headline: 'Tessa leased out half her bottomland acreage to the agritech conglomerate.',
+          },
+        ],
         delayed: [
           {
             months: 11,
@@ -786,6 +1089,14 @@ export const CARDS = [
         hint: 'No public loan needed; farms slowly lose ground to outside prices',
         effects: { energyWater: 2, wealthSpread: -4, mood: -1 },
         toast: 'Orchards keep their quiet rhythms, though margins stay razor-thin.',
+        residents: [
+          {
+            who: 'tessa',
+            status: 'struggling',
+            line: 'Still weeding every row by hand while seed and fuel bills climb.',
+            headline: 'Tessa kept farming without subsidies while seed and diesel costs crept up.',
+          },
+        ],
       },
     ],
   },
@@ -861,6 +1172,15 @@ export const CARDS = [
         effects: { treasury: -10, wealthSpread: 9, trust: 7, mood: 6, localOwnership: 7, energyWater: -3, population: 600 },
         setFlags: ['landTrust'],
         toast: 'The Cedar Valley Land Trust buys its first dozen cottages for local families.',
+        residents: [
+          {
+            who: 'rosa',
+            status: 'thriving',
+            protected: true,
+            line: 'Closed on a permanently affordable land-trust cottage near the clinic.',
+            headline: 'Rosa closed on a permanently affordable land-trust cottage near the clinic.',
+          },
+        ],
         delayed: [
           {
             months: 11,
@@ -877,6 +1197,14 @@ export const CARDS = [
         effects: { treasury: 5, population: 800, wealthSpread: -13, trust: -10, energyWater: -8, mood: -6 },
         setFlags: ['luxurySubdivisions'],
         toast: 'Gated cul-de-sacs sprout up while longtime renters move away.',
+        residents: [
+          {
+            who: 'jaylen',
+            status: 'struggling',
+            line: 'Family rent jumped on Birch Lane as outside buyers bid up valley lots.',
+            headline: 'Jaylen’s family rent jumped as investor subdivisions broke ground outside town.',
+          },
+        ],
         delayed: [
           {
             months: 11,
@@ -892,6 +1220,15 @@ export const CARDS = [
         hint: 'No public spending; traps young locals out of homeownership',
         effects: { energyWater: 5, population: -350, mood: -6, wealthSpread: -6 },
         toast: 'No new homes go up; young graduates leave for neighboring towns.',
+        residents: [
+          {
+            who: 'jaylen',
+            job: 'recent grad',
+            status: 'left',
+            line: 'Moved downriver for an apartment after new building permits froze.',
+            headline: 'Jaylen left Cedar Valley after graduation because no starter rentals opened.',
+          },
+        ],
       },
     ],
   },
@@ -912,6 +1249,14 @@ export const CARDS = [
         effects: { treasury: -4, mood: 7, trust: 6, energyWater: 4, jobs: -2, corporatePresence: -4 },
         setFlags: ['noiseCapped'],
         toast: 'Earth berms and baffled fans hush Cedar Ridge by autumn.',
+        residents: [
+          {
+            who: 'priya',
+            status: 'thriving',
+            line: 'Sleeps with the Northside window open again behind the new acoustic berm.',
+            headline: 'Priya says the 2 a.m. ridge hum finally faded behind the acoustic berm.',
+          },
+        ],
       },
       {
         id: 'offer_buyouts',
@@ -920,6 +1265,14 @@ export const CARDS = [
         effects: { treasury: 2, trust: -4, mood: -4, population: -300, corporatePresence: 8 },
         setFlags: ['ridgeBuyouts'],
         toast: 'Ten families take buyout checks; their northside cottages go dark.',
+        residents: [
+          {
+            who: 'priya',
+            status: 'left',
+            line: 'Took Keystone’s buyout check and left Maple Ave. Porch House empty.',
+            headline: 'Priya took the Keystone buyout check and moved off Northside Block.',
+          },
+        ],
       },
       {
         id: 'dismiss_noise',
@@ -927,6 +1280,14 @@ export const CARDS = [
         hint: 'Keeps Keystone happy at zero cost; poisons civic trust',
         effects: { trust: -16, mood: -14, wealthSpread: -4 },
         toast: 'For-sale signs multiply below Cedar Ridge.',
+        residents: [
+          {
+            who: 'priya',
+            status: 'struggling',
+            line: 'Runs a box fan all night on Maple Ave. to drown out the ridge hum.',
+            headline: 'Priya called a realtor on Maple Ave. as the 2 a.m. ridge hum kept going.',
+          },
+        ],
       },
     ],
   },
@@ -1472,6 +1833,14 @@ export const CARDS = [
         hint: 'Zero town cost and full autonomy; youth club turnout quietly fades',
         effects: { corporatePresence: 6, mood: -6, trust: -2 },
         toast: 'Evening soccer fields thin out as more teens stay glued to glowing screens.',
+        residents: [
+          {
+            who: 'jaylen',
+            status: 'struggling',
+            line: 'Stopped coming to evening soccer and spends weeknights on chat apps.',
+            headline: 'Jaylen dropped out of evening soccer and spends weeknights on companion apps.',
+          },
+        ],
       },
       {
         id: 'afterschool_guilds',
@@ -1480,6 +1849,15 @@ export const CARDS = [
         effects: { treasury: -6, mood: 7, trust: 5, jobs: 4, energyWater: -2, population: 200 },
         setFlags: ['youthGuilds'],
         toast: 'Evening jam sessions, bike repair nights, and bot leagues pack the high school.',
+        residents: [
+          {
+            who: 'jaylen',
+            job: 'youth guild mentor',
+            status: 'thriving',
+            line: 'Leads Thursday bike-and-bot repair nights at the high school hangout.',
+            headline: 'Jaylen started leading Thursday bike-and-bot nights at the youth guild.',
+          },
+        ],
       },
       {
         id: 'open_family_filter',
@@ -2992,6 +3370,14 @@ export const CARDS = [
         setFlags: ['dcClosedLoop'],
         clearFlags: ['dcRiverCooling'],
         toast: 'Retrofit crews weld closed-loop chillers onto Cedar Ridge.',
+        residents: [
+          {
+            who: 'tessa',
+            status: 'staying',
+            line: 'Bottomland well levels steadied once Cedar Ridge went closed-loop.',
+            headline: 'Tessa’s south well recovered after Cedar Ridge switched to closed-loop chillers.',
+          },
+        ],
       },
       {
         id: 'pump_surcharge',
@@ -3006,6 +3392,14 @@ export const CARDS = [
         hint: 'Zero outlay & steadies wells; residents & farms take the hit',
         effects: { energyWater: 5, mood: -7, wealthSpread: -5, trust: -6 },
         toast: 'Sprinklers shut off across town so ridge towers keep humming.',
+        residents: [
+          {
+            who: 'tessa',
+            status: 'struggling',
+            line: 'Forced to shut off orchard sprinklers under the ridge water ration.',
+            headline: 'Tessa shut off her orchard sprinklers under the town water ration.',
+          },
+        ],
       },
     ],
   },
@@ -3065,6 +3459,15 @@ export const CARDS = [
         hint: 'Costs $7M + extra power load; keeps compute fully local',
         effects: { treasury: -7, localOwnership: 7, wealthSpread: 5, mood: 4, energyWater: -4 },
         toast: 'A second row of citizen-owned racks powers up in the rail shed.',
+        residents: [
+          {
+            who: 'priya',
+            job: 'co-op rack engineer',
+            status: 'thriving',
+            line: 'Brought a second bay of town-owned servers online in the rail shed.',
+            headline: 'Priya wired a second bay of citizen-owned racks in the rail shed.',
+          },
+        ],
       },
       {
         id: 'lease_overflow_cloud',
@@ -3079,6 +3482,14 @@ export const CARDS = [
         hint: 'Zero debt & high trust; small shops face slowdowns',
         effects: { trust: 4, jobs: -3, wealthSpread: -4, mood: -2 },
         toast: 'Clinics get daytime priority while local shops run batch jobs overnight.',
+        residents: [
+          {
+            who: 'mei',
+            status: 'staying',
+            line: 'Runs her Main Street inventory batch overnight while the clinic gets daytime racks.',
+            headline: 'Mei moved her shop inventory runs to overnight hours on the town racks.',
+          },
+        ],
       },
     ],
   },
@@ -3137,6 +3548,16 @@ export const CARDS = [
         hint: 'Costs $7M + diesel/charging draw; grows jobs & co-op pay',
         effects: { treasury: -7, jobs: 6, wealthSpread: 5, localOwnership: 5, energyWater: -3 },
         toast: 'A second worker-owned framing rig rolls out of Mill St. Depot.',
+        residents: [
+          {
+            who: 'dale',
+            job: 'co-op rig lead',
+            status: 'thriving',
+            protected: true,
+            line: 'Leads the second worker-owned framing rig out of Mill Street Depot.',
+            headline: 'Dale moved up to lead crew on the robot co-op’s second framing rig.',
+          },
+        ],
       },
       {
         id: 'take_county_bid',
@@ -3151,6 +3572,14 @@ export const CARDS = [
         hint: 'Zero debt & happy neighbors; crews miss out on outside wages',
         effects: { mood: 4, trust: 4, jobs: -4, wealthSpread: -3 },
         toast: 'Crews stay on Cedar Valley blocks; neighbors cheer, co-op margins stay lean.',
+        residents: [
+          {
+            who: 'dale',
+            status: 'staying',
+            line: 'Keeps steady local hours at the robot co-op, though margins stay lean.',
+            headline: 'Dale stayed on local valley crews at the robot co-op on lean pay.',
+          },
+        ],
       },
     ],
   },
@@ -3173,6 +3602,14 @@ export const CARDS = [
         hint: 'Costs $5M + payroll; restores parent trust & human review',
         effects: { treasury: -5, trust: 7, mood: 5, jobs: 3, wealthSpread: -2 },
         toast: 'Veteran teachers co-review AI feedback; parent meetings calm down.',
+        residents: [
+          {
+            who: 'jaylen',
+            status: 'thriving',
+            line: 'Gets quick AI study notes reviewed by human teachers at Cedar Valley High.',
+            headline: 'Jaylen’s classes kept local AI notes with veteran teachers auditing rubrics.',
+          },
+        ],
       },
       {
         id: 'opt_out_ai_grades',
@@ -3187,6 +3624,14 @@ export const CARDS = [
         hint: 'Strong privacy & zero spend; teacher burnout & slower feedback',
         effects: { trust: 5, mood: -4, jobs: -3 },
         toast: 'Red pens return at Cedar Valley High; teachers stay up past midnight.',
+        residents: [
+          {
+            who: 'jaylen',
+            status: 'staying',
+            line: 'Back to waiting two weeks for paper essays while teachers grade past midnight.',
+            headline: 'Jaylen returned to paper-only grading at Cedar Valley High.',
+          },
+        ],
       },
     ],
   },
@@ -3209,6 +3654,14 @@ export const CARDS = [
         hint: 'Costs $6M & disrupts one harvest; steadies creek flow',
         effects: { treasury: -6, energyWater: 9, trust: 5, mood: 3, jobs: -2 },
         toast: 'New retention ponds capture spring rain and keep the creek cool.',
+        residents: [
+          {
+            who: 'tessa',
+            status: 'thriving',
+            line: 'Spring rainwater ponds kept her bottomland wells cool through July.',
+            headline: 'Tessa’s bottomland wells held steady behind the new retention pond.',
+          },
+        ],
       },
       {
         id: 'rotate_water_turns',
@@ -3216,6 +3669,14 @@ export const CARDS = [
         hint: 'Zero spend & protects stream; orchards take lighter yields',
         effects: { energyWater: 5, mood: -4, wealthSpread: -4, trust: 2 },
         toast: 'Growers trade watering mornings; the creek holds steady through August.',
+        residents: [
+          {
+            who: 'tessa',
+            status: 'staying',
+            line: 'Waters her peach rows on odd mornings to keep the south creek moving.',
+            headline: 'Tessa switched to odd-morning irrigation turns along the south weir.',
+          },
+        ],
       },
       {
         id: 'waive_flow_floor',
@@ -3245,6 +3706,15 @@ export const CARDS = [
         hint: 'Costs $6M + ongoing payroll; clears the backlog warmly',
         effects: { treasury: -6, mood: 7, trust: 6, jobs: 4, wealthSpread: -2 },
         toast: 'Evening clinic lights glow until 9 p.m.; waitlists drop to three days.',
+        residents: [
+          {
+            who: 'rosa',
+            job: 'clinic nurse',
+            status: 'thriving',
+            line: 'Back to normal forty-hour weeks once an evening nurse team started.',
+            headline: 'Rosa’s double shifts ended after the clinic funded an evening nurse team.',
+          },
+        ],
       },
       {
         id: 'add_ai_triage',
@@ -3252,6 +3722,14 @@ export const CARDS = [
         hint: 'Zero build cost (+$1M vendor grant); patients feel rushed',
         effects: { treasury: 1, mood: -4, trust: -5, corporatePresence: 6 },
         toast: 'Check-in tablets speed the lobby while seniors miss the front desk nurse.',
+        residents: [
+          {
+            who: 'rosa',
+            status: 'struggling',
+            line: 'Spends half her shift fixing intake errors from the lobby tablets.',
+            headline: 'Rosa spends half her clinic shift fixing mistakes from the new lobby tablets.',
+          },
+        ],
       },
       {
         id: 'valley_residents_only',
@@ -3259,6 +3737,14 @@ export const CARDS = [
         hint: 'Zero town cost & shorter lines; downriver neighbors resent it',
         effects: { mood: 3, wealthSpread: 2, trust: -5, population: -150 },
         toast: 'Cedar Valley residents get quick care while county commuters are turned away.',
+        residents: [
+          {
+            who: 'rosa',
+            status: 'staying',
+            line: 'Shorter lobby lines, though she had to turn away two county regulars.',
+            headline: 'Rosa had to turn away county regulars under the clinic’s zip-code rule.',
+          },
+        ],
       },
     ],
   },
@@ -3281,6 +3767,15 @@ export const CARDS = [
         hint: 'Costs $8M upfront; locks in affordable local shop rents',
         effects: { treasury: -8, localOwnership: 7, wealthSpread: 6, trust: 5, mood: -2 },
         toast: 'The town trust buys the brick corner block; longtime shops stay put.',
+        residents: [
+          {
+            who: 'mei',
+            status: 'thriving',
+            protected: true,
+            line: 'Town trust locked in her lease on the brick Main Street corner block.',
+            headline: 'Mei kept her Main Street lease after the town trust bought the corner block.',
+          },
+        ],
       },
       {
         id: 'cap_commercial_hikes',
@@ -3288,6 +3783,14 @@ export const CARDS = [
         hint: 'Zero budget cost & protects shops; slows outside investment',
         effects: { wealthSpread: 5, trust: 4, jobs: -4, population: -150 },
         toast: 'Shopkeepers breathe easy; two outside developers shelve renovation plans.',
+        residents: [
+          {
+            who: 'mei',
+            status: 'staying',
+            line: 'Rent cap kept her shop open while building repairs wait another season.',
+            headline: 'Mei stayed open under the 5% rent cap while Main Street repairs slowed.',
+          },
+        ],
       },
       {
         id: 'let_rents_float',
@@ -3295,6 +3798,15 @@ export const CARDS = [
         hint: '+$4M property tax bump; longtime family shops fold',
         effects: { treasury: 4, wealthSpread: -8, mood: -6, trust: -6, corporatePresence: 7 },
         toast: 'Tax receipts rise while two beloved Main Street doors close.',
+        residents: [
+          {
+            who: 'mei',
+            job: 'former shop owner',
+            status: 'left',
+            line: 'Couldn’t cover the doubled Main Street lease and closed her doors.',
+            headline: 'Mei closed her Main Street shop after commercial rents doubled.',
+          },
+        ],
       },
     ],
   },
