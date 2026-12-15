@@ -5,6 +5,7 @@ import { HudView } from './ui/hud.js';
 import { CardView } from './ui/cardView.js';
 import { PinLayer } from './ui/pinLayer.js';
 import { computeVitality, formatMonth } from './sim/state.js';
+import { auditRoads } from './sim/town.js';
 
 const canvas = document.getElementById('townCanvas');
 const mapStage = document.getElementById('mapStage');
@@ -174,6 +175,7 @@ window.__AS = {
   setDaylight: (sunnyOnly = true) => {
     renderer.autoDayCycle = !sunnyOnly;
   },
+  roadAudit: (stage = null) => auditRoads(engine.town, stage),
   snapshot: () => ({
     month: engine.state.month,
     date: formatMonth(engine.state.month),

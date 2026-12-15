@@ -301,6 +301,28 @@ async function run() {
     const startFundsText = await page.locator('#fundsVal').innerText();
     assert.strictEqual(startFundsText, '$12M', 'HUD should display starting $12M treasury');
 
+    // Audit road network layout for starting town and across every roadStage 0..3
+    const roadAudits = await page.evaluate(() => ({
+      live: window.__AS.roadAudit(),
+      stages: [0, 1, 2, 3].map((stage) => ({ stage, ...window.__AS.roadAudit(stage) })),
+    }));
+    const checkRoadAudit = (label, audit) => {
+      assert.strictEqual(audit.components, 1, `${label}: expected 1 connected road component, got ${audit.components}`);
+      assert.strictEqual(audit.deadEnds.length, 0, `${label}: unexpected dead-end/isolated road tiles: ${JSON.stringify(audit.deadEnds)}`);
+      assert.strictEqual(audit.doubled.length, 0, `${label}: unexpected doubled parallel road corridors: ${JSON.stringify(audit.doubled)}`);
+      assert.strictEqual(
+        audit.edgeToEdgeRuns.length,
+        1,
+        `${label}: expected exactly 1 edge-to-edge highway run, got ${JSON.stringify(audit.edgeToEdgeRuns)}`
+      );
+      assert.strictEqual(audit.edgeToEdgeRuns[0].axis, 'h', `${label}: edge-to-edge highway should run horizontally`);
+      assert.strictEqual(audit.edgeToEdgeRuns[0].line, 8, `${label}: edge-to-edge highway should be Main Street (v=8)`);
+    };
+    checkRoadAudit('starting town', roadAudits.live);
+    for (const s of roadAudits.stages) {
+      checkRoadAudit(`roadStage ${s.stage}`, s);
+    }
+
     // Save BEFORE screenshot (early compact valley town in Mar 2026)
     const earlyShot = await saveShot(page, 'v2-evolve-early.png');
     console.log('Saved early town shot:', earlyShot);

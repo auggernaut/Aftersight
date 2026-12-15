@@ -35,33 +35,33 @@ export function isRidgeTile(u, v) {
 }
 
 export function roadRingForTile(u, v) {
+  if (u < 0 || v < 0 || u >= GRID_SIZE || v >= GRID_SIZE) return -1;
+
   // Ring 0: compact starter town roads (Day 1)
-  if (v === 8 && u >= 4 && u <= 16) return 0; // Main Street + bridge + farm stub
+  if (v === 8 && u >= 0 && u <= GRID_SIZE - 1) return 0; // Main Street highway (edge to edge) + bridge
   if (u === 8 && v >= 5 && v <= 12) return 0; // Cross Avenue
-  if (u === 5 && v >= 5 && v <= 12) return 0; // Mill Street
+  if (u === 5 && v >= 8 && v <= 12) return 0; // Mill Street (south of Main Street)
   if (u === 12 && v >= 5 && v <= 12) return 0; // River Road
   if (v === 5 && u >= 5 && u <= 12) return 0; // Oak Street
   if (v === 12 && u >= 5 && u <= 12) return 0; // Maple Street
-  if (u === 4 && v >= 2 && v <= 8) return 0; // Ridge Spur
+  if (u === 4 && v >= 3 && v <= 8) return 0; // Ridge Road (north of Main Street)
   if (v === 3 && u === 3) return 0; // Ridge plateau gate
 
   // Ring 1: Northside & West Creek expansion roads
-  if (v === 8 && u >= 1 && u <= 3) return 1; // West Main extension
   if (u === 2 && v >= 5 && v <= 9) return 1; // West Creek Ave
   if (v === 5 && u >= 2 && u <= 4) return 1; // Oak St West
-  if (v === 2 && u >= 5 && u <= 12) return 1; // Northside Blvd
-  if ((u === 5 || u === 8 || u === 12) && v >= 2 && v <= 4) return 1;
+  if (v === 2 && u >= 4 && u <= 12) return 1; // Northside Blvd
+  if ((u === 8 || u === 12) && v >= 2 && v <= 4) return 1;
 
-  // Ring 2: South Meadows & Riverfront roads
+  // Ring 2: South Meadows & Energy Meadow roads
   if (v === 15 && u >= 4 && u <= 12) return 2; // South Meadow Ave
   if ((u === 5 || u === 8 || u === 12) && v >= 13 && v <= 15) return 2;
   if (v === 12 && u >= 2 && u <= 4) return 2; // Maple St West
   if (v === 10 && u >= 1 && u <= 4) return 2; // Energy Meadow service lane
 
-  // Ring 3: Outer Valley Loop
-  if (u === 13 && v >= 2 && v <= 15) return 3; // Riverfront Promenade
-  if (v === 15 && u === 13) return 3;
-  if (u === 4 && v >= 13 && v <= 15) return 3;
+  // Ring 3: Riverfront & Farm access spurs
+  if (u === 13 && (v === 12 || v === 15)) return 3; // Riverfront boardwalk & park access
+  if (u === 2 && v === 13) return 3; // Southwest farm lane
 
   return -1;
 }
@@ -80,6 +80,120 @@ export function isRoadTile(u, v, townOrStage = 0) {
     return Boolean(t && (t.kind === 'road' || t.kind === 'bridge'));
   }
   return isRoadAtStage(u, v, 0);
+}
+
+export function auditRoads(town, stage = null) {
+  const isRoad = (u, v) => {
+    const t = town.get(u, v);
+    if (!t) return false;
+    if (typeof stage === 'number') {
+      return t.kind === 'bridge' || (t.plannedRoadRing >= 0 && t.plannedRoadRing <= stage);
+    }
+    return t.kind === 'road' || t.kind === 'bridge';
+  };
+
+  const roadTiles = [];
+  for (let v = 0; v < GRID_SIZE; v++) {
+    for (let u = 0; u < GRID_SIZE; u++) {
+      if (isRoad(u, v)) roadTiles.push([u, v]);
+    }
+  }
+
+  const dirs = [
+    [1, 0],
+    [-1, 0],
+    [0, 1],
+    [0, -1],
+  ];
+  const visited = new Set();
+  let components = 0;
+  for (const [su, sv] of roadTiles) {
+    const startKey = `${su},${sv}`;
+    if (visited.has(startKey)) continue;
+    components++;
+    const queue = [[su, sv]];
+    visited.add(startKey);
+    while (queue.length) {
+      const [u, v] = queue.shift();
+      for (const [du, dv] of dirs) {
+        const nu = u + du;
+        const nv = v + dv;
+        const nk = `${nu},${nv}`;
+        if (isRoad(nu, nv) && !visited.has(nk)) {
+          visited.add(nk);
+          queue.push([nu, nv]);
+        }
+      }
+    }
+  }
+
+  const deadEnds = [];
+  for (const [u, v] of roadTiles) {
+    let roadNbrs = 0;
+    let lotNbrs = 0;
+    for (const [du, dv] of dirs) {
+      const nu = u + du;
+      const nv = v + dv;
+      if (isRoad(nu, nv)) {
+        roadNbrs++;
+      } else {
+        const nt = town.get(nu, nv);
+        if (nt && (nt.lot != null || nt.kind === 'lot')) lotNbrs++;
+      }
+    }
+    const onEdge = u === 0 || v === 0 || u === GRID_SIZE - 1 || v === GRID_SIZE - 1;
+    if (roadNbrs === 0) {
+      deadEnds.push({ u, v, reason: 'isolated' });
+    } else if (roadNbrs === 1 && !onEdge && lotNbrs === 0) {
+      deadEnds.push({ u, v, reason: 'dead-end' });
+    }
+  }
+
+  const hRuns = [];
+  for (let v = 0; v < GRID_SIZE; v++) {
+    let u = 0;
+    while (u < GRID_SIZE) {
+      if (!isRoad(u, v)) {
+        u++;
+        continue;
+      }
+      let end = u;
+      while (end + 1 < GRID_SIZE && isRoad(end + 1, v)) end++;
+      if (end - u + 1 >= 4) hRuns.push({ axis: 'h', line: v, start: u, end });
+      u = end + 1;
+    }
+  }
+  const vRuns = [];
+  for (let u = 0; u < GRID_SIZE; u++) {
+    let v = 0;
+    while (v < GRID_SIZE) {
+      if (!isRoad(u, v)) {
+        v++;
+        continue;
+      }
+      let end = v;
+      while (end + 1 < GRID_SIZE && isRoad(u, end + 1)) end++;
+      if (end - v + 1 >= 4) vRuns.push({ axis: 'v', line: u, start: v, end });
+      v = end + 1;
+    }
+  }
+
+  const doubled = [];
+  for (const runs of [hRuns, vRuns]) {
+    for (let i = 0; i < runs.length; i++) {
+      for (let j = i + 1; j < runs.length; j++) {
+        const a = runs[i];
+        const b = runs[j];
+        if (Math.abs(a.line - b.line) === 1) {
+          const overlap = Math.min(a.end, b.end) - Math.max(a.start, b.start) + 1;
+          if (overlap >= 2) doubled.push({ a, b, overlap });
+        }
+      }
+    }
+  }
+
+  const edgeToEdgeRuns = [...hRuns, ...vRuns].filter((r) => r.start === 0 && r.end === GRID_SIZE - 1);
+  return { count: roadTiles.length, components, deadEnds, doubled, edgeToEdgeRuns };
 }
 
 export function createTown(seed = 202603) {
@@ -117,7 +231,7 @@ export function createTown(seed = 202603) {
       } else if (roadRing === 0) {
         kind = 'road';
         elev = ridge ? 0.35 : 0;
-        label = v === 8 ? 'Main Street' : u === 8 ? 'Cross Avenue' : 'Valley Street';
+        label = v === 8 ? 'Main Street' : u === 8 ? 'Cross Avenue' : u === 4 ? 'Ridge Road' : u === 5 ? 'Mill Street' : 'Valley Street';
         owner = 'town';
       } else if (roadRing > 0) {
         // Future expansion road — starts as open meadow / scattered trees!
@@ -228,7 +342,7 @@ export function createTown(seed = 202603) {
           label: 'Mill St. Machine Shop',
           statusText: 'Local fabrication & repair bay',
         };
-      } else if ((u >= 16 && v >= 2 && v <= 15 && !(u === 16 && v === 8)) || (u >= 1 && u <= 3 && v >= 14 && v <= 16)) {
+      } else if ((u >= 16 && v >= 2 && v <= 15 && v !== 8) || (u >= 1 && u <= 3 && v >= 14 && v <= 16)) {
         // East bank & SW bottomland farms
         kind = 'lot';
         district = 'farm';
@@ -295,9 +409,9 @@ export function createTown(seed = 202603) {
       ) {
         // Residential parcels — Core (Ring 0) built Day 1; Outer Rings (1, 2, 3) start as open meadow/woods!
         let ring = 3;
-        if (u >= 6 && u <= 11 && v >= 6 && v <= 11) {
+        if (u >= 5 && u <= 11 && v >= 6 && v <= 11) {
           ring = 0;
-        } else if ((u >= 6 && u <= 11 && v === 4) || (u === 4 && v >= 6 && v <= 11)) {
+        } else if ((u >= 5 && u <= 11 && v === 4) || (u === 4 && v >= 10 && v <= 11)) {
           ring = 0;
         } else if ((u >= 5 && u <= 12 && v === 3) || (u >= 1 && u <= 3 && v >= 5 && v <= 9)) {
           ring = 1;
