@@ -60,6 +60,7 @@ export function makeMeterPoint(state) {
     wealthSpread: +(f.wealthSpread ?? 54).toFixed(1),
     energyWater: +(f.energyWater ?? 74).toFixed(1),
     treasury: +(typeof state?.treasury === 'number' ? state.treasury : 12).toFixed(2),
+    population: Math.round(typeof state?.population === 'number' ? state.population : 11800),
   };
 }
 
@@ -137,6 +138,7 @@ export function createInitialState(seed = 202603) {
         wealthSpread: forces.wealthSpread,
         energyWater: forces.energyWater,
         treasury,
+        population: 11800,
       },
     ],
     impactLog: [],
@@ -221,6 +223,20 @@ export function applyForceDeltas(state, deltas) {
       const diff = +(after - before).toFixed(2);
       if (diff !== 0) applied[key] = diff;
     }
+  }
+  // Ownership changes immediately feed into Wealth (35% share, same diminishing-returns / softLoss rules)
+  if (typeof applied.localOwnership === 'number' && applied.localOwnership !== 0) {
+    const before = state.forces.wealthSpread;
+    let d = applied.localOwnership * 0.35;
+    if (d > 0 && before > 84) d *= 0.30;
+    else if (d > 0 && before > 72) d *= 0.55;
+    else if (d < 0) d = softLoss(before, d);
+    const after = clamp(before + d, 0, 100);
+    state.forces.wealthSpread = after;
+    const share = +(after - before).toFixed(2);
+    const combined = +((applied.wealthSpread || 0) + share).toFixed(2);
+    if (combined !== 0) applied.wealthSpread = combined;
+    else delete applied.wealthSpread;
   }
   if (typeof deltas.population === 'number') {
     const before = state.population;
