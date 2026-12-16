@@ -4,6 +4,8 @@ export const START_MONTH = 2; // 0-indexed: 2 = March 2026
 export const TREASURY_MIN = -40;
 export const TREASURY_MAX = 60;
 export const BORROWING_LIMIT = -25;
+export const MAX_METER_HISTORY = 240;
+export const MAX_IMPACT_LOG = 60;
 
 export const MILESTONES = [
   { id: 0, name: 'Valley Town', minPop: 0, minMood: 0, minWealth: 0, minOwn: 0 },
@@ -49,26 +51,75 @@ export function canAffordOption(state, option) {
   return treasury - cost >= BORROWING_LIMIT;
 }
 
-export function createInitialState(seed = 202603) {
+export function makeMeterPoint(state) {
+  const f = state?.forces || {};
   return {
-    version: 6,
+    m: typeof state?.month === 'number' ? state.month : 0,
+    mood: +(f.mood ?? 60).toFixed(1),
+    localOwnership: +(f.localOwnership ?? 16).toFixed(1),
+    wealthSpread: +(f.wealthSpread ?? 54).toFixed(1),
+    energyWater: +(f.energyWater ?? 74).toFixed(1),
+    treasury: +(typeof state?.treasury === 'number' ? state.treasury : 12).toFixed(2),
+  };
+}
+
+export function recordMeterSnapshot(state) {
+  if (!Array.isArray(state.meterHistory)) {
+    state.meterHistory = [];
+  }
+  const point = makeMeterPoint(state);
+  const last = state.meterHistory[state.meterHistory.length - 1];
+  if (last && last.m === point.m) {
+    state.meterHistory[state.meterHistory.length - 1] = point;
+  } else {
+    state.meterHistory.push(point);
+    if (state.meterHistory.length > MAX_METER_HISTORY) {
+      state.meterHistory.splice(0, state.meterHistory.length - MAX_METER_HISTORY);
+    }
+  }
+  return point;
+}
+
+export function recordImpactEntry(state, { m, label, source, deltas }) {
+  if (!deltas || Object.keys(deltas).length === 0) return null;
+  if (!Array.isArray(state.impactLog)) {
+    state.impactLog = [];
+  }
+  const entry = {
+    m: typeof m === 'number' ? m : (state.month || 0),
+    label: String(label || 'Town decision').trim(),
+    source: source || 'choice',
+    deltas: { ...deltas },
+  };
+  state.impactLog.push(entry);
+  if (state.impactLog.length > MAX_IMPACT_LOG) {
+    state.impactLog.splice(0, state.impactLog.length - MAX_IMPACT_LOG);
+  }
+  return entry;
+}
+
+export function createInitialState(seed = 202603) {
+  const forces = {
+    jobs: 62,
+    wealthSpread: 54,
+    trust: 58,
+    localOwnership: 16,
+    corporatePresence: 12,
+    energyWater: 74,
+    mood: 60,
+  };
+  const treasury = 12;
+  return {
+    version: 7,
     seed,
     month: 0, // months elapsed since Mar 2026
     population: 11800,
-    treasury: 12, // municipal reserves in $M (can dip negative on bonds)
+    treasury, // municipal reserves in $M (can dip negative on bonds)
     monthlyNet: 0,
     highestMilestone: 0,
     roadStage: 0,
     tileMeta: {},
-    forces: {
-      jobs: 62,
-      wealthSpread: 54,
-      trust: 58,
-      localOwnership: 16,
-      corporatePresence: 12,
-      energyWater: 74,
-      mood: 60,
-    },
+    forces,
     flags: {},
     seenCards: {},
     cooldowns: {},
@@ -78,6 +129,17 @@ export function createInitialState(seed = 202603) {
     expiredPins: 0,
     followupsScheduled: 0,
     history: [],
+    meterHistory: [
+      {
+        m: 0,
+        mood: forces.mood,
+        localOwnership: forces.localOwnership,
+        wealthSpread: forces.wealthSpread,
+        energyWater: forces.energyWater,
+        treasury,
+      },
+    ],
+    impactLog: [],
     nextPinMonth: 1,
     pins: [],
     pinSeq: 1,

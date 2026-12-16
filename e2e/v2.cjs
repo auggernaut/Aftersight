@@ -790,6 +790,211 @@ async function run() {
       `Legacy save without residents must create the fresh resident cast, got ${migratedSnap.residents.length}`
     );
 
+    // 7b. Meter rename ("Environment"), tappable meter details panel, history chart, pause, cashflow breakdown & v6 migration
+    const desktopEnvLabel = await page.evaluate(() => {
+      const item = document.querySelector('#pulseStrip .pulse-item[data-metric="energyWater"]');
+      const longLbl = item?.querySelector('.long-label');
+      return {
+        text: (longLbl && getComputedStyle(longLbl).display !== 'none' ? longLbl.textContent : item?.querySelector('.pulse-label')?.textContent || '').trim(),
+        title: item?.getAttribute('title') || '',
+        role: item?.getAttribute('role') || '',
+      };
+    });
+    assert.strictEqual(desktopEnvLabel.text, 'Environment', `Desktop energyWater label must read "Environment", got "${desktopEnvLabel.text}"`);
+    assert.strictEqual(desktopEnvLabel.title, 'River water, clean air & power grid', 'Environment title attribute must match');
+    assert.strictEqual(desktopEnvLabel.role, 'button', 'Pulse item must have role="button"');
+
+    // Build ~24 months of history with real choices that move Environment & Funds
+    await page.evaluate(() => {
+      window.__AS.startNew(202603);
+      window.__AS.setDaylight(true);
+      window.__AS.renderer.resetCamera();
+      const kPin = window.__AS.spawnPin('keystone_arrival');
+      window.__AS.choose('demand_terms', kPin.id);
+      const sPin = window.__AS.spawnPin('solar_microgrid');
+      window.__AS.choose('solar_coop', sPin.id);
+      window.__AS.fastForward(24);
+      window.__AS.engine.setSpeed(0);
+    });
+    await page.waitForTimeout(100);
+
+    const historyAfter24 = await page.evaluate(() => ({
+      month: window.__AS.engine.state.month,
+      histLen: window.__AS.engine.state.meterHistory.length,
+      impactLen: window.__AS.engine.state.impactLog.length,
+    }));
+    assert.strictEqual(historyAfter24.month, 24, 'Expected 24 months elapsed');
+    assert.strictEqual(historyAfter24.histLen, 25, `Expected 25 meterHistory points (month 0..24), got ${historyAfter24.histLen}`);
+    assert(historyAfter24.impactLen >= 2, `Expected >=2 impactLog entries after choices, got ${historyAfter24.impactLen}`);
+
+    const METER_EXPECT = [
+      { key: 'mood', name: 'Mood', isTreasury: false },
+      { key: 'localOwnership', name: 'Local ownership', isTreasury: false },
+      { key: 'wealthSpread', name: 'Shared wealth', isTreasury: false },
+      { key: 'energyWater', name: 'Environment', isTreasury: false },
+      { key: 'treasury', name: 'Funds', isTreasury: true },
+    ];
+
+    for (const m of METER_EXPECT) {
+      await page.locator(`#pulseStrip .pulse-item[data-metric="${m.key}"]`).click();
+      await page.waitForSelector('#meterPanel:not(.hidden)', { state: 'visible', timeout: 2500 });
+      const info = await page.evaluate((key) => {
+        const panel = document.getElementById('meterPanel');
+        const pulse = document.getElementById('pulseStrip').getBoundingClientRect();
+        const rect = panel.getBoundingClientRect();
+        const svg = panel.querySelector('svg.meter-chart-svg');
+        const paths = [...(svg?.querySelectorAll('path.chart-line') || [])].map((p) => p.getAttribute('d') || '');
+        const band40 = Boolean(svg?.querySelector('[data-band="40"]'));
+        const band65 = Boolean(svg?.querySelector('[data-band="65"]'));
+        const band0 = Boolean(svg?.querySelector('[data-band="0"]'));
+        const cfRows = [...panel.querySelectorAll('[data-cashflow-row]')].map((el) => el.dataset.cashflowRow);
+        const recentCount = panel.querySelectorAll('.recent-item').length;
+        const recentDeltas = [...panel.querySelectorAll('.recent-delta')].map((el) => el.textContent.trim());
+        return {
+          metric: panel.dataset.metric,
+          name: panel.querySelector('.meter-name')?.textContent?.trim() || '',
+          def: panel.querySelector('.meter-def')?.textContent?.trim() || '',
+          top: rect.top,
+          left: rect.left,
+          right: rect.right,
+          pulseBottom: pulse.bottom,
+          vw: window.innerWidth,
+          hasSvg: Boolean(svg),
+          pathCount: paths.filter((d) => d.length > 5).length,
+          band40,
+          band65,
+          band0,
+          cfRows,
+          recentCount,
+          recentDeltas,
+          cf: window.__AS.cashflow(),
+          monthlyNet: window.__AS.engine.state.monthlyNet,
+        };
+      }, m.key);
+      assert.strictEqual(info.metric, m.key, `Panel metric mismatch for ${m.key}`);
+      assert.strictEqual(info.name, m.name, `Panel name mismatch for ${m.key}: got "${info.name}"`);
+      assert(info.def.length > 10, `Panel definition missing for ${m.key}`);
+      assert(info.hasSvg && info.pathCount >= 1, `Panel SVG chart line missing data for ${m.key}`);
+      assert(info.top >= info.pulseBottom - 1, `Desktop panel must sit below pulse strip (${info.top} >= ${info.pulseBottom})`);
+      assert(info.left >= 0 && info.right <= info.vw + 1, `Desktop panel must stay inside viewport for ${m.key}`);
+      if (m.isTreasury) {
+        assert(info.band0, 'Funds chart must include $0 dashed line');
+        assert(
+          ['income', 'upkeep', 'interest', 'net'].every((r) => info.cfRows.includes(r)),
+          `Funds panel must show income/upkeep/interest/net rows, got ${JSON.stringify(info.cfRows)}`
+        );
+        assert.strictEqual(info.cf.net, info.monthlyNet, `Breakdown net (${info.cf.net}) must equal state.monthlyNet (${info.monthlyNet})`);
+        assert(info.recentCount >= 1 && info.recentDeltas.some((d) => d.includes('$')), `Funds recent choices should show a $ delta, got ${JSON.stringify(info.recentDeltas)}`);
+      } else {
+        assert(info.band40 && info.band65, `${m.key} chart must include 40 and 65 band lines`);
+      }
+      if (m.key === 'energyWater') {
+        assert(info.recentCount >= 1 && info.recentDeltas.some((d) => /[+−-]/.test(d)), 'Environment recent choices should show solar co-op delta');
+        await page.waitForTimeout(220);
+        await saveShot(page, 'v2-desktop-meter-env.png');
+        console.log('Saved desktop Environment meter shot:', path.join(OUT_DIR, 'v2-desktop-meter-env.png'));
+      }
+      await page.locator('#meterPanel .meter-close').click();
+      await page.waitForSelector('#meterPanel', { state: 'hidden', timeout: 2000 });
+    }
+
+    // Pause while meter panel is open; resumes after closing
+    await page.locator('#pulseStrip .pulse-item[data-metric="energyWater"]').click();
+    await page.waitForSelector('#meterPanel:not(.hidden)', { state: 'visible', timeout: 2000 });
+    const pauseMonthBefore = await page.evaluate(() => {
+      window.__AS.engine.setSpeed(2);
+      return window.__AS.engine.state.month;
+    });
+    await page.waitForTimeout(2200);
+    const pauseMonthWhileOpen = await page.evaluate(() => window.__AS.engine.state.month);
+    assert.strictEqual(pauseMonthWhileOpen, pauseMonthBefore, 'Month must not advance while meter panel is open');
+
+    // Close via Escape and verify simulation resumes
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('#meterPanel', { state: 'hidden', timeout: 2000 });
+    await page.waitForTimeout(2300);
+    const pauseMonthAfterClose = await page.evaluate(() => {
+      const m = window.__AS.engine.state.month;
+      window.__AS.engine.setSpeed(0);
+      return m;
+    });
+    assert(pauseMonthAfterClose > pauseMonthBefore, `Month must resume advancing after closing meter panel (${pauseMonthBefore} -> ${pauseMonthAfterClose})`);
+
+    // Mutual exclusion: opening pin closes meter panel and vice versa
+    const mutEx = await page.evaluate(() => {
+      const pin = window.__AS.spawnPin('coop_compute_fund');
+      window.__AS.openMeter('mood');
+      const meterWasOpen = window.__AS.engine.meterPanelOpen;
+      window.__AS.openPin(pin.id);
+      const afterPin = { openPinId: window.__AS.engine.openPinId, meterPanelOpen: window.__AS.engine.meterPanelOpen };
+      window.__AS.openMeter('energyWater');
+      const afterMeter = { openPinId: window.__AS.engine.openPinId, meterPanelOpen: window.__AS.engine.meterPanelOpen };
+      window.__AS.closeMeter();
+      return { meterWasOpen, afterPin, afterMeter };
+    });
+    assert(mutEx.meterWasOpen, 'Meter panel should be open before opening pin');
+    assert(mutEx.afterPin.openPinId && !mutEx.afterPin.meterPanelOpen, 'Opening pin must close meter panel');
+    assert(!mutEx.afterMeter.openPinId && mutEx.afterMeter.meterPanelOpen, 'Opening meter panel must close pin sheet');
+
+    // History cap (240) + save/reload persistence + legacy v6 migration
+    const persistenceCheck = await page.evaluate(() => {
+      window.__AS.startNew(202603);
+      const pin = window.__AS.spawnPin('solar_microgrid');
+      window.__AS.choose('solar_coop', pin.id);
+      window.__AS.fastForward(255);
+      const beforeHistLen = window.__AS.engine.state.meterHistory.length;
+      const beforeFirstM = window.__AS.engine.state.meterHistory[0].m;
+      const beforeImpactLen = window.__AS.engine.state.impactLog.length;
+      window.__AS.engine.save();
+      const loaded = window.__AS.engine.loadSavedGame();
+      const afterHistLen = window.__AS.engine.state.meterHistory.length;
+      const afterImpactLen = window.__AS.engine.state.impactLog.length;
+
+      // Legacy v6 save without meterHistory / impactLog
+      const legacyV6 = {
+        version: 6,
+        seed: 202603,
+        month: 10,
+        population: 12400,
+        treasury: 9,
+        monthlyNet: 0.2,
+        highestMilestone: 0,
+        roadStage: 0,
+        tileMeta: {},
+        forces: { jobs: 60, wealthSpread: 55, trust: 58, localOwnership: 22, corporatePresence: 14, energyWater: 70, mood: 61 },
+        flags: {},
+        seenCards: {},
+        cooldowns: {},
+        cardQueue: [],
+        delayed: [],
+        decisionsMade: 2,
+        expiredPins: 0,
+        followupsScheduled: 0,
+        history: [],
+        nextPinMonth: 12,
+        pins: [],
+        pinSeq: 1,
+        residents: [],
+      };
+      localStorage.setItem('aftersight_v2_save', JSON.stringify(legacyV6));
+      const v6Loaded = window.__AS.engine.loadSavedGame();
+      const v6State = {
+        version: window.__AS.engine.state.version,
+        histLen: window.__AS.engine.state.meterHistory.length,
+        histMonth: window.__AS.engine.state.meterHistory[0]?.m,
+        impactLen: window.__AS.engine.state.impactLog.length,
+      };
+      return { beforeHistLen, beforeFirstM, beforeImpactLen, loaded, afterHistLen, afterImpactLen, v6Loaded, v6State };
+    });
+    assert.strictEqual(persistenceCheck.beforeHistLen, 240, `meterHistory must cap at 240, got ${persistenceCheck.beforeHistLen}`);
+    assert(persistenceCheck.beforeFirstM > 0, `Capped meterHistory must drop oldest entries, first month=${persistenceCheck.beforeFirstM}`);
+    assert(persistenceCheck.loaded && persistenceCheck.afterHistLen === 240 && persistenceCheck.afterImpactLen === persistenceCheck.beforeImpactLen, 'Save + reload must preserve meterHistory and impactLog');
+    assert(persistenceCheck.v6Loaded, 'Legacy v6 save without meterHistory/impactLog must load cleanly');
+    assert.strictEqual(persistenceCheck.v6State.version, 7, 'Loaded v6 save must migrate to version 7');
+    assert.strictEqual(persistenceCheck.v6State.histLen, 1, 'Migrated v6 save must initialize 1 meterHistory point');
+    assert.strictEqual(persistenceCheck.v6State.histMonth, 10, 'Migrated v6 meterHistory point must match saved month');
+    assert.strictEqual(persistenceCheck.v6State.impactLen, 0, 'Migrated v6 save must initialize empty impactLog');
+
     // Reset fresh for full 54-month Thriving playtest through real map pins
     await page.evaluate(() => {
       window.__AS.startNew(202603);
@@ -1529,6 +1734,80 @@ async function run() {
     await mPage.waitForTimeout(300);
     const mobileShot = await saveShot(mPage, 'v2-evolve-mobile.png');
     console.log('Saved mobile thriving shot:', mobileShot);
+
+    // Mobile 390x664 tappable meter details panels (all 5 meters as bottom sheets after 45 months of play)
+    await mPage.evaluate(() => window.__AS.engine.setSpeed(0));
+    const mobilePulseFit = await mPage.evaluate(() => {
+      const strip = document.getElementById('pulseStrip').getBoundingClientRect();
+      const envItem = document.querySelector('#pulseStrip .pulse-item[data-metric="energyWater"]');
+      const shortLbl = envItem?.querySelector('.short-label');
+      return {
+        pulseRight: strip.right,
+        vw: window.innerWidth,
+        overflowX: document.documentElement.scrollWidth > window.innerWidth,
+        envShortText: shortLbl?.textContent?.trim() || '',
+        envShortVisible: shortLbl ? getComputedStyle(shortLbl).display !== 'none' : false,
+      };
+    });
+    assert(!mobilePulseFit.overflowX && mobilePulseFit.pulseRight <= mobilePulseFit.vw, `Mobile pulse strip with Environment short label must fit at 390x664: ${JSON.stringify(mobilePulseFit)}`);
+    assert(mobilePulseFit.envShortVisible && mobilePulseFit.envShortText.length > 0, 'Mobile energyWater short label must be visible');
+
+    for (const m of METER_EXPECT) {
+      await mPage.locator(`#pulseStrip .pulse-item[data-metric="${m.key}"]`).tap();
+      await mPage.waitForSelector('#meterPanel:not(.hidden)', { state: 'visible', timeout: 2500 });
+      await mPage.waitForTimeout(180);
+      const mInfo = await mPage.evaluate(() => {
+        const panel = document.getElementById('meterPanel');
+        const card = panel.querySelector('.meter-card');
+        const rect = panel.getBoundingClientRect();
+        const svg = panel.querySelector('svg.meter-chart-svg');
+        const paths = [...(svg?.querySelectorAll('path.chart-line') || [])].map((p) => p.getAttribute('d') || '');
+        const band40 = Boolean(svg?.querySelector('[data-band="40"]'));
+        const band65 = Boolean(svg?.querySelector('[data-band="65"]'));
+        const band0 = Boolean(svg?.querySelector('[data-band="0"]'));
+        const cfRows = [...panel.querySelectorAll('[data-cashflow-row]')].map((el) => el.dataset.cashflowRow);
+        return {
+          metric: panel.dataset.metric,
+          name: panel.querySelector('.meter-name')?.textContent?.trim() || '',
+          def: panel.querySelector('.meter-def')?.textContent?.trim() || '',
+          bottom: rect.bottom,
+          top: rect.top,
+          height: rect.height,
+          vw: window.innerWidth,
+          vh: window.innerHeight,
+          scrollOverflow: card ? Math.round(card.scrollHeight - card.clientHeight) : 0,
+          hasSvg: Boolean(svg),
+          pathCount: paths.filter((d) => d.length > 5).length,
+          band40,
+          band65,
+          band0,
+          cfRows,
+          cf: window.__AS.cashflow(),
+          monthlyNet: window.__AS.engine.state.monthlyNet,
+        };
+      });
+      assert.strictEqual(mInfo.metric, m.key, `Mobile panel metric mismatch for ${m.key}`);
+      assert.strictEqual(mInfo.name, m.name, `Mobile panel name mismatch for ${m.key}`);
+      assert(mInfo.def.length > 10, `Mobile panel definition missing for ${m.key}`);
+      assert(mInfo.hasSvg && mInfo.pathCount >= 1, `Mobile panel SVG chart line missing for ${m.key}`);
+      assert(Math.abs(mInfo.bottom - mInfo.vh) <= 2, `Mobile meter panel must sit at viewport bottom (${mInfo.bottom} vs ${mInfo.vh})`);
+      assert(mInfo.scrollOverflow <= 2, `Mobile meter panel for ${m.key} should fit at 390x664 without scrolling (overflow=${mInfo.scrollOverflow}px, height=${Math.round(mInfo.height)}px)`);
+      if (m.isTreasury) {
+        assert(mInfo.band0, 'Mobile Funds chart must include $0 dashed line');
+        assert(['income', 'upkeep', 'interest', 'net'].every((r) => mInfo.cfRows.includes(r)), 'Mobile Funds panel must show income/upkeep/interest/net rows');
+        assert.strictEqual(mInfo.cf.net, mInfo.monthlyNet, 'Mobile Funds breakdown net must equal state.monthlyNet');
+        await saveShot(mPage, 'v2-mobile-meter-funds.png');
+        console.log('Saved mobile Funds meter shot:', path.join(OUT_DIR, 'v2-mobile-meter-funds.png'));
+      } else {
+        assert(mInfo.band40 && mInfo.band65, `Mobile ${m.key} chart must include 40 and 65 band lines`);
+      }
+      if (m.key === 'energyWater') {
+        await saveShot(mPage, 'v2-mobile-meter-env.png');
+        console.log('Saved mobile Environment meter shot:', path.join(OUT_DIR, 'v2-mobile-meter-env.png'));
+      }
+      await mPage.locator('#meterPanel .meter-close').tap();
+      await mPage.waitForSelector('#meterPanel', { state: 'hidden', timeout: 2000 });
+    }
 
     await mobileCtx.close();
 

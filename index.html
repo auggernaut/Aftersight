@@ -58,23 +58,23 @@
       </header>
 
       <div id="pulseStrip" class="pulse-strip hidden" aria-label="Town pulse">
-        <div class="pulse-item" data-metric="mood" title="Community spirit &amp; purpose">
+        <div class="pulse-item" data-metric="mood" role="button" tabindex="0" aria-label="Mood" aria-expanded="false" aria-controls="meterPanel" title="Community spirit &amp; purpose">
           <span class="pulse-label">Mood</span>
           <span class="pulse-track"><i id="barMood"></i></span>
         </div>
-        <div class="pulse-item" data-metric="localOwnership" title="Local ownership of AI, robots &amp; power">
+        <div class="pulse-item" data-metric="localOwnership" role="button" tabindex="0" aria-label="Local ownership" aria-expanded="false" aria-controls="meterPanel" title="Local ownership of AI, robots &amp; power">
           <span class="pulse-label"><span class="long-label">Local ownership</span><span class="short-label">Owned</span></span>
           <span class="pulse-track"><i id="barOwn"></i></span>
         </div>
-        <div class="pulse-item" data-metric="wealthSpread" title="Shared prosperity across households">
+        <div class="pulse-item" data-metric="wealthSpread" role="button" tabindex="0" aria-label="Shared wealth" aria-expanded="false" aria-controls="meterPanel" title="Shared prosperity across households">
           <span class="pulse-label"><span class="long-label">Shared wealth</span><span class="short-label">Wealth</span></span>
           <span class="pulse-track"><i id="barWealth"></i></span>
         </div>
-        <div class="pulse-item" data-metric="energyWater" title="River water, clean air &amp; power grid">
-          <span class="pulse-label">Land</span>
+        <div class="pulse-item" data-metric="energyWater" role="button" tabindex="0" aria-label="Environment" aria-expanded="false" aria-controls="meterPanel" title="River water, clean air &amp; power grid">
+          <span class="pulse-label"><span class="long-label">Environment</span><span class="short-label">Enviro</span></span>
           <span class="pulse-track"><i id="barLand"></i></span>
         </div>
-        <div class="pulse-item pulse-funds" data-metric="treasury" data-level="green" data-negative="false" title="Town treasury (millions) &amp; monthly net">
+        <div class="pulse-item pulse-funds" data-metric="treasury" data-level="green" data-negative="false" role="button" tabindex="0" aria-label="Funds" aria-expanded="false" aria-controls="meterPanel" title="Town treasury (millions) &amp; monthly net">
           <span class="pulse-label">Funds</span>
           <span class="funds-wrap">
             <span id="fundsVal" class="funds-val" data-level="green">$12M</span>
@@ -100,6 +100,8 @@
       <div id="lotTip" class="lot-tip hidden" role="status"></div>
 
       <section id="cardHost" class="card-host hidden" aria-live="polite"></section>
+
+      <section id="meterPanel" class="meter-panel hidden" role="dialog" aria-label="Meter details"></section>
 
       <div id="menuPopover" class="menu-popover hidden" role="menu">
         <button id="menuCenter" class="menu-item" type="button">Reset camera</button>
