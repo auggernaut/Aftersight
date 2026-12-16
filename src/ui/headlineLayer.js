@@ -5,8 +5,8 @@
  */
 
 const MAX_QUEUE = 4;
-const DEFAULT_DURATION_MS = 3500;
-const INSPECT_DURATION_MS = 4200;
+const DEFAULT_DURATION_MS = 7500;
+const INSPECT_DURATION_MS = 7500;
 const FADE_MS = 220;
 
 function sanitizeLine(text) {
@@ -24,9 +24,10 @@ function escapeHtml(str) {
 }
 
 export class HeadlineLayer {
-  constructor() {
+  constructor({ onHeadlineEnd } = {}) {
     this.host = document.getElementById('headlineLayer');
     this.pulseStrip = document.getElementById('pulseStrip');
+    this.onHeadlineEnd = onHeadlineEnd || (() => {});
     this.active = null;
     this.activeEl = null;
     this.activeScreen = null;
@@ -38,6 +39,8 @@ export class HeadlineLayer {
     this.lastTown = null;
     this.lastCardHost = null;
     this.lastMeterHost = null;
+    this.lastResidentHost = null;
+    this.lastGetResidentPos = null;
   }
 
   setVisible(visible) {
@@ -68,6 +71,7 @@ export class HeadlineLayer {
 
   push(raw) {
     if (!raw || !raw.text || !this.host) return null;
+    const rawDuration = typeof raw.durationMs === 'number' ? raw.durationMs : DEFAULT_DURATION_MS;
     const item = {
       id: `hl_${this.seq++}`,
       text: sanitizeLine(raw.text),
@@ -80,7 +84,8 @@ export class HeadlineLayer {
       status: raw.status || '',
       residentId: raw.residentId || '',
       priority: typeof raw.priority === 'number' ? raw.priority : 2,
-      durationMs: typeof raw.durationMs === 'number' ? raw.durationMs : DEFAULT_DURATION_MS,
+      durationMs: Math.max(DEFAULT_DURATION_MS, rawDuration),
+      endedNotified: false,
     };
 
     // Inspect chips interrupt immediately; gameplay news also supersedes an inspect chip
@@ -133,11 +138,22 @@ export class HeadlineLayer {
     });
   }
 
+  notifyHeadlineEnd(item) {
+    if (!item || item.endedNotified || item.kind === 'inspect') return;
+    item.endedNotified = true;
+    this.onHeadlineEnd(item);
+  }
+
   showNow(item) {
+    const prev = this.active;
     clearTimeout(this.timer);
     clearTimeout(this.fadeTimer);
     this.timer = null;
     this.fadeTimer = null;
+
+    if (prev && prev !== item) {
+      this.notifyHeadlineEnd(prev);
+    }
 
     if (this.activeEl) {
       this.activeEl.remove();
@@ -154,6 +170,8 @@ export class HeadlineLayer {
     el.dataset.source = item.source;
     el.dataset.u = String(item.u);
     el.dataset.v = String(item.v);
+    el.setAttribute('role', 'button');
+    el.setAttribute('aria-label', 'Dismiss news');
     if (item.residentId) el.dataset.residentId = item.residentId;
     if (item.status) el.dataset.status = item.status;
 
@@ -167,7 +185,14 @@ export class HeadlineLayer {
     this.activeEl = el;
 
     if (this.lastProject && this.lastTown) {
-      this.updatePositions(this.lastProject, this.lastTown, this.lastCardHost, this.lastMeterHost);
+      this.updatePositions(
+        this.lastProject,
+        this.lastTown,
+        this.lastCardHost,
+        this.lastMeterHost,
+        this.lastResidentHost,
+        this.lastGetResidentPos,
+      );
     }
 
     this.timer = setTimeout(() => {
@@ -179,7 +204,11 @@ export class HeadlineLayer {
     clearTimeout(this.timer);
     clearTimeout(this.fadeTimer);
     this.timer = null;
+    const dyingItem = this.active;
     const dyingEl = this.activeEl;
+    if (dyingItem) {
+      this.notifyHeadlineEnd(dyingItem);
+    }
     if (!dyingEl) {
       this.active = null;
       this.activeScreen = null;
@@ -211,11 +240,20 @@ export class HeadlineLayer {
     if (next) this.showNow(next);
   }
 
-  updatePositions(project, town, cardHost = null, meterHost = null) {
+  updatePositions(
+    project,
+    town,
+    cardHost = null,
+    meterHost = null,
+    residentHost = null,
+    getResidentPos = null,
+  ) {
     this.lastProject = project;
     this.lastTown = town;
     this.lastCardHost = cardHost;
     this.lastMeterHost = meterHost;
+    this.lastResidentHost = residentHost;
+    this.lastGetResidentPos = getResidentPos;
 
     if (!this.active || !this.activeEl || !this.host || this.host.classList.contains('hidden')) {
       return;
@@ -228,11 +266,21 @@ export class HeadlineLayer {
     const isMobile = vw < 840;
     const margin = isMobile ? 10 : 14;
 
-    const tile = town?.get(item.u, item.v);
-    const elev = tile ? tile.elev : 0;
-    const heightOffset =
-      tile?.lot && tile.lot.level > 0 ? Math.min(2.4, 0.75 + tile.lot.level * 0.45) : 0.4;
-    const [ax, ay] = project(item.u + 0.5, item.v + 0.5, elev + heightOffset);
+    let ax;
+    let ay;
+    let followingWalker = false;
+    const walkerPos = item.residentId && typeof getResidentPos === 'function' ? getResidentPos(item.residentId) : null;
+    if (walkerPos) {
+      ax = walkerPos.x;
+      ay = walkerPos.topY;
+      followingWalker = true;
+    } else {
+      const tile = town?.get(item.u, item.v);
+      const elev = tile ? tile.elev : 0;
+      const heightOffset =
+        tile?.lot && tile.lot.level > 0 ? Math.min(2.4, 0.75 + tile.lot.level * 0.45) : 0.4;
+      [ax, ay] = project(item.u + 0.5, item.v + 0.5, elev + heightOffset);
+    }
 
     const w = el.offsetWidth || Math.min(310, vw - margin * 2);
     const h = el.offsetHeight || 34;
@@ -262,11 +310,19 @@ export class HeadlineLayer {
           bottomSafe = Math.min(bottomSafe, blockerRect.top - 10);
         }
       }
+    } else if (residentHost && !residentHost.classList.contains('hidden')) {
+      const resEl = residentHost.querySelector('.resident-card');
+      if (resEl) {
+        blockerRect = resEl.getBoundingClientRect();
+        if (isMobile) {
+          bottomSafe = Math.min(bottomSafe, blockerRect.top - 10);
+        }
+      }
     }
 
-    // Ideal anchor: centered above tile roof with small gap for tail
+    // Ideal anchor: centered above walker head or tile roof with small gap for tail
     let cx = ax;
-    let bottomY = ay - 14;
+    let bottomY = ay - (followingWalker ? 10 : 14);
 
     // Clamp horizontally
     const minCx = margin + halfW;
@@ -278,7 +334,7 @@ export class HeadlineLayer {
     const maxBottomY = Math.max(minBottomY, bottomSafe);
     bottomY = Math.max(minBottomY, Math.min(maxBottomY, bottomY));
 
-    // Desktop: keep clear of open decision card or meter details popover if overlapping
+    // Desktop: keep clear of open decision card, meter details, or resident card if overlapping
     if (blockerRect && !isMobile) {
       const left = cx - halfW;
       const right = cx + halfW;
@@ -305,6 +361,7 @@ export class HeadlineLayer {
     const showTail = Math.hypot(ax - cx, ay - bottomY) < 160;
     el.style.setProperty('--tail-x', `${tailDelta.toFixed(1)}px`);
     el.classList.toggle('no-tail', !showTail);
+    el.dataset.following = followingWalker ? 'walker' : 'tile';
     el.style.transform = `translate3d(${cx.toFixed(1)}px, ${bottomY.toFixed(1)}px, 0) translate(-50%, -100%)`;
 
     this.activeScreen = {
@@ -318,6 +375,7 @@ export class HeadlineLayer {
       kind: item.kind,
       source: item.source,
       residentId: item.residentId,
+      followingWalker,
       text: item.text,
       queueLength: this.queue.length,
     };

@@ -1,5 +1,7 @@
 import { GRID_SIZE, isRoadTile } from './town.js';
 import { computeVitality } from './state.js';
+import { hash2 } from './rng.js';
+import { getResidentAppearance } from '../data/residents.js';
 
 const CAR_COLORS = ['#d85745', '#3e7fb5', '#e0a93b', '#4d9b6a', '#e8e4da', '#5b6778', '#c96f44'];
 const WALKER_COLORS = ['#e05a47', '#3a82b8', '#e5b142', '#3da674', '#8f5bc2', '#d97b38', '#f2ece1'];
@@ -11,12 +13,396 @@ const DIRS = [
   { du: 0, dv: -1 },
 ];
 
+// Reusable BFS scratch buffers for cheap road pathfinding (18x18 = 324 tiles)
+const CELL_COUNT = GRID_SIZE * GRID_SIZE;
+const bfsVisited = new Uint32Array(CELL_COUNT);
+const bfsParent = new Int16Array(CELL_COUNT);
+const bfsQueue = new Int16Array(CELL_COUNT);
+let bfsStamp = 1;
+
+function bfsRoadPath(town, su, sv, gu, gv) {
+  if (!town) return [{ u: su, v: sv }];
+  const startIdx = sv * GRID_SIZE + su;
+  const goalIdx = gv * GRID_SIZE + gu;
+  if (startIdx === goalIdx) return [{ u: su, v: sv }];
+
+  bfsStamp += 1;
+  if (bfsStamp >= 0xfffffff0) {
+    bfsVisited.fill(0);
+    bfsStamp = 1;
+  }
+
+  let head = 0;
+  let tail = 0;
+  bfsQueue[tail++] = startIdx;
+  bfsVisited[startIdx] = bfsStamp;
+  bfsParent[startIdx] = -1;
+
+  let found = false;
+  while (head < tail) {
+    const cur = bfsQueue[head++];
+    if (cur === goalIdx) {
+      found = true;
+      break;
+    }
+    const cu = cur % GRID_SIZE;
+    const cv = (cur - cu) / GRID_SIZE;
+    for (let i = 0; i < 4; i++) {
+      const nu = cu + DIRS[i].du;
+      const nv = cv + DIRS[i].dv;
+      if (nu < 0 || nv < 0 || nu >= GRID_SIZE || nv >= GRID_SIZE) continue;
+      const nIdx = nv * GRID_SIZE + nu;
+      if (bfsVisited[nIdx] === bfsStamp) continue;
+      if (!isRoadTile(nu, nv, town)) continue;
+      bfsVisited[nIdx] = bfsStamp;
+      bfsParent[nIdx] = cur;
+      bfsQueue[tail++] = nIdx;
+    }
+  }
+
+  if (!found) {
+    return [{ u: su, v: sv }];
+  }
+
+  const rev = [];
+  let p = goalIdx;
+  while (p !== -1) {
+    const pu = p % GRID_SIZE;
+    const pv = (p - pu) / GRID_SIZE;
+    rev.push({ u: pu, v: pv });
+    p = bfsParent[p];
+  }
+  rev.reverse();
+  return rev;
+}
+
+function findNearestRoadTile(town, world, u, v) {
+  if (isRoadTile(u, v, town)) return { u, v };
+
+  // Prefer directly adjacent road tile (right in front of the building)
+  let bestAdj = null;
+  let bestAdjDist = Infinity;
+  for (let i = 0; i < 4; i++) {
+    const nu = u + DIRS[i].du;
+    const nv = v + DIRS[i].dv;
+    if (nu >= 0 && nv >= 0 && nu < GRID_SIZE && nv < GRID_SIZE && isRoadTile(nu, nv, town)) {
+      const d = Math.hypot(nu - 8, nv - 8);
+      if (d < bestAdjDist) {
+        bestAdjDist = d;
+        bestAdj = { u: nu, v: nv };
+      }
+    }
+  }
+  if (bestAdj) return bestAdj;
+
+  // Otherwise scan cached road tiles
+  const roads = world?.roadTiles || [];
+  let best = null;
+  let bestD = Infinity;
+  for (let i = 0; i < roads.length; i++) {
+    const r = roads[i];
+    const d = (r.u - u) * (r.u - u) + (r.v - v) * (r.v - v);
+    if (d < bestD) {
+      bestD = d;
+      best = r;
+    }
+  }
+  return best ? { u: best.u, v: best.v } : { u: 8, v: 8 };
+}
+
+function findLot(town, pred, nearU = 8, nearV = 8) {
+  if (!town?.tiles) return null;
+  let best = null;
+  let bestD = Infinity;
+  for (let i = 0; i < town.tiles.length; i++) {
+    const t = town.tiles[i];
+    if (!t.lot || !pred(t.lot, t)) continue;
+    const d = (t.u - nearU) * (t.u - nearU) + (t.v - nearV) * (t.v - nearV);
+    if (d < bestD) {
+      bestD = d;
+      best = t;
+    }
+  }
+  return best ? { u: best.u, v: best.v } : null;
+}
+
+function sideOffsetToward(roadTile, buildingTile, defaultSide) {
+  const du = buildingTile.u - roadTile.u;
+  const dv = buildingTile.v - roadTile.v;
+  const ox = du > 0 ? 0.84 : du < 0 ? 0.16 : defaultSide;
+  const oy = dv > 0 ? 0.84 : dv < 0 ? 0.16 : defaultSide;
+  return { ox, oy };
+}
+
+function resolveResidentEndpoints(res, town, state, world) {
+  const flags = state?.flags || {};
+  const text = `${res.job || ''} ${res.situation || ''}`.toLowerCase();
+  const lostWork =
+    res.status === 'struggling' &&
+    /(lost|cut|parked|part-time|behind|shuttered|unemployed|trimmed|scrambling|pricing rentals|late shift|bills)/.test(text);
+
+  const squareLot = findLot(town, (l) => l.role === 'civic_square', 9, 6) || { u: 9, v: 6 };
+  const mainShopFallback =
+    findLot(town, (l) => l.role === 'commercial' && l.level > 0, 8, 8) || squareLot;
+
+  // Determine home anchor (residents whose tileRole === 'work' live in a distinct nearby home)
+  let homeTile = { u: res.u, v: res.v };
+  if (res.tileRole === 'work') {
+    if (res.id === 'rosa' || res.driftRole === 'clinic') {
+      homeTile =
+        findLot(town, (l) => l.role === 'residential' && l.level > 0, 11, 11) || { u: 11, v: 11 };
+    } else if (res.id === 'mei' || res.driftRole === 'shop') {
+      homeTile =
+        findLot(town, (l) => l.role === 'residential' && l.level > 0, 10, 4) || { u: 10, v: 4 };
+    } else if (res.id === 'tessa' || res.driftRole === 'farm') {
+      // Tessa lives on her east-bank farm and walks across the river bridge to town/market
+      homeTile = { u: res.u, v: res.v };
+    } else {
+      homeTile =
+        findLot(town, (l) => l.role === 'residential' && l.level > 0, res.u, res.v) || { u: 6, v: 10 };
+    }
+  }
+
+  // Determine daily destination from CURRENT job/status/flags
+  let destTile = mainShopFallback;
+  if (lostWork) {
+    // Struggling + job loss/squeeze -> lingers at the town square / plaza instead of work
+    destTile = squareLot;
+  } else if (res.id === 'dale' || res.driftRole === 'worker') {
+    const atCoopOrMakers = Boolean(
+      flags.robotCrewsCoop ||
+        flags.makersGuild ||
+        /co-?op|maker|guild|bot|solar|mechanic|repair/.test(text),
+    );
+    if (atCoopOrMakers) {
+      destTile =
+        findLot(town, (l) => l.role === 'depot' && (l.archetype === 'robot_coop' || l.archetype === 'makers_guild'), 7, 13) ||
+        findLot(town, (l) => l.role === 'coop_site' && l.level >= 2, 6, 6) ||
+        findLot(town, (l) => l.role === 'depot', 6, 13) ||
+        squareLot;
+    } else {
+      // Truck depot / river highway along Main Street near Cedar River bridge
+      destTile = { u: 13, v: 8 };
+    }
+  } else if (res.id === 'rosa' || res.driftRole === 'clinic') {
+    destTile =
+      findLot(town, (l) => l.role === 'clinic' && l.level > 0, 9, 10) ||
+      { u: res.u, v: res.v };
+  } else if (res.id === 'tessa' || res.driftRole === 'farm') {
+    // Walks between her east-bank farm near the river and the Main St. market / town square
+    destTile = flags.coopMarket
+      ? findLot(town, (l) => l.role === 'commercial' && l.level > 0, 11, 7) || squareLot
+      : { u: 10, v: 7 };
+  } else if (res.id === 'jaylen' || res.driftRole === 'youth') {
+    destTile =
+      findLot(town, (l) => l.role === 'school' && l.level > 0, 9, 9) ||
+      squareLot;
+  } else if (res.id === 'mei' || res.driftRole === 'shop') {
+    destTile =
+      (town?.get(res.u, res.v)?.lot?.level > 0 ? { u: res.u, v: res.v } : null) ||
+      findLot(town, (l) => l.role === 'commercial' && l.level > 0, 7, 7) ||
+      mainShopFallback;
+  } else if (res.id === 'priya' || res.driftRole === 'tech') {
+    if (flags.coopCompute && /co-?op|commons|open/.test(text)) {
+      destTile = findLot(town, (l) => l.role === 'coop_site' && l.level > 0, 6, 6) || squareLot;
+    } else {
+      destTile =
+        findLot(town, (l) => l.role === 'tech_plateau', 3, 2) ||
+        { u: 3, v: 2 };
+    }
+  }
+
+  let homeRoad = findNearestRoadTile(town, world, homeTile.u, homeTile.v);
+  let destRoad = findNearestRoadTile(town, world, destTile.u, destTile.v);
+
+  // Guarantee non-trivial loop even if a lot resolved onto the same road tile
+  if (homeRoad.u === destRoad.u && homeRoad.v === destRoad.v) {
+    const fallbackRoad = homeRoad.u === 8 && homeRoad.v === 8 ? { u: 11, v: 8 } : { u: 8, v: 8 };
+    destRoad = findNearestRoadTile(town, world, fallbackRoad.u, fallbackRoad.v);
+    destTile = destRoad;
+  }
+
+  return { homeTile, destTile, homeRoad, destRoad };
+}
+
+function makeResidentWalker(res, idx, town, state, world) {
+  const { homeTile, destTile, homeRoad, destRoad } = resolveResidentEndpoints(res, town, state, world);
+  const path = bfsRoadPath(town, homeRoad.u, homeRoad.v, destRoad.u, destRoad.v);
+  const side = idx % 2 === 0 ? 0.16 : 0.84;
+  const speed = 0.44 + (idx % 3) * 0.05;
+
+  // Start already walking partway along the route so the town is immediately alive
+  const frac = 0.18 + ((idx * 0.13) % 0.62);
+  const maxStep = Math.max(0, path.length - 2);
+  const startStep = Math.min(maxStep, Math.floor(frac * Math.max(1, path.length - 1)));
+  const curTile = path[startStep] || homeRoad;
+  const nextTile = path[Math.min(path.length - 1, startStep + 1)] || curTile;
+  const subT = path.length > 1 ? (frac * (path.length - 1)) - startStep : 0;
+
+  const u = curTile.u + side + (nextTile.u - curTile.u) * Math.max(0, Math.min(0.9, subT));
+  const v = curTile.v + side + (nextTile.v - curTile.v) * Math.max(0, Math.min(0.9, subT));
+  const du = nextTile.u - curTile.u;
+  const dv = nextTile.v - curTile.v;
+
+  return {
+    id: res.id,
+    name: res.name,
+    job: res.job,
+    status: res.status,
+    appearance: getResidentAppearance(res),
+    u,
+    v,
+    side,
+    speed,
+    bobPhase: idx * 1.3,
+    facingX: du - dv >= 0 ? 1 : -1,
+    state: 'walking',
+    pauseTimer: 0,
+    goingToDest: true,
+    legCount: 0,
+    homeTile,
+    destTile,
+    homeRoad,
+    destRoad,
+    path,
+    pathIndex: Math.min(path.length - 1, startStep + 1),
+  };
+}
+
+export function syncResidentWalkers(world, state, town) {
+  if (!world.residentWalkers) world.residentWalkers = [];
+  const residents = state?.residents;
+  if (!Array.isArray(residents) || !town || world.roadTiles.length === 0) {
+    world.residentWalkers.length = 0;
+    return;
+  }
+
+  const prevById = new Map();
+  for (let i = 0; i < world.residentWalkers.length; i++) {
+    const w = world.residentWalkers[i];
+    prevById.set(w.id, w);
+  }
+
+  const next = [];
+  for (let i = 0; i < residents.length; i++) {
+    const res = residents[i];
+    if (!res || res.status === 'left') continue;
+    const existing = prevById.get(res.id);
+    if (existing && existing.name === res.name) {
+      existing.status = res.status;
+      existing.job = res.job;
+      existing.appearance = getResidentAppearance(res);
+      next.push(existing);
+    } else {
+      next.push(makeResidentWalker(res, i, town, state, world));
+    }
+  }
+  world.residentWalkers = next;
+}
+
+function needsResidentSync(world, state) {
+  const residents = state?.residents;
+  const walkers = world.residentWalkers || [];
+  if (!Array.isArray(residents)) return walkers.length > 0;
+  let activeCount = 0;
+  for (let i = 0; i < residents.length; i++) {
+    const r = residents[i];
+    if (!r || r.status === 'left') continue;
+    const w = walkers[activeCount];
+    if (!w || w.id !== r.id || w.name !== r.name) return true;
+    w.status = r.status;
+    if (w.job !== r.job) {
+      w.job = r.job;
+      w.appearance = getResidentAppearance(r);
+    }
+    activeCount++;
+  }
+  return activeCount !== walkers.length;
+}
+
+function stepResidentWalkers(world, town, state, stepDt, speedMult) {
+  const walkers = world.residentWalkers;
+  if (!walkers || walkers.length === 0) return;
+  const residents = state?.residents || [];
+
+  for (let i = 0; i < walkers.length; i++) {
+    const w = walkers[i];
+    if (w.state === 'paused') {
+      w.pauseTimer -= stepDt * speedMult;
+      if (w.pauseTimer <= 0) {
+        // Routine restart: re-derive destination from current job/status/flags
+        const res = residents.find((r) => r.id === w.id);
+        w.goingToDest = !w.goingToDest;
+        w.legCount += 1;
+        if (res) {
+          const ep = resolveResidentEndpoints(res, town, state, world);
+          w.homeTile = ep.homeTile;
+          w.destTile = ep.destTile;
+          w.homeRoad = ep.homeRoad;
+          w.destRoad = ep.destRoad;
+        }
+        const curU = Math.max(0, Math.min(GRID_SIZE - 1, Math.floor(w.u)));
+        const curV = Math.max(0, Math.min(GRID_SIZE - 1, Math.floor(w.v)));
+        const startRoad = findNearestRoadTile(town, world, curU, curV);
+        const targetRoad = w.goingToDest ? w.destRoad : w.homeRoad;
+        w.path = bfsRoadPath(town, startRoad.u, startRoad.v, targetRoad.u, targetRoad.v);
+        w.pathIndex = w.path.length > 1 ? 1 : 0;
+        w.state = 'walking';
+      }
+      continue;
+    }
+
+    const wp = w.path[w.pathIndex];
+    if (!wp) {
+      w.state = 'paused';
+      w.pauseTimer = 2.4;
+      continue;
+    }
+
+    const isLast = w.pathIndex === w.path.length - 1;
+    let tx = wp.u + w.side;
+    let ty = wp.v + w.side;
+    if (isLast) {
+      const building = w.goingToDest ? w.destTile : w.homeTile;
+      const off = sideOffsetToward(wp, building, w.side);
+      tx = wp.u + off.ox;
+      ty = wp.v + off.oy;
+    }
+
+    const dx = tx - w.u;
+    const dy = ty - w.v;
+    const dist = Math.hypot(dx, dy);
+    const move = w.speed * stepDt * speedMult;
+    w.bobPhase += stepDt * 9.5 * speedMult;
+
+    if (Math.abs(dx - dy) > 0.002) {
+      w.facingX = dx - dy >= 0 ? 1 : -1;
+    }
+
+    if (dist <= move || dist < 0.002) {
+      w.u = tx;
+      w.v = ty;
+      if (w.pathIndex < w.path.length - 1) {
+        w.pathIndex += 1;
+      } else {
+        w.state = 'paused';
+        const h = hash2(w.legCount + i * 17, (state?.month || 0) + 11, 53);
+        w.pauseTimer = 2.0 + h * 1.8; // 2.0 - 3.8 s pause beside the building
+      }
+    } else {
+      w.u += (dx / dist) * move;
+      w.v += (dy / dist) * move;
+    }
+  }
+}
+
 export function createAgentWorld(town) {
   const world = {
     roadTiles: [],
     mainStreetTiles: [],
     vehicles: [],
     walkers: [],
+    residentWalkers: [],
     drones: [],
     boats: [],
     puffs: [],
@@ -236,16 +622,28 @@ export function syncAgentCounts(world, state, town) {
       phase: spec.v0 * 0.7,
     };
   });
+
+  syncResidentWalkers(world, state, town);
 }
 
-export function stepAgents(world, town, state, dt) {
+export function stepAgents(world, town, state, dt, opts = {}) {
   const stepDt = Math.min(dt, 0.08);
+  const paused = Boolean(opts.paused);
+  const speedMult = typeof opts.speedMult === 'number' ? opts.speedMult : 1;
+
+  if (needsResidentSync(world, state)) {
+    syncResidentWalkers(world, state, town);
+  }
+
+  if (paused) {
+    return;
+  }
 
   for (const veh of world.vehicles) {
     const dx = veh.tu - veh.u;
     const dy = veh.tv - veh.v;
     const dist = Math.hypot(dx, dy);
-    const move = veh.speed * stepDt;
+    const move = veh.speed * stepDt * speedMult;
     if (dist <= move || dist < 0.001) {
       veh.u = veh.tu;
       veh.v = veh.tv;
@@ -263,11 +661,11 @@ export function stepAgents(world, town, state, dt) {
   }
 
   for (const w of world.walkers) {
-    w.bobPhase += stepDt * 9;
+    w.bobPhase += stepDt * 9 * speedMult;
     const dx = w.tu - w.u;
     const dy = w.tv - w.v;
     const dist = Math.hypot(dx, dy);
-    const move = w.speed * stepDt;
+    const move = w.speed * stepDt * speedMult;
     if (dist <= move || dist < 0.001) {
       w.u = w.tu;
       w.v = w.tv;
@@ -283,6 +681,8 @@ export function stepAgents(world, town, state, dt) {
       w.v += (dy / dist) * move;
     }
   }
+
+  stepResidentWalkers(world, town, state, stepDt, speedMult);
 
   for (const d of world.drones || []) {
     d.angle += d.speed * stepDt;
