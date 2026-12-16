@@ -331,6 +331,40 @@ function drawShopLot(ctx, P, u, v, z, lot, season, dusk) {
     return;
   }
 
+  // Decision Landmark: Main St. Neighborhood Supper Hall with warm outdoor tables & string lights
+  if (lot.archetype === 'supper_hall') {
+    quad(ctx, P, u + 0.03, v + 0.03, u + 0.97, v + 0.97, '#d9cdb8', z + 0.01);
+    quad(ctx, P, u + 0.08, v + 0.56, u + 0.92, v + 0.94, '#e6d8be', z + 0.02);
+    groundShadow(ctx, P, u + 0.1, v + 0.1, u + 0.9, v + 0.58, z, 2.0);
+    box(ctx, P, u + 0.1, v + 0.1, u + 0.9, v + 0.58, z, z + 1.45, '#f2e4cc', { noTop: true });
+    gable(ctx, P, u + 0.06, v + 0.06, u + 0.94, v + 0.62, z + 1.45, 0.72, '#c85a3a', '#f2e4cc', 'u');
+    if (lot.solar) {
+      drawSlopedSolarPanel(ctx, P, u + 0.1, v + 0.09, u + 0.9, v + 0.6, z + 1.45, 0.72, 'u');
+    }
+    // Warm sunlit / glowing kitchen bay window facing the dining courtyard
+    poly(
+      ctx,
+      P,
+      [[u + 0.2, v + 0.59, z + 0.18], [u + 0.8, v + 0.59, z + 0.18], [u + 0.8, v + 0.59, z + 1.05], [u + 0.2, v + 0.59, z + 1.05]],
+      dusk > 0.18 ? '#ffcf66' : '#ffe4a3',
+    );
+    // Two long communal pine tables in the front courtyard
+    box(ctx, P, u + 0.16, v + 0.68, u + 0.46, v + 0.86, z + 0.02, z + 0.28, '#b57b45');
+    box(ctx, P, u + 0.54, v + 0.68, u + 0.84, v + 0.86, z + 0.02, z + 0.28, '#b57b45');
+    // Warm amber string-light posts & glowing bulbs over the tables
+    line3(ctx, P, [u + 0.12, v + 0.9, z + 0.02], [u + 0.12, v + 0.9, z + 1.05], '#5c4632', 1.2);
+    line3(ctx, P, [u + 0.88, v + 0.9, z + 0.02], [u + 0.88, v + 0.9, z + 1.05], '#5c4632', 1.2);
+    line3(ctx, P, [u + 0.12, v + 0.9, z + 1.0], [u + 0.88, v + 0.9, z + 1.0], '#80644a', 0.9);
+    for (let i = 0; i < 4; i++) {
+      const p = P(u + 0.23 + i * 0.18, v + 0.9, z + 0.96);
+      ctx.fillStyle = dusk > 0.18 ? '#ffda66' : '#fff0b0';
+      ctx.beginPath();
+      ctx.arc(p[0], p[1], dusk > 0.18 ? 2.4 : 1.9, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    return;
+  }
+
   // Decision Landmark: Main St. Co-op Market Pavilion
   if (lot.archetype === 'coop_market') {
     quad(ctx, P, u + 0.04, v + 0.04, u + 0.96, v + 0.96, '#d9d1c1', z + 0.01);
@@ -543,6 +577,34 @@ function drawEnergySiteLot(ctx, P, u, v, z, lot) {
 }
 
 function drawCoopSiteLot(ctx, P, u, v, z, lot, season, dusk) {
+  if (lot.archetype === 'bot_library') {
+    // Town Bot Lending Shed: warm timber shed, emerald solar roof & shared bots charging out front
+    quad(ctx, P, u + 0.03, v + 0.03, u + 0.97, v + 0.97, '#d4d0c2', z + 0.01);
+    quad(ctx, P, u + 0.1, v + 0.64, u + 0.9, v + 0.93, '#b8c4bc', z + 0.02);
+    groundShadow(ctx, P, u + 0.1, v + 0.12, u + 0.9, v + 0.66, z, 1.85);
+    box(ctx, P, u + 0.1, v + 0.12, u + 0.9, v + 0.64, z, z + 1.38, '#e8dcc7', { noTop: true });
+    gable(ctx, P, u + 0.06, v + 0.08, u + 0.94, v + 0.68, z + 1.38, 0.62, '#249470', '#e8dcc7', 'u');
+    drawSlopedSolarPanel(ctx, P, u + 0.09, v + 0.1, u + 0.91, v + 0.66, z + 1.38, 0.62, 'u');
+    // Three open tool/bot lending bays
+    for (let i = 0; i < 3; i++) {
+      const bu = u + 0.15 + i * 0.24;
+      poly(
+        ctx,
+        P,
+        [[bu, v + 0.65, z + 0.04], [bu + 0.19, v + 0.65, z + 0.04], [bu + 0.19, v + 0.65, z + 0.84], [bu, v + 0.65, z + 0.84]],
+        dusk > 0.2 ? '#f7d883' : '#354952',
+      );
+    }
+    // Shared yard & heavy-lift bots docked on charging pads out front
+    const botCols = ['#29b885', '#e3a030', '#3d99c7'];
+    for (let i = 0; i < 3; i++) {
+      const bu = u + 0.19 + i * 0.25;
+      quad(ctx, P, bu - 0.02, v + 0.72, bu + 0.14, v + 0.88, '#2cc98d', z + 0.03);
+      box(ctx, P, bu, v + 0.74, bu + 0.12, v + 0.86, z + 0.03, z + 0.36, botCols[i]);
+    }
+    return;
+  }
+
   if (lot.archetype === 'coop_commons' || lot.archetype === 'coop_annex') {
     quad(ctx, P, u + 0.02, v + 0.02, u + 0.98, v + 0.98, '#d4d0c2', z + 0.01);
     const h = lot.archetype === 'coop_commons' ? (lot.level >= 3 ? 2.7 : 2.05) : 1.55;
@@ -800,6 +862,30 @@ function drawClinicLot(ctx, P, u, v, z, lot, season, dusk) {
     return;
   }
 
+  if (lot.archetype === 'pharmacy_coop') {
+    // Open Compounding Pharmacy Co-op: crisp white-and-teal apothecary hall with rooftop green cross & herb planters
+    quad(ctx, P, u + 0.04, v + 0.04, u + 0.96, v + 0.96, '#84b96c', z + 0.01);
+    quad(ctx, P, u + 0.09, v + 0.09, u + 0.91, v + 0.91, '#dfd9cb', z + 0.02);
+    groundShadow(ctx, P, u + 0.14, v + 0.14, u + 0.86, v + 0.76, z, 1.9);
+    box(ctx, P, u + 0.14, v + 0.14, u + 0.86, v + 0.76, z, z + 1.65, '#f5f7f3');
+    box(ctx, P, u + 0.11, v + 0.11, u + 0.89, v + 0.79, z + 1.65, z + 1.88, '#239472');
+    // Rooftop emerald apothecary cross on cream medallion
+    quad(ctx, P, u + 0.3, v + 0.26, u + 0.7, v + 0.64, '#fffbef', z + 1.9);
+    quad(ctx, P, u + 0.45, v + 0.32, u + 0.55, v + 0.58, '#1f9d73', z + 1.92);
+    quad(ctx, P, u + 0.36, v + 0.4, u + 0.64, v + 0.5, '#1f9d73', z + 1.92);
+    // Sunlit glass compounding bay
+    poly(
+      ctx,
+      P,
+      [[u + 0.22, v + 0.77, z + 0.18], [u + 0.78, v + 0.77, z + 0.18], [u + 0.78, v + 0.77, z + 1.25], [u + 0.22, v + 0.77, z + 1.25]],
+      dusk > 0.2 ? '#ffe08a' : '#96d7de',
+    );
+    // Raised medicinal herb planter boxes out front
+    box(ctx, P, u + 0.16, v + 0.82, u + 0.44, v + 0.92, z + 0.02, z + 0.24, '#8f6948', { top: '#479c59' });
+    box(ctx, P, u + 0.56, v + 0.82, u + 0.84, v + 0.92, z + 0.02, z + 0.24, '#8f6948', { top: '#479c59' });
+    return;
+  }
+
   if (lot.archetype === 'care_pavilion') {
     // Sunlit Preventive Care & Rehab Pavilion with garden terrace and glass atrium
     quad(ctx, P, u + 0.04, v + 0.04, u + 0.96, v + 0.96, '#84b96c', z + 0.01);
@@ -808,6 +894,12 @@ function drawClinicLot(ctx, P, u, v, z, lot, season, dusk) {
     box(ctx, P, u + 0.14, v + 0.14, u + 0.86, v + 0.8, z, z + 1.85, '#f3f5ef');
     box(ctx, P, u + 0.12, v + 0.12, u + 0.88, v + 0.82, z + 1.85, z + 2.08, '#28997c');
     quad(ctx, P, u + 0.2, v + 0.2, u + 0.8, v + 0.74, '#62b368', z + 2.1);
+    if (lot.pharmacyAnnex) {
+      quad(ctx, P, u + 0.36, v + 0.3, u + 0.64, v + 0.58, '#fffbef', z + 2.12);
+      quad(ctx, P, u + 0.46, v + 0.34, u + 0.54, v + 0.54, '#1f9d73', z + 2.14);
+      quad(ctx, P, u + 0.4, v + 0.4, u + 0.6, v + 0.48, '#1f9d73', z + 2.14);
+      box(ctx, P, u + 0.18, v + 0.83, u + 0.52, v + 0.92, z + 0.02, z + 0.22, '#8f6948', { top: '#479c59' });
+    }
     poly(
       ctx,
       P,
@@ -894,6 +986,26 @@ function drawWetlandBankLot(ctx, P, u, v, z, lot, season) {
     return;
   }
 
+  if (lot.archetype === 'climate_river_hall') {
+    // River-Cooled University Climate Compute Hall: slate racks, cooling towers & intake pipes to Cedar River
+    quad(ctx, P, u + 0.04, v + 0.04, u + 0.96, v + 0.96, '#899099', z + 0.01, '#5d646e');
+    groundShadow(ctx, P, u + 0.1, v + 0.12, u + 0.86, v + 0.82, z, 2.1);
+    box(ctx, P, u + 0.1, v + 0.12, u + 0.84, v + 0.82, z, z + 1.75, '#425263');
+    // Cooling condenser box on roof
+    box(ctx, P, u + 0.2, v + 0.24, u + 0.56, v + 0.62, z + 1.75, z + 2.35, '#cfd6de');
+    // Glowing blue weather-compute status stripe
+    poly(
+      ctx,
+      P,
+      [[u + 0.14, v + 0.83, z + 1.18], [u + 0.8, v + 0.83, z + 1.18], [u + 0.8, v + 0.83, z + 1.38], [u + 0.14, v + 0.83, z + 1.38]],
+      '#58c8f0',
+    );
+    // River-water cooling intake & warm discharge pipes angling east into Cedar River
+    line3(ctx, P, [u + 0.84, v + 0.34, z + 0.35], [u + 1.04, v + 0.34, z - 0.15], '#9ea8b4', 2.4);
+    line3(ctx, P, [u + 0.84, v + 0.6, z + 0.35], [u + 1.04, v + 0.6, z - 0.15], '#7a8a9c', 2.4);
+    return;
+  }
+
   if (lot.archetype === 'arts_conservatory' || lot.archetype === 'science_lab') {
     const isScience = lot.archetype === 'science_lab';
     quad(ctx, P, u + 0.04, v + 0.04, u + 0.96, v + 0.96, '#76b56d', z + 0.01);
@@ -909,6 +1021,12 @@ function drawWetlandBankLot(ctx, P, u, v, z, lot, season) {
       [[u + 0.24, v + 0.83, z + 0.18], [u + 0.76, v + 0.83, z + 0.18], [u + 0.76, v + 0.83, z + 1.2], [u + 0.24, v + 0.83, z + 1.2]],
       isScience ? '#7dd4df' : '#ffd88a'
     );
+    if (lot.climateSolar) {
+      // Elevated solar carport beside the dry closed-loop climate lab
+      line3(ctx, P, [u + 0.12, v + 0.86, z + 0.02], [u + 0.12, v + 0.86, z + 0.56], '#61707a', 1.2);
+      line3(ctx, P, [u + 0.46, v + 0.86, z + 0.02], [u + 0.46, v + 0.86, z + 0.56], '#61707a', 1.2);
+      drawSolarPanel(ctx, P, u + 0.08, v + 0.78, u + 0.5, v + 0.95, z + 0.56);
+    }
     return;
   }
 

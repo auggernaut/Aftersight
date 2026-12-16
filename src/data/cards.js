@@ -1377,10 +1377,18 @@ export const CARDS = [
       {
         id: 'diesel_generators',
         label: 'Fire up emergency diesel & gas generators nonstop',
-        hint: 'Costs $3M in fuel & heavy dark smoke settles into the valley',
+        hint: 'Costs $3M in fuel & a year of heavy haze on South Ridge Meadow',
         effects: { treasury: -3, energyWater: -16, mood: -6, trust: -4 },
         setFlags: ['dieselEmergency'],
         toast: 'Generators roar for four days; thick summer haze clings to Main Street.',
+        delayed: [
+          {
+            months: 12,
+            clearFlags: ['dieselEmergency'],
+            effects: {},
+            toast: 'Emergency diesel generators are hauled off South Ridge Meadow.',
+          },
+        ],
       },
       {
         id: 'ration_homes',
@@ -2672,6 +2680,7 @@ export const CARDS = [
         label: 'Permit a private 24-hour autonomous freight pier',
         hint: '+$4M dock fees and cheap shipping; wakes disturb riverbanks',
         effects: { treasury: 4, corporatePresence: 10, energyWater: -7, mood: -5 },
+        setFlags: ['corpRiverFreight'],
         toast: 'Floodlit autonomous barges run day and night; anglers abandon the lower bend.',
       },
       {
@@ -2679,6 +2688,7 @@ export const CARDS = [
         label: 'Keep Cedar River strictly for kayaks and wildlife',
         hint: 'Protects calm shorelines and herons; farms pay higher road freight',
         effects: { energyWater: 6, mood: 5, wealthSpread: -3 },
+        setFlags: ['kayakRiver'],
         toast: 'Blue herons and cedar canoes keep full run of the river.',
       },
     ],

@@ -481,7 +481,7 @@ export function createTown(seed = 202603) {
 }
 
 function getLotSignature(lot) {
-  return `${lot.role}:${lot.archetype}:${lot.level}:${lot.owner}:${lot.condition === 'ruin' || lot.condition === 'vacant_weeds' ? lot.condition : 'ok'}`;
+  return `${lot.role}:${lot.archetype}:${lot.level}:${lot.owner}:${lot.pharmacyAnnex ? 'rx' : ''}:${lot.climateSolar ? 'cs' : ''}:${lot.condition === 'ruin' || lot.condition === 'vacant_weeds' ? lot.condition : 'ok'}`;
 }
 
 export function tickConstruction(state) {
@@ -631,6 +631,8 @@ export function evolveTown(town, state, opts = {}) {
     const key = `${tile.u},${tile.v}`;
     const prevMeta = state.tileMeta[key];
     lot.residentVacant = false;
+    lot.pharmacyAnnex = false;
+    lot.climateSolar = false;
     let spotPriority = 1;
     let spotTone = 'growth';
     let spotLabel = '';
@@ -686,13 +688,13 @@ export function evolveTown(town, state, opts = {}) {
             : 'Proposed ridge site overlooking the valley';
       }
     } else if (lot.role === 'energy_site') {
-      if (flags.dieselEmergency) {
+      if (flags.dieselEmergency && (!hasSolarCoop || lot.slotIndex === 0)) {
         lot.level = 2;
         lot.owner = 'keystone';
         lot.archetype = 'diesel_yard';
         lot.condition = 'smoky';
         lot.label = 'Emergency Diesel Generator Yard';
-        lot.statusText = 'Containerized diesel gensets · heavy exhaust & drone';
+        lot.statusText = 'Temporary containerized diesel gensets · heavy exhaust & drone';
         summary.activeBuildings++;
         if (lot.slotIndex === 0) summary.landmarksBuilt++;
         spotPriority = 9;
@@ -708,7 +710,7 @@ export function evolveTown(town, state, opts = {}) {
         lot.statusText = 'Resident-owned solar arrays + grid-scale battery storage';
         summary.activeBuildings++;
         summary.solarRoofs++;
-        if (lot.slotIndex === 0) summary.landmarksBuilt++;
+        if (lot.slotIndex === 0 || (flags.dieselEmergency && lot.slotIndex === 1)) summary.landmarksBuilt++;
         spotPriority = 9;
         spotTone = 'coop';
         spotLabel = 'Solar Microgrid & Batteries';
@@ -733,7 +735,21 @@ export function evolveTown(town, state, opts = {}) {
         lot.statusText = 'Open sunny pasture near the valley substation';
       }
     } else if (lot.role === 'coop_site') {
-      if (hasCoopCompute) {
+      if (flags.botLibrary && lot.slotIndex === 1) {
+        lot.level = 2;
+        lot.owner = 'coop';
+        lot.archetype = 'bot_library';
+        lot.condition = 'vibrant';
+        lot.solar = true;
+        lot.label = 'Town Bot Lending Shed';
+        lot.statusText = 'Library-card yard, pruning & heavy-lift bots charging in shared bays';
+        summary.activeBuildings++;
+        summary.solarRoofs++;
+        summary.landmarksBuilt++;
+        spotPriority = 9;
+        spotTone = 'coop';
+        spotLabel = 'Bot Lending Shed';
+      } else if (hasCoopCompute) {
         lot.level = milestone >= 2 ? 3 : 2;
         lot.owner = 'coop';
         lot.archetype = 'coop_commons';
@@ -1010,22 +1026,43 @@ export function evolveTown(town, state, opts = {}) {
     } else if (lot.role === 'clinic') {
       lot.solar = hasSolarCoop;
       const hasCareWing = Boolean(flags.preventiveCareFree || flags.careCoopWing);
+      const hasPharmacyCoop = Boolean(flags.pharmacyCoop);
       if (hasCareWing && lot.slotIndex === 1) {
         lot.level = 3;
         lot.owner = 'coop';
         lot.archetype = 'care_pavilion';
         lot.condition = 'vibrant';
         lot.solar = true;
-        lot.label = flags.preventiveCareFree ? 'Free Preventive Care Pavilion' : 'Valley Care Co-op Pavilion';
-        lot.statusText = flags.preventiveCareFree
+        lot.pharmacyAnnex = hasPharmacyCoop;
+        lot.label = hasPharmacyCoop
+          ? 'Care & Open Pharmacy Pavilion'
+          : flags.preventiveCareFree
+            ? 'Free Preventive Care Pavilion'
+            : 'Valley Care Co-op Pavilion';
+        const rxNote = hasPharmacyCoop ? ' · open-source compounding bay' : '';
+        lot.statusText = (flags.preventiveCareFree
           ? 'Open-AI preventive screening, elder mobility & sunlit rehab gardens'
-          : 'Sliding-scale preventive care & rehab run by local nurses';
+          : 'Sliding-scale preventive care & rehab run by local nurses') + rxNote;
         summary.activeBuildings++;
         summary.solarRoofs++;
         summary.landmarksBuilt++;
         spotPriority = 9;
         spotTone = 'coop';
-        spotLabel = 'Preventive Care Pavilion';
+        spotLabel = hasPharmacyCoop ? 'Care & Pharmacy Co-op' : 'Preventive Care Pavilion';
+      } else if (hasPharmacyCoop && lot.slotIndex === 1) {
+        lot.level = 2;
+        lot.owner = 'coop';
+        lot.archetype = 'pharmacy_coop';
+        lot.condition = 'vibrant';
+        lot.solar = hasSolarCoop;
+        lot.label = 'Open Compounding Pharmacy Co-op';
+        lot.statusText = 'Resident-backed open-AI medicine lab · low-cost generics & inhalers';
+        summary.activeBuildings++;
+        if (lot.solar) summary.solarRoofs++;
+        summary.landmarksBuilt++;
+        spotPriority = 9;
+        spotTone = 'coop';
+        spotLabel = 'Open Pharmacy Co-op';
       } else if (hasParks && lot.slotIndex === 1 && (hasHybridClinic || hasAiOnlyClinic)) {
         lot.level = 2;
         lot.owner = 'town';
@@ -1093,35 +1130,83 @@ export function evolveTown(town, state, opts = {}) {
       }
     } else if (lot.role === 'wetland_bank') {
       const hasEastVenue = Boolean(flags.humanTheater || flags.hologramVenue);
-      if ((flags.civicArtsCommons || flags.openScienceLab) && lot.slotIndex === 13) {
-        const isScience = Boolean(flags.openScienceLab && !flags.civicArtsCommons);
-        lot.level = 2;
-        lot.owner = 'coop';
-        lot.archetype = isScience ? 'science_lab' : 'arts_conservatory';
-        lot.condition = 'vibrant';
-        lot.solar = true;
-        lot.label = isScience ? 'Riverfront Open Science Lab' : 'Riverfront Arts Conservatory';
-        lot.statusText = isScience
-          ? 'Citizen-run bio, soil & battery lab beside Cedar River'
-          : 'Timber-and-glass theater, craft hall & music pavilion by the river';
-        summary.activeBuildings++;
-        summary.landmarksBuilt++;
-        spotPriority = 9;
-        spotTone = 'coop';
-        spotLabel = isScience ? 'Open Science Lab' : 'Arts Conservatory';
-      } else if (flags.civicArtsCommons && flags.openScienceLab && lot.slotIndex === 14) {
-        lot.level = 2;
-        lot.owner = 'coop';
-        lot.archetype = 'science_lab';
-        lot.condition = 'vibrant';
-        lot.solar = true;
-        lot.label = 'Riverfront Open Science Lab';
-        lot.statusText = 'Citizen-run bio, soil & battery lab beside Cedar River';
-        summary.activeBuildings++;
-        summary.landmarksBuilt++;
-        spotPriority = 9;
-        spotTone = 'coop';
-        spotLabel = 'Open Science Lab';
+      const hasRiverClimate = Boolean(flags.climateCluster && !flags.openScienceLab);
+      const hasSolarClimate = Boolean(flags.climateCluster && flags.openScienceLab);
+      if ((flags.civicArtsCommons || flags.openScienceLab || hasRiverClimate) && lot.slotIndex === 13) {
+        if (flags.civicArtsCommons) {
+          lot.level = 2;
+          lot.owner = 'coop';
+          lot.archetype = 'arts_conservatory';
+          lot.condition = 'vibrant';
+          lot.solar = true;
+          lot.label = 'Riverfront Arts Conservatory';
+          lot.statusText = 'Timber-and-glass theater, craft hall & music pavilion by the river';
+          summary.activeBuildings++;
+          summary.landmarksBuilt++;
+          spotPriority = 9;
+          spotTone = 'coop';
+          spotLabel = 'Arts Conservatory';
+        } else if (flags.openScienceLab) {
+          lot.level = 2;
+          lot.owner = 'coop';
+          lot.archetype = 'science_lab';
+          lot.condition = 'vibrant';
+          lot.solar = true;
+          lot.climateSolar = hasSolarClimate;
+          lot.label = hasSolarClimate ? 'Solar Climate-AI & Science Lab' : 'Riverfront Open Science Lab';
+          lot.statusText = hasSolarClimate
+            ? 'Closed-loop dry cooling & solar carports · open valley frost & flood forecasts'
+            : 'Citizen-run bio, soil & battery lab beside Cedar River';
+          summary.activeBuildings++;
+          summary.landmarksBuilt++;
+          spotPriority = 9;
+          spotTone = 'coop';
+          spotLabel = hasSolarClimate ? 'Solar Climate-AI Lab' : 'Open Science Lab';
+        } else {
+          lot.level = 2;
+          lot.owner = 'shared';
+          lot.archetype = 'climate_river_hall';
+          lot.condition = 'active';
+          lot.solar = false;
+          lot.label = 'University Climate Cluster (River-Cooled)';
+          lot.statusText = '12 MW river-cooled weather compute hall · warm discharge into Cedar River';
+          summary.activeBuildings++;
+          summary.landmarksBuilt++;
+          spotPriority = 9;
+          spotTone = 'corp';
+          spotLabel = 'River-Cooled Climate Hall';
+        }
+      } else if (flags.civicArtsCommons && (flags.openScienceLab || hasRiverClimate) && lot.slotIndex === 14) {
+        if (flags.openScienceLab) {
+          lot.level = 2;
+          lot.owner = 'coop';
+          lot.archetype = 'science_lab';
+          lot.condition = 'vibrant';
+          lot.solar = true;
+          lot.climateSolar = hasSolarClimate;
+          lot.label = hasSolarClimate ? 'Solar Climate-AI & Science Lab' : 'Riverfront Open Science Lab';
+          lot.statusText = hasSolarClimate
+            ? 'Closed-loop dry cooling & solar carports · open valley frost & flood forecasts'
+            : 'Citizen-run bio, soil & battery lab beside Cedar River';
+          summary.activeBuildings++;
+          summary.landmarksBuilt++;
+          spotPriority = 9;
+          spotTone = 'coop';
+          spotLabel = hasSolarClimate ? 'Solar Climate-AI Lab' : 'Open Science Lab';
+        } else {
+          lot.level = 2;
+          lot.owner = 'shared';
+          lot.archetype = 'climate_river_hall';
+          lot.condition = 'active';
+          lot.solar = false;
+          lot.label = 'University Climate Cluster (River-Cooled)';
+          lot.statusText = '12 MW river-cooled weather compute hall · warm discharge into Cedar River';
+          summary.activeBuildings++;
+          summary.landmarksBuilt++;
+          spotPriority = 9;
+          spotTone = 'corp';
+          spotLabel = 'River-Cooled Climate Hall';
+        }
       } else if (lot.slotIndex === 26 && (hasEastVenue || flags.privateRiverSpa)) {
         if (flags.humanTheater) {
           lot.level = 2;
@@ -1261,6 +1346,7 @@ export function evolveTown(town, state, opts = {}) {
       const unlocked = lot.expansionRing <= targetRoadStage;
       const shouldFill =
         !lot.startsEmpty ||
+        (flags.supperHalls && lot.slotIndex === 9) ||
         (unlocked && (growthFill > lot.seed * 0.72 || hasCoopMarket || hasLuxuryLofts || hasChains || hasEnterpriseTowers));
 
       if (!shouldFill) {
@@ -1319,6 +1405,21 @@ export function evolveTown(town, state, opts = {}) {
           spotPriority = 8;
           spotTone = 'corp';
           spotLabel = 'Franchise Chain Strip';
+        } else if (flags.supperHalls && lot.slotIndex === 9) {
+          lot.level = 2;
+          lot.owner = 'coop';
+          lot.archetype = 'supper_hall';
+          lot.condition = 'vibrant';
+          lot.solar = hasSolarCoop || f.localOwnership >= 38;
+          lot.label = 'Main St. Neighborhood Supper Hall';
+          lot.statusText = 'Communal pine tables & warm string lights · orchard dinners at cost';
+          summary.activeBuildings++;
+          summary.shopsVibrant++;
+          if (lot.solar) summary.solarRoofs++;
+          summary.landmarksBuilt++;
+          spotPriority = 9;
+          spotTone = 'coop';
+          spotLabel = 'Neighborhood Supper Hall';
         } else if (hasCoopMarket && (lot.slotIndex === 0 || lot.slotIndex === 3)) {
           lot.level = milestone >= 2 ? 3 : 2;
           lot.owner = 'coop';

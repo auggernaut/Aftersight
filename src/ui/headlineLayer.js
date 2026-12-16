@@ -37,6 +37,7 @@ export class HeadlineLayer {
     this.lastProject = null;
     this.lastTown = null;
     this.lastCardHost = null;
+    this.lastMeterHost = null;
   }
 
   setVisible(visible) {
@@ -166,7 +167,7 @@ export class HeadlineLayer {
     this.activeEl = el;
 
     if (this.lastProject && this.lastTown) {
-      this.updatePositions(this.lastProject, this.lastTown, this.lastCardHost);
+      this.updatePositions(this.lastProject, this.lastTown, this.lastCardHost, this.lastMeterHost);
     }
 
     this.timer = setTimeout(() => {
@@ -210,10 +211,11 @@ export class HeadlineLayer {
     if (next) this.showNow(next);
   }
 
-  updatePositions(project, town, cardHost = null) {
+  updatePositions(project, town, cardHost = null, meterHost = null) {
     this.lastProject = project;
     this.lastTown = town;
     this.lastCardHost = cardHost;
+    this.lastMeterHost = meterHost;
 
     if (!this.active || !this.activeEl || !this.host || this.host.classList.contains('hidden')) {
       return;
@@ -243,13 +245,21 @@ export class HeadlineLayer {
     const topSafe = Math.max(isMobile ? 76 : 112, (pulseRect ? pulseRect.bottom : 0) + 12);
     let bottomSafe = vh - (isMobile ? 16 : 20);
 
-    let cardRect = null;
+    let blockerRect = null;
     if (cardHost && !cardHost.classList.contains('hidden')) {
       const cardEl = cardHost.querySelector('.decision-card');
       if (cardEl) {
-        cardRect = cardEl.getBoundingClientRect();
+        blockerRect = cardEl.getBoundingClientRect();
         if (isMobile) {
-          bottomSafe = Math.min(bottomSafe, cardRect.top - 10);
+          bottomSafe = Math.min(bottomSafe, blockerRect.top - 10);
+        }
+      }
+    } else if (meterHost && !meterHost.classList.contains('hidden')) {
+      const meterEl = meterHost.querySelector('.meter-card');
+      if (meterEl) {
+        blockerRect = meterEl.getBoundingClientRect();
+        if (isMobile) {
+          bottomSafe = Math.min(bottomSafe, blockerRect.top - 10);
         }
       }
     }
@@ -268,23 +278,25 @@ export class HeadlineLayer {
     const maxBottomY = Math.max(minBottomY, bottomSafe);
     bottomY = Math.max(minBottomY, Math.min(maxBottomY, bottomY));
 
-    // Desktop: keep clear of open decision card popover if overlapping
-    if (cardRect && !isMobile) {
+    // Desktop: keep clear of open decision card or meter details popover if overlapping
+    if (blockerRect && !isMobile) {
       const left = cx - halfW;
       const right = cx + halfW;
       const top = bottomY - h;
       const overlaps =
-        right > cardRect.left - 8 &&
-        left < cardRect.right + 8 &&
-        bottomY > cardRect.top - 8 &&
-        top < cardRect.bottom + 8;
+        right > blockerRect.left - 8 &&
+        left < blockerRect.right + 8 &&
+        bottomY > blockerRect.top - 8 &&
+        top < blockerRect.bottom + 8;
       if (overlaps) {
-        if (cardRect.left - halfW - 12 >= margin) {
-          cx = cardRect.left - halfW - 12;
-        } else if (cardRect.right + halfW + 12 <= vw - margin) {
-          cx = cardRect.right + halfW + 12;
+        if (blockerRect.right + halfW + 12 <= vw - margin && ax >= blockerRect.left + blockerRect.width * 0.5) {
+          cx = blockerRect.right + halfW + 12;
+        } else if (blockerRect.left - halfW - 12 >= margin) {
+          cx = blockerRect.left - halfW - 12;
+        } else if (blockerRect.right + halfW + 12 <= vw - margin) {
+          cx = blockerRect.right + halfW + 12;
         } else {
-          bottomY = Math.max(minBottomY, cardRect.top - 12);
+          bottomY = Math.max(minBottomY, blockerRect.top - 12);
         }
       }
     }

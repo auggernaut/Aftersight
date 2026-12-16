@@ -580,6 +580,7 @@ export class TownRenderer {
     ];
     ctx.drawImage(this.land, ...bounds);
     this.drawCurrent(ctx, P, town);
+    this.drawBoats(ctx, P, agents, dusk);
     this.drawAgents(ctx, P, agents, dusk);
     ctx.drawImage(this.buildings, ...bounds);
     if (this.selectedTile) {
@@ -721,7 +722,9 @@ export class TownRenderer {
           lot.phase !== 'constructing' &&
           ['commercial', 'residential', 'civic_square', 'school', 'clinic'].includes(lot.role)
         ) {
-          light(u + 0.58, v + 0.76, elev + 0.65, 15);
+          light(u + 0.58, v + 0.76, elev + 0.65, lot.archetype === 'supper_hall' ? 24 : 15);
+        } else if (lot.archetype === 'bot_library' && lot.phase !== 'constructing') {
+          light(u + 0.5, v + 0.78, elev + 0.6, 16);
         }
       }
       if (tile.kind === 'road' && (u + v) % 3 === 0) {
@@ -894,6 +897,84 @@ export class TownRenderer {
       const [x, y] = P(a, b, z);
       ctx.fillStyle = i === 0 ? '#fff9bc' : i % 3 ? '#44793442' : '#ffffdb60';
       ctx.fillRect(x, y, i % 2 ? 1.8 : 3, 1.4);
+    }
+  }
+
+  drawBoats(ctx, P, agents, dusk) {
+    const boats = agents.boats || [];
+    if (!boats.length) return;
+    const z = -0.3;
+    for (const b of boats) {
+      // Glide cleanly underneath the Main Street river bridge deck
+      if (b.v > 7.72 && b.v < 8.28) continue;
+      const { u, v, dir } = b;
+      const bob = Math.sin(b.phase) * 0.02;
+
+      if (b.kind === 'kayak') {
+        const len = 0.22;
+        const wid = 0.075;
+        // Delicate V-ripple behind canoe
+        line3(ctx, P, [u, v - dir * len, z], [u - 0.1, v - dir * (len + 0.22), z], 'rgba(235, 255, 255, 0.55)', 1.0 * this.zoom);
+        line3(ctx, P, [u, v - dir * len, z], [u + 0.1, v - dir * (len + 0.22), z], 'rgba(235, 255, 255, 0.55)', 1.0 * this.zoom);
+        poly(
+          ctx,
+          P,
+          [
+            [u, v + dir * (len + 0.06), z + 0.08 + bob],
+            [u + wid, v, z + 0.08 + bob],
+            [u, v - dir * (len + 0.06), z + 0.08 + bob],
+            [u - wid, v, z + 0.08 + bob],
+          ],
+          b.color,
+          '#fff6dc',
+          0.9,
+        );
+        const p = P(u, v, z + 0.18 + bob);
+        ctx.fillStyle = '#f2cfb4';
+        ctx.beginPath();
+        ctx.arc(p[0], p[1], Math.max(1.3, 1.8 * this.zoom), 0, Math.PI * 2);
+        ctx.fill();
+        continue;
+      }
+
+      const isCorp = b.kind === 'corp_barge';
+      const len = isCorp ? 0.44 : 0.36;
+      const wid = isCorp ? 0.17 : 0.15;
+
+      // Trailing wake lines on the water surface
+      const wakeAlpha = isCorp ? 0.62 : 0.44;
+      const wakeSpread = isCorp ? 0.22 : 0.15;
+      const wakeLen = isCorp ? 0.46 : 0.3;
+      line3(ctx, P, [u - wid * 0.6, v - dir * len, z], [u - wakeSpread, v - dir * (len + wakeLen), z], `rgba(235,255,255,${wakeAlpha})`, (isCorp ? 1.8 : 1.2) * this.zoom);
+      line3(ctx, P, [u + wid * 0.6, v - dir * len, z], [u + wakeSpread, v - dir * (len + wakeLen), z], `rgba(235,255,255,${wakeAlpha})`, (isCorp ? 1.8 : 1.2) * this.zoom);
+
+      // Barge hull
+      box(ctx, P, u - wid, v - len, u + wid, v + len, z + bob, z + 0.22 + bob, b.color, {
+        top: isCorp ? '#596070' : '#d6b685',
+        edge: 'rgba(18, 32, 42, 0.45)',
+      });
+
+      if (isCorp) {
+        // Stacked industrial freight containers + beacon
+        box(ctx, P, u - wid * 0.76, v - len * 0.65, u + wid * 0.76, v + len * 0.15, z + 0.22 + bob, z + 0.56 + bob, '#7d8799', { edge: null });
+        box(ctx, P, u - wid * 0.66, v + len * 0.25, u + wid * 0.66, v + len * 0.78, z + 0.22 + bob, z + 0.48 + bob, '#9b52f5', { edge: null });
+        const lamp = P(u, v + dir * (len * 0.85), z + 0.46 + bob);
+        ctx.fillStyle = dusk > 0.18 ? '#ffcf66' : '#e6b8ff';
+        ctx.beginPath();
+        ctx.arc(lamp[0], lamp[1], Math.max(1.8, (dusk > 0.18 ? 3.0 : 2.0) * this.zoom), 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        // Quiet co-op solar barge: timber & orchard crates + dark-blue solar canopy
+        box(ctx, P, u - wid * 0.72, v - len * 0.68, u + wid * 0.72, v + len * 0.08, z + 0.22 + bob, z + 0.46 + bob, '#c97e42', { top: '#245880', edge: null });
+        box(ctx, P, u - wid * 0.62, v + len * 0.18, u + wid * 0.62, v + len * 0.66, z + 0.22 + bob, z + 0.4 + bob, '#e3a844', { top: '#6cb858', edge: null });
+        if (dusk > 0.18) {
+          const lamp = P(u, v + dir * (len * 0.78), z + 0.34 + bob);
+          ctx.fillStyle = '#ffe58a';
+          ctx.beginPath();
+          ctx.arc(lamp[0], lamp[1], Math.max(1.6, 2.2 * this.zoom), 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
     }
   }
 
