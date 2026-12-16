@@ -612,6 +612,15 @@ async function run() {
       return { before, after, impact, floaters };
     });
     assert(floaterDriftCheck.floaters.length >= 4, `Expected >=4 floaters on full_coop, got ${JSON.stringify(floaterDriftCheck.floaters)}`);
+    assert(
+      !floaterDriftCheck.floaters.some((fl) => fl.metric === 'localOwnership'),
+      `Must never show localOwnership floater, got ${JSON.stringify(floaterDriftCheck.floaters)}`
+    );
+    const fullCoopWealthFl = floaterDriftCheck.floaters.find((fl) => fl.metric === 'wealthSpread');
+    assert(
+      fullCoopWealthFl && fullCoopWealthFl.value > 3,
+      `Expected Wealth floater on full_coop to include ownership share (>3), got ${JSON.stringify(fullCoopWealthFl)}`
+    );
     for (const fl of floaterDriftCheck.floaters) {
       assert.strictEqual(fl.source, 'choice', `Expected choice floater source, got ${fl.source}`);
       if (fl.metric === 'treasury') {
@@ -622,6 +631,30 @@ async function run() {
         assert.strictEqual(fl.value, expected, `Meter ${fl.metric} floater ${fl.value} must equal option-only diff ${expected} (no drift)`);
       }
     }
+
+    // 5a-2b. Ownership-only choice (no direct wealthSpread effect) still raises Wealth, shows Wealth floater, no Owned floater, and appears in Wealth recent choices
+    const ownToWealthCheck = await page.evaluate(() => {
+      window.__AS.startNew(202603);
+      const pin = window.__AS.spawnPin('coop_compute_fund');
+      window.__AS.openPin(pin.id);
+      const beforeW = window.__AS.engine.state.forces.wealthSpread;
+      window.__AS.choose('small_annex', pin.id);
+      const afterW = window.__AS.engine.state.forces.wealthSpread;
+      const floaters = [...document.querySelectorAll('#pulseStrip .hud-floater')].map((el) => ({
+        metric: el.dataset.metric,
+        value: Number(el.dataset.value),
+        text: el.textContent,
+      }));
+      window.__AS.openMeter('wealthSpread');
+      const recentLabels = [...document.querySelectorAll('#meterPanel .recent-label')].map((el) => el.textContent.trim());
+      const recentDeltas = [...document.querySelectorAll('#meterPanel .recent-delta')].map((el) => el.textContent.trim());
+      window.__AS.closeMeter();
+      return { beforeW, afterW, floaters, recentLabels, recentDeltas };
+    });
+    assert(ownToWealthCheck.afterW > ownToWealthCheck.beforeW, `Ownership-only choice small_annex must raise Wealth (${ownToWealthCheck.beforeW} -> ${ownToWealthCheck.afterW})`);
+    assert(ownToWealthCheck.floaters.some((fl) => fl.metric === 'wealthSpread' && fl.value > 0), `Expected positive Wealth floater on small_annex, got ${JSON.stringify(ownToWealthCheck.floaters)}`);
+    assert(!ownToWealthCheck.floaters.some((fl) => fl.metric === 'localOwnership'), `Must not show Owned floater on small_annex, got ${JSON.stringify(ownToWealthCheck.floaters)}`);
+    assert(ownToWealthCheck.recentLabels.length >= 1 && ownToWealthCheck.recentDeltas.some((d) => d.startsWith('+')), `Wealth recent choices must list ownership-changing choice small_annex, got ${JSON.stringify(ownToWealthCheck)}`);
 
     // 5a-3. Tapping a resident's tile shows their current one-liner in the headline chip style
     await page.evaluate(() => {
@@ -709,13 +742,14 @@ async function run() {
       mood: document.getElementById('barMood')?.dataset.level,
       wealth: document.getElementById('barWealth')?.dataset.level,
       land: document.getElementById('barLand')?.dataset.level,
-      own: document.getElementById('barOwn')?.dataset.level,
+      popLevel: document.querySelector('#pulseStrip .pulse-item[data-metric="population"]')?.dataset.level || null,
       redCount: document.querySelectorAll('#pulseStrip .pulse-track > i[data-level="red"]').length,
     }));
     assert(
       redHudCheck.mood === 'red' || redHudCheck.wealth === 'red',
       `Expected mood or wealth HUD bar to turn red after 30 months of neglect, got ${JSON.stringify(redHudCheck)}`
     );
+    assert.strictEqual(redHudCheck.popLevel, null, `Population item must never receive a data-level attribute, got ${redHudCheck.popLevel}`);
     await saveShot(page, 'v2-desktop-red-hud.png');
 
     // 6. Ignored pin expires after ~4 in-game months and applies the default outcome + visible expiry effect
@@ -790,21 +824,49 @@ async function run() {
       `Legacy save without residents must create the fresh resident cast, got ${migratedSnap.residents.length}`
     );
 
-    // 7b. Meter rename ("Environment"), tappable meter details panel, history chart, pause, cashflow breakdown & v6 migration
-    const desktopEnvLabel = await page.evaluate(() => {
-      const item = document.querySelector('#pulseStrip .pulse-item[data-metric="energyWater"]');
-      const longLbl = item?.querySelector('.long-label');
+    // 7b. Strip structure (no Owned, Population in strip, no header #popLabel), Wealth label, tappable meter details panels, pause, cashflow & legacy save migration
+    const stripStructure = await page.evaluate(() => {
+      const items = [...document.querySelectorAll('#pulseStrip .pulse-item')];
+      const metrics = items.map((el) => el.dataset.metric);
+      const wealthItem = document.querySelector('#pulseStrip .pulse-item[data-metric="wealthSpread"]');
+      const envItem = document.querySelector('#pulseStrip .pulse-item[data-metric="energyWater"]');
+      const popItem = document.querySelector('#pulseStrip .pulse-item[data-metric="population"]');
+      const longLbl = envItem?.querySelector('.long-label');
       return {
-        text: (longLbl && getComputedStyle(longLbl).display !== 'none' ? longLbl.textContent : item?.querySelector('.pulse-label')?.textContent || '').trim(),
-        title: item?.getAttribute('title') || '',
-        role: item?.getAttribute('role') || '',
+        metrics,
+        hasLocalOwn: Boolean(document.querySelector('#pulseStrip [data-metric="localOwnership"]')),
+        hasHeaderPopLabel: Boolean(document.getElementById('popLabel')),
+        wealthText: wealthItem?.querySelector('.pulse-label')?.textContent?.trim() || '',
+        wealthTitle: wealthItem?.getAttribute('title') || '',
+        envText: (longLbl && getComputedStyle(longLbl).display !== 'none' ? longLbl.textContent : envItem?.querySelector('.pulse-label')?.textContent || '').trim(),
+        envTitle: envItem?.getAttribute('title') || '',
+        envRole: envItem?.getAttribute('role') || '',
+        popRole: popItem?.getAttribute('role') || '',
+        popVal: document.getElementById('popVal')?.textContent?.trim() || '',
+        popTrend: document.getElementById('popTrend')?.textContent?.trim() || '',
+        popLevel: popItem?.dataset.level || null,
+        popAria: popItem?.getAttribute('aria-label') || '',
       };
     });
-    assert.strictEqual(desktopEnvLabel.text, 'Environment', `Desktop energyWater label must read "Environment", got "${desktopEnvLabel.text}"`);
-    assert.strictEqual(desktopEnvLabel.title, 'River water, clean air & power grid', 'Environment title attribute must match');
-    assert.strictEqual(desktopEnvLabel.role, 'button', 'Pulse item must have role="button"');
+    assert.deepStrictEqual(
+      stripStructure.metrics,
+      ['mood', 'wealthSpread', 'energyWater', 'population', 'treasury'],
+      `Pulse strip order must be [mood, wealthSpread, energyWater, population, treasury], got ${JSON.stringify(stripStructure.metrics)}`
+    );
+    assert.strictEqual(stripStructure.hasLocalOwn, false, 'localOwnership pulse item must be removed');
+    assert.strictEqual(stripStructure.hasHeaderPopLabel, false, 'Header #popLabel must be removed');
+    assert.strictEqual(stripStructure.wealthText, 'Wealth', `Desktop Wealth label must read "Wealth", got "${stripStructure.wealthText}"`);
+    assert.strictEqual(stripStructure.wealthTitle, 'Wealth', `Wealth title attribute must read "Wealth", got "${stripStructure.wealthTitle}"`);
+    assert.strictEqual(stripStructure.envText, 'Environment', `Desktop energyWater label must read "Environment", got "${stripStructure.envText}"`);
+    assert.strictEqual(stripStructure.envTitle, 'River water, clean air & power grid', 'Environment title attribute must match');
+    assert.strictEqual(stripStructure.envRole, 'button', 'Pulse item must have role="button"');
+    assert.strictEqual(stripStructure.popRole, 'button', 'Population pulse item must have role="button"');
+    assert(stripStructure.popVal.length > 0, 'Population value must be visible in strip');
+    assert(['↑', '↓', '→'].includes(stripStructure.popTrend), `Population trend arrow must be ↑/↓/→, got "${stripStructure.popTrend}"`);
+    assert.strictEqual(stripStructure.popLevel, null, 'Population item must never get a data-level');
+    assert(stripStructure.popAria.startsWith('Population:'), `Population aria-label must describe population & trend, got "${stripStructure.popAria}"`);
 
-    // Build ~24 months of history with real choices that move Environment & Funds
+    // Build ~24 months of history with real choices that move Wealth/Ownership, Environment, Population & Funds
     await page.evaluate(() => {
       window.__AS.startNew(202603);
       window.__AS.setDaylight(true);
@@ -822,17 +884,21 @@ async function run() {
       month: window.__AS.engine.state.month,
       histLen: window.__AS.engine.state.meterHistory.length,
       impactLen: window.__AS.engine.state.impactLog.length,
+      popHasHistory: window.__AS.engine.state.meterHistory.every((pt) => typeof pt.population === 'number'),
+      popTrend: document.getElementById('popTrend')?.textContent?.trim() || '',
     }));
     assert.strictEqual(historyAfter24.month, 24, 'Expected 24 months elapsed');
     assert.strictEqual(historyAfter24.histLen, 25, `Expected 25 meterHistory points (month 0..24), got ${historyAfter24.histLen}`);
+    assert(historyAfter24.popHasHistory, 'Every meterHistory snapshot must record population');
+    assert(['↑', '↓', '→'].includes(historyAfter24.popTrend), `Expected valid population trend arrow, got "${historyAfter24.popTrend}"`);
     assert(historyAfter24.impactLen >= 2, `Expected >=2 impactLog entries after choices, got ${historyAfter24.impactLen}`);
 
     const METER_EXPECT = [
-      { key: 'mood', name: 'Mood', isTreasury: false },
-      { key: 'localOwnership', name: 'Local ownership', isTreasury: false },
-      { key: 'wealthSpread', name: 'Shared wealth', isTreasury: false },
-      { key: 'energyWater', name: 'Environment', isTreasury: false },
-      { key: 'treasury', name: 'Funds', isTreasury: true },
+      { key: 'mood', name: 'Mood', kind: 'percent' },
+      { key: 'wealthSpread', name: 'Wealth', kind: 'percent' },
+      { key: 'energyWater', name: 'Environment', kind: 'percent' },
+      { key: 'population', name: 'Population', kind: 'population' },
+      { key: 'treasury', name: 'Funds', kind: 'treasury' },
     ];
 
     for (const m of METER_EXPECT) {
@@ -847,11 +913,15 @@ async function run() {
         const band40 = Boolean(svg?.querySelector('[data-band="40"]'));
         const band65 = Boolean(svg?.querySelector('[data-band="65"]'));
         const band0 = Boolean(svg?.querySelector('[data-band="0"]'));
+        const bandRects = svg ? svg.querySelectorAll('rect').length : 0;
         const cfRows = [...panel.querySelectorAll('[data-cashflow-row]')].map((el) => el.dataset.cashflowRow);
+        const factorTexts = [...panel.querySelectorAll('.factor-chip')].map((el) => el.textContent.trim());
         const recentCount = panel.querySelectorAll('.recent-item').length;
+        const recentLabels = [...panel.querySelectorAll('.recent-label')].map((el) => el.textContent.trim());
         const recentDeltas = [...panel.querySelectorAll('.recent-delta')].map((el) => el.textContent.trim());
         return {
           metric: panel.dataset.metric,
+          level: panel.dataset.level,
           name: panel.querySelector('.meter-name')?.textContent?.trim() || '',
           def: panel.querySelector('.meter-def')?.textContent?.trim() || '',
           top: rect.top,
@@ -864,8 +934,11 @@ async function run() {
           band40,
           band65,
           band0,
+          bandRects,
           cfRows,
+          factorTexts,
           recentCount,
+          recentLabels,
           recentDeltas,
           cf: window.__AS.cashflow(),
           monthlyNet: window.__AS.engine.state.monthlyNet,
@@ -877,7 +950,7 @@ async function run() {
       assert(info.hasSvg && info.pathCount >= 1, `Panel SVG chart line missing data for ${m.key}`);
       assert(info.top >= info.pulseBottom - 1, `Desktop panel must sit below pulse strip (${info.top} >= ${info.pulseBottom})`);
       assert(info.left >= 0 && info.right <= info.vw + 1, `Desktop panel must stay inside viewport for ${m.key}`);
-      if (m.isTreasury) {
+      if (m.kind === 'treasury') {
         assert(info.band0, 'Funds chart must include $0 dashed line');
         assert(
           ['income', 'upkeep', 'interest', 'net'].every((r) => info.cfRows.includes(r)),
@@ -885,8 +958,20 @@ async function run() {
         );
         assert.strictEqual(info.cf.net, info.monthlyNet, `Breakdown net (${info.cf.net}) must equal state.monthlyNet (${info.monthlyNet})`);
         assert(info.recentCount >= 1 && info.recentDeltas.some((d) => d.includes('$')), `Funds recent choices should show a $ delta, got ${JSON.stringify(info.recentDeltas)}`);
+      } else if (m.kind === 'population') {
+        assert.strictEqual(info.level, 'neutral', `Population panel must be neutral, got ${info.level}`);
+        assert(!info.band40 && !info.band65 && !info.band0, 'Population chart must have no band or zero lines');
+        assert.strictEqual(info.bandRects, 0, 'Population chart must have no color band rects');
+        assert(info.recentCount >= 1 && info.recentDeltas.some((d) => /^[+−-]\d/.test(d)), `Population recent choices should show people delta from solar_coop, got ${JSON.stringify(info.recentDeltas)}`);
       } else {
         assert(info.band40 && info.band65, `${m.key} chart must include 40 and 65 band lines`);
+      }
+      if (m.key === 'wealthSpread') {
+        assert(info.recentCount >= 2, `Wealth recent choices should include both demand_terms (ownership-only) and solar_coop, got ${JSON.stringify(info.recentLabels)}`);
+        assert(
+          info.factorTexts.some((t) => t.startsWith('Local ownership')),
+          `Wealth drivers must name Local ownership clearly, got ${JSON.stringify(info.factorTexts)}`
+        );
       }
       if (m.key === 'energyWater') {
         assert(info.recentCount >= 1 && info.recentDeltas.some((d) => /[+−-]/.test(d)), 'Environment recent choices should show solar co-op delta');
@@ -982,9 +1067,32 @@ async function run() {
         version: window.__AS.engine.state.version,
         histLen: window.__AS.engine.state.meterHistory.length,
         histMonth: window.__AS.engine.state.meterHistory[0]?.m,
+        histPop: window.__AS.engine.state.meterHistory[0]?.population,
         impactLen: window.__AS.engine.state.impactLog.length,
       };
-      return { beforeHistLen, beforeFirstM, beforeImpactLen, loaded, afterHistLen, afterImpactLen, v6Loaded, v6State };
+
+      // Legacy v7 save with meterHistory points missing population
+      const legacyNoPop = {
+        ...legacyV6,
+        version: 7,
+        meterHistory: [
+          { m: 7, mood: 60, localOwnership: 20, wealthSpread: 54, energyWater: 71, treasury: 10 },
+          { m: 8, mood: 61, localOwnership: 21, wealthSpread: 55, energyWater: 70, treasury: 9.5 },
+          { m: 9, mood: 61, localOwnership: 22, wealthSpread: 55, energyWater: 70, treasury: 9.2 },
+          { m: 10, mood: 61, localOwnership: 22, wealthSpread: 55, energyWater: 70, treasury: 9 },
+        ],
+        impactLog: [],
+      };
+      localStorage.setItem('aftersight_v2_save', JSON.stringify(legacyNoPop));
+      const noPopLoaded = window.__AS.engine.loadSavedGame();
+      window.__AS.openMeter('population');
+      const noPopPanel = {
+        open: window.__AS.meterPanel.isOpen(),
+        name: document.querySelector('#meterPanel .meter-name')?.textContent?.trim() || '',
+        hasLine: Boolean(document.querySelector('#meterPanel svg.meter-chart-svg path.chart-line')),
+      };
+      window.__AS.closeMeter();
+      return { beforeHistLen, beforeFirstM, beforeImpactLen, loaded, afterHistLen, afterImpactLen, v6Loaded, v6State, noPopLoaded, noPopPanel };
     });
     assert.strictEqual(persistenceCheck.beforeHistLen, 240, `meterHistory must cap at 240, got ${persistenceCheck.beforeHistLen}`);
     assert(persistenceCheck.beforeFirstM > 0, `Capped meterHistory must drop oldest entries, first month=${persistenceCheck.beforeFirstM}`);
@@ -993,7 +1101,10 @@ async function run() {
     assert.strictEqual(persistenceCheck.v6State.version, 7, 'Loaded v6 save must migrate to version 7');
     assert.strictEqual(persistenceCheck.v6State.histLen, 1, 'Migrated v6 save must initialize 1 meterHistory point');
     assert.strictEqual(persistenceCheck.v6State.histMonth, 10, 'Migrated v6 meterHistory point must match saved month');
+    assert.strictEqual(persistenceCheck.v6State.histPop, 12400, 'Migrated v6 meterHistory point must seed population');
     assert.strictEqual(persistenceCheck.v6State.impactLen, 0, 'Migrated v6 save must initialize empty impactLog');
+    assert(persistenceCheck.noPopLoaded, 'Legacy save without population in meterHistory must load cleanly');
+    assert(persistenceCheck.noPopPanel.open && persistenceCheck.noPopPanel.name === 'Population' && persistenceCheck.noPopPanel.hasLine, `Legacy save without population history must still render Population chart line: ${JSON.stringify(persistenceCheck.noPopPanel)}`);
 
     // Reset fresh for full 54-month Thriving playtest through real map pins
     await page.evaluate(() => {
@@ -1735,22 +1846,44 @@ async function run() {
     const mobileShot = await saveShot(mPage, 'v2-evolve-mobile.png');
     console.log('Saved mobile thriving shot:', mobileShot);
 
-    // Mobile 390x664 tappable meter details panels (all 5 meters as bottom sheets after 45 months of play)
+    // Mobile 390x664 tappable meter details panels (all 5 strip items as bottom sheets after 45 months of play)
     await mPage.evaluate(() => window.__AS.engine.setSpeed(0));
     const mobilePulseFit = await mPage.evaluate(() => {
-      const strip = document.getElementById('pulseStrip').getBoundingClientRect();
-      const envItem = document.querySelector('#pulseStrip .pulse-item[data-metric="energyWater"]');
+      const stripEl = document.getElementById('pulseStrip');
+      const strip = stripEl.getBoundingClientRect();
+      const items = [...stripEl.querySelectorAll('.pulse-item')];
+      const itemRects = items.map((el) => {
+        const r = el.getBoundingClientRect();
+        return { metric: el.dataset.metric, left: r.left, right: r.right, top: r.top, bottom: r.bottom, height: r.height };
+      });
+      const envItem = stripEl.querySelector('.pulse-item[data-metric="energyWater"]');
+      const wealthItem = stripEl.querySelector('.pulse-item[data-metric="wealthSpread"]');
       const shortLbl = envItem?.querySelector('.short-label');
       return {
+        pulseLeft: strip.left,
         pulseRight: strip.right,
+        pulseWidth: strip.width,
+        stripScrollW: stripEl.scrollWidth,
+        stripClientW: stripEl.clientWidth,
         vw: window.innerWidth,
         overflowX: document.documentElement.scrollWidth > window.innerWidth,
+        metrics: items.map((el) => el.dataset.metric),
+        itemRects,
+        wealthText: wealthItem?.querySelector('.pulse-label')?.textContent?.trim() || '',
         envShortText: shortLbl?.textContent?.trim() || '',
         envShortVisible: shortLbl ? getComputedStyle(shortLbl).display !== 'none' : false,
       };
     });
-    assert(!mobilePulseFit.overflowX && mobilePulseFit.pulseRight <= mobilePulseFit.vw, `Mobile pulse strip with Environment short label must fit at 390x664: ${JSON.stringify(mobilePulseFit)}`);
+    assert(!mobilePulseFit.overflowX && mobilePulseFit.pulseRight <= mobilePulseFit.vw, `Mobile pulse strip must fit at 390x664: ${JSON.stringify(mobilePulseFit)}`);
+    assert(mobilePulseFit.stripScrollW <= mobilePulseFit.stripClientW + 1, `Mobile pulse strip must not clip/overflow horizontally: ${JSON.stringify(mobilePulseFit)}`);
+    assert.deepStrictEqual(mobilePulseFit.metrics, ['mood', 'wealthSpread', 'energyWater', 'population', 'treasury'], 'Mobile strip metrics must match expected order');
+    assert.strictEqual(mobilePulseFit.wealthText, 'Wealth', 'Mobile Wealth label must read "Wealth"');
     assert(mobilePulseFit.envShortVisible && mobilePulseFit.envShortText.length > 0, 'Mobile energyWater short label must be visible');
+    const firstTop = mobilePulseFit.itemRects[0].top;
+    for (const r of mobilePulseFit.itemRects) {
+      assert(Math.abs(r.top - firstTop) <= 4, `Mobile pulse item ${r.metric} wrapped to another line: ${JSON.stringify(mobilePulseFit.itemRects)}`);
+      assert(r.left >= mobilePulseFit.pulseLeft - 1 && r.right <= mobilePulseFit.pulseRight + 1, `Mobile pulse item ${r.metric} clipped outside strip: ${JSON.stringify(r)}`);
+    }
 
     for (const m of METER_EXPECT) {
       await mPage.locator(`#pulseStrip .pulse-item[data-metric="${m.key}"]`).tap();
@@ -1765,9 +1898,11 @@ async function run() {
         const band40 = Boolean(svg?.querySelector('[data-band="40"]'));
         const band65 = Boolean(svg?.querySelector('[data-band="65"]'));
         const band0 = Boolean(svg?.querySelector('[data-band="0"]'));
+        const bandRects = svg ? svg.querySelectorAll('rect').length : 0;
         const cfRows = [...panel.querySelectorAll('[data-cashflow-row]')].map((el) => el.dataset.cashflowRow);
         return {
           metric: panel.dataset.metric,
+          level: panel.dataset.level,
           name: panel.querySelector('.meter-name')?.textContent?.trim() || '',
           def: panel.querySelector('.meter-def')?.textContent?.trim() || '',
           bottom: rect.bottom,
@@ -1781,6 +1916,7 @@ async function run() {
           band40,
           band65,
           band0,
+          bandRects,
           cfRows,
           cf: window.__AS.cashflow(),
           monthlyNet: window.__AS.engine.state.monthlyNet,
@@ -1792,12 +1928,15 @@ async function run() {
       assert(mInfo.hasSvg && mInfo.pathCount >= 1, `Mobile panel SVG chart line missing for ${m.key}`);
       assert(Math.abs(mInfo.bottom - mInfo.vh) <= 2, `Mobile meter panel must sit at viewport bottom (${mInfo.bottom} vs ${mInfo.vh})`);
       assert(mInfo.scrollOverflow <= 2, `Mobile meter panel for ${m.key} should fit at 390x664 without scrolling (overflow=${mInfo.scrollOverflow}px, height=${Math.round(mInfo.height)}px)`);
-      if (m.isTreasury) {
+      if (m.kind === 'treasury') {
         assert(mInfo.band0, 'Mobile Funds chart must include $0 dashed line');
         assert(['income', 'upkeep', 'interest', 'net'].every((r) => mInfo.cfRows.includes(r)), 'Mobile Funds panel must show income/upkeep/interest/net rows');
         assert.strictEqual(mInfo.cf.net, mInfo.monthlyNet, 'Mobile Funds breakdown net must equal state.monthlyNet');
         await saveShot(mPage, 'v2-mobile-meter-funds.png');
         console.log('Saved mobile Funds meter shot:', path.join(OUT_DIR, 'v2-mobile-meter-funds.png'));
+      } else if (m.kind === 'population') {
+        assert.strictEqual(mInfo.level, 'neutral', `Mobile Population panel must be neutral, got ${mInfo.level}`);
+        assert(!mInfo.band40 && !mInfo.band65 && !mInfo.band0 && mInfo.bandRects === 0, 'Mobile Population chart must have no band lines or color bands');
       } else {
         assert(mInfo.band40 && mInfo.band65, `Mobile ${m.key} chart must include 40 and 65 band lines`);
       }
@@ -1807,6 +1946,33 @@ async function run() {
       }
       await mPage.locator('#meterPanel .meter-close').tap();
       await mPage.waitForSelector('#meterPanel', { state: 'hidden', timeout: 2000 });
+    }
+
+    // Check 360px narrow phone strip fit (no overflow, clipping, or wrapping)
+    await mPage.setViewportSize({ width: 360, height: 640 });
+    await mPage.waitForTimeout(80);
+    const narrowPulseFit = await mPage.evaluate(() => {
+      const stripEl = document.getElementById('pulseStrip');
+      const strip = stripEl.getBoundingClientRect();
+      const items = [...stripEl.querySelectorAll('.pulse-item')].map((el) => {
+        const r = el.getBoundingClientRect();
+        return { metric: el.dataset.metric, left: r.left, right: r.right, top: r.top, bottom: r.bottom };
+      });
+      return {
+        vw: window.innerWidth,
+        overflowX: document.documentElement.scrollWidth > window.innerWidth,
+        pulseLeft: strip.left,
+        pulseRight: strip.right,
+        stripScrollW: stripEl.scrollWidth,
+        stripClientW: stripEl.clientWidth,
+        items,
+      };
+    });
+    assert(!narrowPulseFit.overflowX && narrowPulseFit.pulseRight <= narrowPulseFit.vw, `360px pulse strip must fit without horizontal overflow: ${JSON.stringify(narrowPulseFit)}`);
+    assert(narrowPulseFit.stripScrollW <= narrowPulseFit.stripClientW + 1, `360px pulse strip must not clip: ${JSON.stringify(narrowPulseFit)}`);
+    const narrowTop = narrowPulseFit.items[0].top;
+    for (const r of narrowPulseFit.items) {
+      assert(Math.abs(r.top - narrowTop) <= 4, `360px pulse item ${r.metric} wrapped: ${JSON.stringify(narrowPulseFit.items)}`);
     }
 
     await mobileCtx.close();

@@ -524,17 +524,6 @@ body,
   white-space: nowrap;
 }
 
-.pop-label {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--ink-soft);
-  padding: 2px 7px;
-  border-radius: 999px;
-  background: rgba(23, 33, 43, 0.06);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-
 .speed-group {
   display: flex;
   align-items: center;
@@ -605,7 +594,6 @@ body,
   fill: none;
 }
 .status-icon { width: 17px; color: var(--accent); }
-.population { margin-left: 12px; }
 .short-label { display: none; }
 
 /* Town indicators */
@@ -707,6 +695,41 @@ body,
 
 .pulse-track > i[data-level='red'] {
   background: #ff4d42;
+}
+
+.pulse-pop {
+  gap: 4px;
+  padding: 2px 6px 2px 9px;
+  margin: -2px -2px -2px 0;
+  border-left: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 999px;
+  color: rgba(255, 255, 255, 0.92);
+}
+
+.pop-icon {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  fill: none;
+  opacity: 0.82;
+}
+
+.pop-val {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: rgba(255, 255, 255, 0.94);
+}
+
+.pop-trend {
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  color: rgba(255, 255, 255, 0.72);
 }
 
 .pulse-funds {
@@ -1290,6 +1313,10 @@ body,
   border-top-color: #ff4d42;
 }
 
+.meter-card[data-level='neutral'] {
+  border-top-color: #486165;
+}
+
 .meter-head {
   display: flex;
   align-items: flex-start;
@@ -1331,6 +1358,10 @@ body,
 
 .meter-val[data-level='red'] {
   color: #c6362b;
+}
+
+.meter-val[data-level='neutral'] {
+  color: var(--ink);
 }
 
 .meter-net-pill {
@@ -1759,11 +1790,6 @@ body,
     font-size: 11.5px;
   }
 
-  .pop-label {
-    font-size: 10.5px;
-    padding: 1px 5px;
-  }
-
   .icon-btn {
     width: 25px;
     height: 25px;
@@ -1771,14 +1797,16 @@ body,
 
   .pulse-strip {
     top: calc(max(10px, env(safe-area-inset-top)) + 43px);
-    gap: 5px;
-    padding: 4px 8px;
-    font-size: 9.5px;
-    max-width: calc(100vw - 8px);
+    width: calc(100vw - 12px);
+    max-width: 520px;
+    justify-content: space-between;
+    gap: 4px;
+    padding: 5px 10px;
+    font-size: 10.5px;
   }
 
   .pulse-item {
-    gap: 3px;
+    gap: 4px;
     padding: 2px 3px;
     margin: -2px -3px;
   }
@@ -1788,21 +1816,36 @@ body,
   }
 
   .pulse-track {
-    width: 15px;
+    width: 20px;
     height: 5px;
   }
 
+  .pulse-pop {
+    gap: 3px;
+    padding: 1px 4px 1px 6px;
+    margin: -1px -2px -1px 0;
+  }
+
+  .pop-icon {
+    width: 12px;
+    height: 12px;
+  }
+
+  .pop-trend {
+    font-size: 9.5px;
+  }
+
   .pulse-funds {
-    padding: 1px 5px 1px 6px;
+    padding: 1px 5px 1px 7px;
     margin: -1px -3px -1px 0;
   }
 
   .funds-wrap {
-    gap: 2px;
+    gap: 3px;
   }
 
   .funds-net {
-    font-size: 8px;
+    font-size: 8.5px;
   }
 
   .card-host {
@@ -1920,9 +1963,14 @@ body,
 @media (max-width: 389px) {
   .decision-card { max-height: min(65dvh, calc(100dvh - 195px)); }
   .stage-badge { display: none; }
-  .pulse-strip { gap: 4px; padding-inline: 6px; }
-  .pulse-track { width: 14px; }
-  .pulse-item { gap: 2px; }
+  .pulse-strip { width: calc(100vw - 8px); gap: 3px; padding: 4px 7px; font-size: 9.5px; }
+  .pulse-track { width: 15px; }
+  .pulse-item { gap: 2.5px; padding: 2px; margin: -2px; }
+  .pulse-pop { gap: 2px; padding: 1px 3px 1px 5px; }
+  .pop-icon { width: 11px; height: 11px; }
+  .pop-trend { font-size: 8.5px; }
+  .pulse-funds { padding: 1px 4px 1px 5px; }
+  .funds-net { font-size: 8px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

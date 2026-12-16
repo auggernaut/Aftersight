@@ -2,6 +2,7 @@ import {
   clamp,
   formatMonth,
   formatMonthlyNet,
+  formatPop,
   formatTreasury,
   makeMeterPoint,
   meterState,
@@ -106,7 +107,8 @@ export class MeterPanel {
 
   render(metricKey, state) {
     const meta = METER_META[metricKey];
-    const isTreasury = meta.isTreasury;
+    const isTreasury = Boolean(meta.isTreasury);
+    const isPopulation = Boolean(meta.isPopulation);
     let level;
     let valueHtml;
 
@@ -119,6 +121,10 @@ export class MeterPanel {
         <span class="meter-val" data-level="${level}">${escapeHtml(formatTreasury(treasury))}</span>
         <span class="meter-net-pill" data-sign="${netSign}">${escapeHtml(formatMonthlyNet(net))}</span>
       `;
+    } else if (isPopulation) {
+      const pop = typeof state.population === 'number' ? state.population : 11800;
+      level = 'neutral';
+      valueHtml = `<span class="meter-val" data-level="neutral">${escapeHtml(formatPop(pop))}</span>`;
     } else {
       const raw = state.forces?.[metricKey] ?? 0;
       level = meterState(metricKey, raw);
@@ -130,11 +136,19 @@ export class MeterPanel {
       : [makeMeterPoint(state)];
     const chartHtml = isTreasury
       ? renderTreasuryChart(history)
-      : renderPercentChart(history, metricKey, level);
+      : isPopulation
+        ? renderPopulationChart(history, state)
+        : renderPercentChart(history, metricKey, level);
 
     const movingHtml = isTreasury
       ? renderCashflowSection(state)
       : renderFactorsSection(state, metricKey);
+
+    const movingTitle = isTreasury
+      ? 'Monthly cashflow'
+      : isPopulation
+        ? 'What’s changing it'
+        : 'What’s moving it';
 
     const isNarrow = window.innerWidth < 840;
     const recentLimit = isNarrow ? 3 : 4;
@@ -155,7 +169,7 @@ export class MeterPanel {
         <p class="meter-def">${escapeHtml(meta.definition)}</p>
         <div class="meter-chart-wrap">${chartHtml}</div>
         <div class="meter-section">
-          <div class="meter-section-title">${isTreasury ? 'Monthly cashflow' : 'What’s moving it'}</div>
+          <div class="meter-section-title">${movingTitle}</div>
           ${movingHtml}
         </div>
         <div class="meter-section">
@@ -356,10 +370,97 @@ function renderTreasuryChart(history) {
   `;
 }
 
-function renderFactorsSection(state, key) {
-  if (key === 'localOwnership') {
-    return '<p class="meter-empty">Changes only through choices.</p>';
+function renderPopulationChart(history, state) {
+  const W = 300;
+  const H = 90;
+  const padL = 34;
+  const padR = 8;
+  const padT = 8;
+  const padB = 8;
+  const plotW = W - padL - padR;
+  const plotH = H - padT - padB;
+  const stroke = '#3b5d63';
+
+  const currentPop = Math.round(typeof state?.population === 'number' ? state.population : 11800);
+  const firstHistM = history[0]?.m ?? (state?.month || 0);
+  const lastHistM = history[history.length - 1]?.m ?? (state?.month || 0);
+
+  let popPts = history
+    .filter((pt) => typeof pt?.population === 'number')
+    .map((pt) => ({ m: pt.m, population: pt.population }));
+
+  if (popPts.length === 0) {
+    popPts = history.length >= 2
+      ? [
+          { m: firstHistM, population: currentPop },
+          { m: lastHistM, population: currentPop },
+        ]
+      : [{ m: lastHistM, population: currentPop }];
+  } else if (popPts.length === 1) {
+    if (history.length >= 2 && popPts[0].m > firstHistM) {
+      popPts = [{ m: firstHistM, population: currentPop }, popPts[0]];
+    } else if (lastHistM > popPts[0].m) {
+      popPts = [popPts[0], { m: lastHistM, population: currentPop }];
+    }
   }
+
+  const vals = popPts.map((pt) => Number(pt.population));
+  const rawMin = Math.min(...vals);
+  const rawMax = Math.max(...vals);
+  const span = Math.max(800, rawMax - rawMin);
+  const pad = span * 0.18;
+  const step = span > 4000 ? 1000 : 200;
+  const yMin = Math.max(0, Math.floor((rawMin - pad) / step) * step);
+  let yMax = Math.ceil((rawMax + pad) / step) * step;
+  if (yMax <= yMin) yMax = yMin + 1000;
+
+  const yFor = (v) => padT + ((yMax - v) / (yMax - yMin)) * plotH;
+  const yTop = padT;
+  const yBot = padT + plotH;
+
+  const n = popPts.length;
+  const coords = popPts.map((pt, i) => ({
+    x: n > 1 ? padL + (i / (n - 1)) * plotW : padL + 8,
+    y: yFor(Number(pt.population)),
+  }));
+
+  let seriesSvg = '';
+  if (coords.length >= 2) {
+    const d = coords
+      .map((c, i) => `${i === 0 ? 'M' : 'L'} ${c.x.toFixed(1)} ${c.y.toFixed(1)}`)
+      .join(' ');
+    const last = coords[coords.length - 1];
+    seriesSvg = `
+      <path class="chart-line" d="${d}" fill="none" stroke="${stroke}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
+      <circle class="chart-dot" cx="${last.x.toFixed(1)}" cy="${last.y.toFixed(1)}" r="3.2" fill="${stroke}" stroke="#fffbef" stroke-width="1.4" />
+    `;
+  } else if (coords.length === 1) {
+    const pt = coords[0];
+    const noteY = Math.max(padT + 11, Math.min(padT + plotH - 4, pt.y + 3));
+    seriesSvg = `
+      <circle class="chart-dot" cx="${pt.x.toFixed(1)}" cy="${pt.y.toFixed(1)}" r="3.6" fill="${stroke}" stroke="#fffbef" stroke-width="1.4" />
+      <text class="chart-empty-note" x="${(pt.x + 10).toFixed(1)}" y="${noteY.toFixed(1)}">Just getting started</text>
+    `;
+  }
+
+  const firstM = popPts[0]?.m ?? firstHistM;
+  const lastM = popPts[popPts.length - 1]?.m ?? lastHistM;
+  const endLabel = n > 1 ? formatMonth(lastM) : 'Just getting started';
+
+  return `
+    <svg class="meter-chart-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="Population history over time">
+      <text class="chart-axis-lbl" x="${padL - 4}" y="${(yTop + 3).toFixed(1)}">${escapeHtml(formatPop(yMax))}</text>
+      <text class="chart-axis-lbl" x="${padL - 4}" y="${(yBot + 2).toFixed(1)}">${escapeHtml(formatPop(yMin))}</text>
+      ${seriesSvg}
+    </svg>
+    <div class="meter-chart-dates">
+      <span>${escapeHtml(formatMonth(firstM))}</span>
+      <span>${escapeHtml(endLabel)}</span>
+    </div>
+  `;
+}
+
+function renderFactorsSection(state, key) {
   const factors = getMeterFactors(state, key, 4);
   if (factors.length === 0) {
     return '<p class="meter-empty">Holding steady.</p>';
@@ -411,15 +512,20 @@ function renderRecentSection(state, key, limit) {
   }
   const rows = items
     .map((item) => {
-      const isPos = item.delta > 0;
+      const isPos = item.sign ? item.sign === 'pos' : item.delta >= 0;
       const cls = isPos ? 'pos' : 'neg';
       let deltaText;
       if (key === 'treasury') {
         const abs = Math.abs(item.delta);
         const formatted = Number.isInteger(abs) ? String(abs) : abs.toFixed(1);
         deltaText = isPos ? `+$${formatted}M` : `−$${formatted}M`;
+      } else if (key === 'population') {
+        const formatted = Math.abs(item.delta).toLocaleString('en-US');
+        deltaText = isPos ? `+${formatted}` : `−${formatted}`;
       } else {
-        deltaText = isPos ? `+${item.delta}` : `−${Math.abs(item.delta)}`;
+        const abs = Math.abs(item.delta);
+        const formatted = Number.isInteger(abs) ? String(abs) : abs.toFixed(1);
+        deltaText = isPos ? `+${formatted}` : `−${formatted}`;
       }
       return `
         <li class="recent-item">

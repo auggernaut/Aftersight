@@ -1,4 +1,5 @@
 import { MILESTONES, formatMonth, formatMonthlyNet, formatPop, formatTreasury, meterState } from '../sim/state.js';
+import { getPopulationTrend } from '../sim/metrics.js';
 
 export class HudView {
   constructor({ onSpeedChange, onResetCamera, onZoom, onToggleDayCycle, onNewGame, onSelectMetric }) {
@@ -6,19 +7,19 @@ export class HudView {
     this.pulseStrip = document.getElementById('pulseStrip');
     this.stageBadge = document.getElementById('stageBadge');
     this.dateLabel = document.getElementById('dateLabel');
-    this.popLabel = document.getElementById('popLabel');
 
     this.barMood = document.getElementById('barMood');
-    this.barOwn = document.getElementById('barOwn');
     this.barWealth = document.getElementById('barWealth');
     this.barLand = document.getElementById('barLand');
+    this.popVal = document.getElementById('popVal');
+    this.popTrend = document.getElementById('popTrend');
     this.fundsVal = document.getElementById('fundsVal');
     this.fundsNet = document.getElementById('fundsNet');
     this.metricItems = {
       mood: this.pulseStrip.querySelector('[data-metric="mood"]'),
-      localOwnership: this.pulseStrip.querySelector('[data-metric="localOwnership"]'),
       wealthSpread: this.pulseStrip.querySelector('[data-metric="wealthSpread"]'),
       energyWater: this.pulseStrip.querySelector('[data-metric="energyWater"]'),
+      population: this.pulseStrip.querySelector('[data-metric="population"]'),
       treasury: this.pulseStrip.querySelector('[data-metric="treasury"]'),
     };
     this.flashTimer = null;
@@ -118,12 +119,27 @@ export class HudView {
     this.stageBadge.dataset.tier = String(milestone.id);
 
     this.dateLabel.textContent = formatMonth(state.month);
-    this.popLabel.textContent = formatPop(state.population);
 
     this.setBar(this.barMood, 'mood', state.forces.mood);
-    this.setBar(this.barOwn, 'localOwnership', state.forces.localOwnership);
     this.setBar(this.barWealth, 'wealthSpread', state.forces.wealthSpread);
     this.setBar(this.barLand, 'energyWater', state.forces.energyWater);
+
+    if (this.popVal) {
+      const popText = formatPop(state.population);
+      this.popVal.textContent = popText;
+      const trend = getPopulationTrend(state);
+      const arrow = trend === 'up' ? '↑' : trend === 'down' ? '↓' : '→';
+      const trendWord = trend === 'up' ? 'rising' : trend === 'down' ? 'falling' : 'steady';
+      if (this.popTrend) {
+        this.popTrend.textContent = arrow;
+        this.popTrend.dataset.trend = trend;
+      }
+      const popItem = this.metricItems.population;
+      if (popItem) {
+        delete popItem.dataset.level;
+        popItem.setAttribute('aria-label', `Population: ${popText}, ${trendWord}`);
+      }
+    }
 
     if (this.fundsVal) {
       const treasury = typeof state.treasury === 'number' ? state.treasury : 12;
@@ -158,8 +174,7 @@ export class HudView {
       item.dataset.level = level;
       const names = {
         mood: 'Mood',
-        localOwnership: 'Local ownership',
-        wealthSpread: 'Shared wealth',
+        wealthSpread: 'Wealth',
         energyWater: 'Environment',
       };
       if (names[key]) {
@@ -171,7 +186,7 @@ export class HudView {
   showImpact(deltas, source = 'choice') {
     if (!deltas || this.pulseStrip.classList.contains('hidden')) return;
 
-    const meterKeys = ['mood', 'localOwnership', 'wealthSpread', 'energyWater'];
+    const meterKeys = ['mood', 'wealthSpread', 'energyWater'];
     for (const key of meterKeys) {
       const raw = deltas[key];
       if (typeof raw !== 'number' || raw === 0) continue;

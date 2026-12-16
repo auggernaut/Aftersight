@@ -10,9 +10,9 @@ try { ({ meterState } = await import('../src/sim/state.js')); } catch {}
 
 const RUNS = Number(process.argv[2] || 50);
 const MONTHS = Number(process.argv[3] || 120);
-// First four are the HUD meters; jobs and trust are hidden drivers.
-const METERS = ['mood', 'localOwnership', 'wealthSpread', 'energyWater', 'jobs', 'trust'];
-const HUD = new Set(['mood', 'localOwnership', 'wealthSpread', 'energyWater']);
+// First three are the HUD force meters; localOwnership, jobs and trust are hidden drivers.
+const METERS = ['mood', 'wealthSpread', 'energyWater', 'localOwnership', 'jobs', 'trust'];
+const HUD = new Set(['mood', 'wealthSpread', 'energyWater']);
 const band = (key, v) => {
   if (typeof meterState === 'function') return meterState(key, v);
   return v < 40 ? 'red' : v < 65 ? 'yellow' : 'green'; // matches HudView.setBar
