@@ -864,10 +864,12 @@ export class GameEngine {
       ['postLaborCharter', 9, 6, 'coop', '24-Hour Civic Workweek'],
       ['agrivoltaics', 16, 4, 'coop', 'Agrivoltaic Solar Farms'],
       ['riverBarges', 14, 9, 'coop', 'Co-op Electric Barges'],
+      ['corpRiverFreight', 14, 9, 'corp', 'Autonomous Freight Barges'],
+      ['kayakRiver', 14, 9, 'coop', 'Cedar River Kayak Way'],
       ['botLibrary', 7, 6, 'coop', 'Bot Lending Shed'],
       ['darkSky', 8, 8, 'coop', 'Dark-Sky Amber Lamps'],
       ['pharmacyCoop', 10, 10, 'coop', 'Open Pharmacy Co-op'],
-      ['supperHalls', 7, 7, 'coop', 'Neighborhood Supper Halls'],
+      ['supperHalls', 11, 9, 'coop', 'Neighborhood Supper Hall'],
       ['climateCluster', 14, 13, 'coop', 'Climate-AI Research Lab'],
     ];
     for (const [flag, u, v, tone, label] of worldPulses) {

@@ -129,6 +129,14 @@ export const ANCHOR_AREAS = {
       [6, 9],
     ],
   },
+  main_supper: {
+    name: 'Main St. Supper Hall',
+    tiles: [
+      [11, 9],
+      [7, 7],
+      [6, 7],
+    ],
+  },
   main_road: {
     name: 'Main Street',
     tiles: [
@@ -274,6 +282,8 @@ const FLAG_TO_ANCHOR = [
   ['privateRiverSpa', 'river_theater'],
   ['wetlandsRestored', 'river_wetlands'],
   ['riverBarges', 'river'],
+  ['corpRiverFreight', 'river'],
+  ['kayakRiver', 'river'],
   ['agriCoop', 'farm_barn'],
   ['agriCorp', 'farm_barn'],
   ['agrivoltaics', 'farm'],
@@ -284,7 +294,7 @@ const FLAG_TO_ANCHOR = [
   ['luxuryLofts', 'main_market'],
   ['localNewsroom', 'main_newsroom'],
   ['franchiseChains', 'main_street'],
-  ['supperHalls', 'main_street'],
+  ['supperHalls', 'main_supper'],
   ['shuttleCoop', 'main_road'],
   ['corpRobotaxis', 'main_road'],
   ['corpStreets', 'main_road'],

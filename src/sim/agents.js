@@ -18,6 +18,7 @@ export function createAgentWorld(town) {
     vehicles: [],
     walkers: [],
     drones: [],
+    boats: [],
     puffs: [],
     clouds: [
       { u: 2, v: 13, size: 1.8, speed: 0.14 },
@@ -61,6 +62,14 @@ function pickNextRoadDir(u, v, curDu, curDv, town) {
   const straight = pool.find((o) => o.du === curDu && o.dv === curDv);
   if (straight && Math.random() < 0.58) return straight;
   return pool[Math.floor(Math.random() * pool.length)];
+}
+
+function riverCenterU(v) {
+  if (v <= 10.4) return 14.5;
+  if (v >= 11.6) return 15.5;
+  const t = (v - 10.4) / 1.2;
+  const smooth = t * t * (3 - 2 * t);
+  return 14.5 + smooth;
 }
 
 export function syncAgentCounts(world, state, town) {
@@ -188,6 +197,45 @@ export function syncAgentCounts(world, state, town) {
       v: spec.cy + Math.sin(spec.phase) * spec.ry,
     };
   });
+
+  // Sync Cedar River watercraft: co-op solar barges, corporate autonomous freighters, or kayaks
+  if (!world.boats) world.boats = [];
+  const desiredBoats = [];
+  if (state.flags.riverBarges) {
+    desiredBoats.push(
+      { id: 'coop_barge_0', kind: 'coop_barge', v0: 4.2, dir: 1, speed: 0.42, lane: -0.14, color: '#249975' },
+      { id: 'coop_barge_1', kind: 'coop_barge', v0: 13.6, dir: -1, speed: 0.40, lane: 0.14, color: '#2b8f74' },
+      { id: 'kayak_lane_0', kind: 'kayak', v0: 9.8, dir: 1, speed: 0.34, lane: 0.24, color: '#e57c3a' },
+    );
+  } else if (state.flags.corpRiverFreight) {
+    desiredBoats.push(
+      { id: 'corp_barge_0', kind: 'corp_barge', v0: 2.5, dir: 1, speed: 0.68, lane: -0.14, color: '#3b4252' },
+      { id: 'corp_barge_1', kind: 'corp_barge', v0: 10.2, dir: 1, speed: 0.64, lane: 0.14, color: '#454c5e' },
+      { id: 'corp_barge_2', kind: 'corp_barge', v0: 15.0, dir: -1, speed: 0.66, lane: -0.12, color: '#363c4a' },
+    );
+  } else if (state.flags.kayakRiver) {
+    desiredBoats.push(
+      { id: 'kayak_0', kind: 'kayak', v0: 3.4, dir: 1, speed: 0.34, lane: -0.16, color: '#e05d44' },
+      { id: 'kayak_1', kind: 'kayak', v0: 10.6, dir: -1, speed: 0.32, lane: 0.18, color: '#e8aa35' },
+      { id: 'kayak_2', kind: 'kayak', v0: 14.2, dir: -1, speed: 0.36, lane: -0.12, color: '#2aa887' },
+    );
+  } else if (state.forces.energyWater >= 62 && vitality >= 54) {
+    desiredBoats.push(
+      { id: 'kayak_calm_0', kind: 'kayak', v0: 5.5, dir: 1, speed: 0.30, lane: -0.14, color: '#e06748' },
+      { id: 'kayak_calm_1', kind: 'kayak', v0: 13.4, dir: -1, speed: 0.28, lane: 0.16, color: '#e5a838' },
+    );
+  }
+  const existingBoats = new Map(world.boats.map((b) => [b.id, b]));
+  world.boats = desiredBoats.map((spec) => {
+    const prev = existingBoats.get(spec.id);
+    if (prev) return prev;
+    return {
+      ...spec,
+      v: spec.v0,
+      u: riverCenterU(spec.v0) + spec.lane,
+      phase: spec.v0 * 0.7,
+    };
+  });
 }
 
 export function stepAgents(world, town, state, dt) {
@@ -240,6 +288,19 @@ export function stepAgents(world, town, state, dt) {
     d.angle += d.speed * stepDt;
     d.u = d.cx + Math.cos(d.angle) * d.rx;
     d.v = d.cy + Math.sin(d.angle) * d.ry;
+  }
+
+  for (const b of world.boats || []) {
+    b.v += b.dir * b.speed * stepDt;
+    if (b.v > 16.2) {
+      b.v = 16.2;
+      b.dir = -1;
+    } else if (b.v < 0.5) {
+      b.v = 0.5;
+      b.dir = 1;
+    }
+    b.u = riverCenterU(b.v) + b.lane;
+    b.phase += stepDt * 3.2;
   }
 
   for (const c of world.clouds) {
@@ -302,6 +363,17 @@ export function stepAgents(world, town, state, dt) {
           maxAge: 3.1,
           kind: lot.archetype === 'diesel_yard' ? 'diesel' : 'smoke',
         });
+      } else if (lot.role === 'wetland_bank' && lot.archetype === 'climate_river_hall') {
+        if (Math.random() < 0.6) {
+          world.puffs.push({
+            u: tile.u + 0.38,
+            v: tile.v + 0.44,
+            z: tile.elev + 2.35,
+            age: 0,
+            maxAge: 2.5,
+            kind: 'steam',
+          });
+        }
       }
     }
   }

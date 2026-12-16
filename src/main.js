@@ -127,7 +127,7 @@ renderer = new TownRenderer(canvas, {
   },
   onFrameProject: (P, town) => {
     pinLayer.updatePositions(P, town);
-    headlineLayer.updatePositions(P, town, cardView.host);
+    headlineLayer.updatePositions(P, town, cardView.host, meterPanel.host);
     const openPin = engine.getOpenPin();
     if (openPin) {
       const pos = pinLayer.getScreenPosition(openPin.id);
@@ -318,5 +318,6 @@ window.__AS = {
     })),
     residentStats: { ...(engine.state.residentStats || {}) },
     activeHeadline: headlineLayer.getActiveState(),
+    boats: (engine.agents.boats || []).map((b) => ({ id: b.id, kind: b.kind, u: +b.u.toFixed(2), v: +b.v.toFixed(2) })),
   }),
 };

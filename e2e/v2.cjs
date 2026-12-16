@@ -1401,6 +1401,138 @@ async function run() {
     const decliningShot = await saveShot(page, 'v2-evolve-declining.png');
     console.log('Saved declining town shot:', decliningShot);
 
+    // --- 1c. ABUNDANCE LANDMARKS, RIVER CRAFT, TEMPORARY DIESEL & HEADLINE CLEARANCE ---
+    const visualCheck = await page.evaluate(() => {
+      window.__AS.startNew(202603);
+      window.__AS.setDaylight(true);
+      const eng = window.__AS.engine;
+      // Ensure healthy budget to exercise all abundance landmarks cleanly
+      eng.state.treasury = 35;
+
+      const pick = (cardId, optionId) => {
+        const pin = eng.spawnCardPin(cardId);
+        eng.openPin(pin.id);
+        eng.chooseOption(optionId, pin.id);
+        eng.closePin('chosen');
+      };
+
+      pick('coop_compute_fund', 'full_coop');
+      pick('shared_bot_library', 'bot_lending_shed');
+      pick('community_dining_halls', 'fund_supper_halls');
+      pick('compounding_pharmacy_coop', 'back_pharmacy_coop');
+      pick('electric_river_barges', 'coop_river_barges');
+      pick('climate_micro_cluster', 'cluster_closed_solar');
+      pick('solar_microgrid', 'solar_coop');
+      // Advance 4 months so all constructions finish and appear on the map
+      eng.fastForward(4);
+
+      const tBot = eng.town.get(7, 6)?.lot;
+      const tCoop = eng.town.get(6, 6)?.lot;
+      const tSupper = eng.town.get(11, 9)?.lot;
+      const tPharm = eng.town.get(10, 10)?.lot;
+      const tClimateSolar = eng.town.get(14, 13)?.lot;
+      const coopBoats = (eng.agents.boats || []).map((b) => b.kind);
+
+      // Fire emergency diesel while solar microgrid is active: slot 0 shows diesel, slots 1-2 preserve solar; clears after 12 months
+      pick('regional_grid_blackout', 'diesel_generators');
+      const dieselSlot0 = eng.town.get(1, 11)?.lot?.archetype;
+      const solarSlot1 = eng.town.get(2, 11)?.lot?.archetype;
+      const solarSlot2 = eng.town.get(3, 11)?.lot?.archetype;
+      eng.fastForward(12);
+      const afterDieselCleared = {
+        flagStillSet: Boolean(eng.state.flags.dieselEmergency),
+        slot0After: eng.town.get(1, 11)?.lot?.archetype,
+      };
+
+      // Verify river-cooled climate hall & corporate river freight contrast on a separate run
+      const prevRun = {
+        coopArchetype: tCoop?.archetype,
+        botArchetype: tBot?.archetype,
+        supperArchetype: tSupper?.archetype,
+        pharmArchetype: tPharm?.archetype,
+        climateSolarArchetype: tClimateSolar?.archetype,
+        climateSolarFlag: Boolean(tClimateSolar?.climateSolar),
+        coopBoats,
+        dieselSlot0,
+        solarSlot1,
+        solarSlot2,
+        afterDieselCleared,
+      };
+      return prevRun;
+    });
+
+    assert.strictEqual(visualCheck.coopArchetype, 'coop_commons', 'Co-op Compute Commons should stay on slot 0 (6,6)');
+    assert.strictEqual(visualCheck.botArchetype, 'bot_library', 'Bot Lending Shed should build on slot 1 (7,6) without overwriting Compute Hall');
+    assert.strictEqual(visualCheck.supperArchetype, 'supper_hall', 'Neighborhood Supper Hall should build on Main St. (11,9)');
+    assert.strictEqual(visualCheck.pharmArchetype, 'pharmacy_coop', 'Open Compounding Pharmacy Co-op should build on Clinic wing (10,10)');
+    assert.strictEqual(visualCheck.climateSolarArchetype, 'science_lab', 'Closed-loop solar climate cluster should render solar science lab on (14,13)');
+    assert.strictEqual(visualCheck.climateSolarFlag, true, 'Closed-loop solar climate cluster should mark climateSolar carport');
+    assert(visualCheck.coopBoats.includes('coop_barge'), `Expected co-op electric barges on Cedar River, got ${JSON.stringify(visualCheck.coopBoats)}`);
+    assert.strictEqual(visualCheck.dieselSlot0, 'diesel_yard', 'Emergency diesel should appear on energy slot 0');
+    assert.strictEqual(visualCheck.solarSlot1, 'solar_field', 'Emergency diesel must not wipe out existing Solar Microgrid on slot 1');
+    assert.strictEqual(visualCheck.solarSlot2, 'solar_field', 'Emergency diesel must not wipe out existing Battery Bank on slot 2');
+    assert.strictEqual(visualCheck.afterDieselCleared.flagStillSet, false, 'Temporary dieselEmergency must clear after 12 months');
+    assert.strictEqual(visualCheck.afterDieselCleared.slot0After, 'solar_field', 'Energy slot 0 should return to Solar Microgrid after diesel clears');
+
+    // Save a visual shot of the completed abundance landmarks & river barges
+    await page.evaluate(() => {
+      window.__AS.headlineLayer.clear();
+      window.__AS.renderer.pulses = [];
+      window.__AS.renderer.resetCamera();
+    });
+    await page.waitForTimeout(300);
+    await saveShot(page, 'v2-desktop-abundance-landmarks.png');
+
+    // Verify map headline stays clear of open MeterPanel popover on desktop
+    const hlOverlap = await page.evaluate(() => {
+      window.__AS.openMeter('energyWater');
+      window.__AS.headlineLayer.push({
+        text: 'Cedar Valley checked the river gauges near Town Hall.',
+        u: 9,
+        v: 6,
+        placeName: 'Town Hall',
+        kind: 'choice',
+        priority: 3,
+      });
+      return true;
+    });
+    assert(hlOverlap);
+    await page.waitForTimeout(120);
+    const hlMeterBox = await page.evaluate(() => {
+      const mRect = document.querySelector('#meterPanel .meter-card')?.getBoundingClientRect();
+      const hRect = document.querySelector('#headlineLayer .map-headline')?.getBoundingClientRect();
+      if (!mRect || !hRect) return null;
+      const overlaps =
+        hRect.right > mRect.left + 2 &&
+        hRect.left < mRect.right - 2 &&
+        hRect.bottom > mRect.top + 2 &&
+        hRect.top < mRect.bottom - 2;
+      return { overlaps, mRect: { l: mRect.left, r: mRect.right, t: mRect.top, b: mRect.bottom }, hRect: { l: hRect.left, r: hRect.right, t: hRect.top, b: hRect.bottom } };
+    });
+    assert(hlMeterBox && !hlMeterBox.overlaps, `Desktop headline must not overlap open MeterPanel: ${JSON.stringify(hlMeterBox)}`);
+    await page.evaluate(() => window.__AS.closeMeter());
+
+    // Verify corporate river freight & river-cooled climate cluster contrast
+    const contrastCheck = await page.evaluate(() => {
+      window.__AS.startNew(202603);
+      const eng = window.__AS.engine;
+      const pick = (cardId, optionId) => {
+        const pin = eng.spawnCardPin(cardId);
+        eng.openPin(pin.id);
+        eng.chooseOption(optionId, pin.id);
+        eng.closePin('chosen');
+      };
+      pick('electric_river_barges', 'private_freight_pier');
+      pick('climate_micro_cluster', 'cluster_river_grid');
+      eng.fastForward(4);
+      return {
+        riverClimateArchetype: eng.town.get(14, 13)?.lot?.archetype,
+        boats: (eng.agents.boats || []).map((b) => b.kind),
+      };
+    });
+    assert.strictEqual(contrastCheck.riverClimateArchetype, 'climate_river_hall', 'River-cooled climate cluster should render climate_river_hall on (14,13)');
+    assert(contrastCheck.boats.includes('corp_barge'), `Expected corporate freight barges on Cedar River, got ${JSON.stringify(contrastCheck.boats)}`);
+
     await desktopCtx.close();
 
     // --- 2. PHONE PORTRAIT PLAYTEST (390x664) ---
