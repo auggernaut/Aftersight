@@ -271,11 +271,15 @@ function drawHouseLot(ctx, P, u, v, z, lot, season, dusk) {
     seed: lot.seed,
   });
 
+  const axis = lot.slotIndex % 2 === 0 ? 'u' : 'v';
   if (!boarded && lot.seed > 0.35) {
-    box(ctx, P, u1 - 0.2, v0 + 0.08, u1 - 0.09, v0 + 0.19, z + h, z + h + 0.85, '#8c5a4a');
+    if (axis === 'v') {
+      box(ctx, P, u0 + 0.08, v1 - 0.2, u0 + 0.19, v1 - 0.09, z + h, z + h + 0.85, '#8c5a4a');
+    } else {
+      box(ctx, P, u1 - 0.2, v0 + 0.08, u1 - 0.09, v0 + 0.19, z + h, z + h + 0.85, '#8c5a4a');
+    }
   }
 
-  const axis = lot.slotIndex % 2 === 0 ? 'u' : 'v';
   const roofColor = lot.owner === 'coop' && !boarded ? '#2d7d64' : roof;
   gable(ctx, P, u0 - 0.04, v0 - 0.04, u1 + 0.04, v1 + 0.04, z + h, 0.82, roofColor, wall, axis);
 
@@ -405,11 +409,16 @@ function drawShopLot(ctx, P, u, v, z, lot, season, dusk) {
   const v0 = v + 0.12;
   const v1 = v + 0.82;
 
+  const hasSolar = Boolean(lot.solar && !boarded);
+  const hasGreenRoof = Boolean(!hasSolar && lot.level >= 3 && vibrant && !boarded);
+  const hasNewsroom = Boolean(lot.newsroom && !boarded);
+  const roofMaxV = hasNewsroom ? v1 - 0.21 : v1 - 0.12;
+
   groundShadow(ctx, P, u0, v0, u1, v1, z, h);
   box(ctx, P, u0, v0, u1, v1, z, z + h, brick);
   box(ctx, P, u0 - 0.02, v0 - 0.02, u1 + 0.02, v1 + 0.02, z + h, z + h + 0.2, '#f5d6a5');
   quad(ctx,P,u0+0.04,v0+0.04,u1-0.04,v1-0.04,'#78675a',z+h+0.21);
-  if (!lot.solar) box(ctx,P,u0+0.09,v0+0.14,u0+0.3,v0+0.34,z+h+0.22,z+h+0.52,'#d4d1bd');
+  if (!hasSolar && !hasGreenRoof) box(ctx,P,u0+0.09,v0+0.14,u0+0.3,v0+0.34,z+h+0.22,z+h+0.52,'#d4d1bd');
 
   const shopGlass = boarded ? '#5c5853' : dusk > 0.25 ? '#ffd67a' : '#85b3cb';
   poly(
@@ -447,10 +456,10 @@ function drawShopLot(ctx, P, u, v, z, lot, season, dusk) {
     });
   }
 
-  if (lot.solar && !boarded) {
-    drawSolarPanel(ctx, P, u0 + 0.12, v0 + 0.12, u1 - 0.12, v1 - 0.12, z + h + 0.22);
-  } else if (lot.level >= 3 && vibrant) {
-    quad(ctx, P, u0 + 0.14, v0 + 0.14, u1 - 0.14, v1 - 0.14, '#59a653', z + h + 0.23);
+  if (hasSolar) {
+    drawSolarPanel(ctx, P, u0 + 0.12, v0 + 0.12, u1 - 0.12, roofMaxV, z + h + 0.22);
+  } else if (hasGreenRoof) {
+    quad(ctx, P, u0 + 0.14, v0 + 0.14, u1 - 0.14, hasNewsroom ? v1 - 0.21 : v1 - 0.14, '#59a653', z + h + 0.23);
   }
 
   if (vibrant && !boarded && lot.seed > 0.35) {
@@ -505,10 +514,11 @@ function drawTechPlateauLot(ctx, P, u, v, z, lot, season, dusk) {
   );
 
   if (lot.power === 'solar') {
-    drawSolarPanel(ctx, P, u + 0.15, v + 0.18, u + 0.85, v + 0.8, z + h);
+    const solarMaxV = lot.cooling === 'river' || lot.cooling === 'closed' ? v + 0.46 : v + 0.8;
+    drawSolarPanel(ctx, P, u + 0.15, v + 0.16, u + 0.85, solarMaxV, z + h);
   } else if (lot.power === 'gas') {
-    box(ctx, P, u + 0.56, v + 0.24, u + 0.74, v + 0.42, z + h, z + h + 0.95, '#686b73');
     box(ctx, P, u + 0.25, v + 0.24, u + 0.43, v + 0.42, z + h, z + h + 0.85, '#686b73');
+    box(ctx, P, u + 0.56, v + 0.24, u + 0.74, v + 0.42, z + h, z + h + 0.95, '#686b73');
   }
 
   if (lot.cooling === 'river') {
@@ -543,12 +553,11 @@ function drawEnergySiteLot(ctx, P, u, v, z, lot) {
     // Municipal Solar Microgrid Field + Megapack Battery Containers!
     quad(ctx, P, u + 0.04, v + 0.04, u + 0.96, v + 0.96, '#87b36a', z + 0.01);
     if (lot.slotIndex === 2) {
-      // Megapack battery bank
+      // Megapack battery bank (back container + bar before front container + bar)
       quad(ctx, P, u + 0.08, v + 0.08, u + 0.92, v + 0.92, '#c5c9cc', z + 0.02);
       box(ctx, P, u + 0.14, v + 0.18, u + 0.86, v + 0.44, z + 0.02, z + 0.95, '#eef3f5');
-      box(ctx, P, u + 0.14, v + 0.54, u + 0.86, v + 0.8, z + 0.02, z + 0.95, '#eef3f5');
-      // Emerald charge indicator bars
       poly(ctx, P, [[u + 0.2, v + 0.45, z + 0.6], [u + 0.78, v + 0.45, z + 0.6], [u + 0.78, v + 0.45, z + 0.75], [u + 0.2, v + 0.45, z + 0.75]], '#2cc98d');
+      box(ctx, P, u + 0.14, v + 0.54, u + 0.86, v + 0.8, z + 0.02, z + 0.95, '#eef3f5');
       poly(ctx, P, [[u + 0.2, v + 0.81, z + 0.6], [u + 0.78, v + 0.81, z + 0.6], [u + 0.78, v + 0.81, z + 0.75], [u + 0.2, v + 0.81, z + 0.75]], '#2cc98d');
     } else {
       // Dual angled solar array rows
@@ -562,9 +571,8 @@ function drawEnergySiteLot(ctx, P, u, v, z, lot) {
     // Emergency Diesel Generator Containers!
     quad(ctx, P, u + 0.04, v + 0.04, u + 0.96, v + 0.96, '#757578', z + 0.01);
     box(ctx, P, u + 0.12, v + 0.16, u + 0.86, v + 0.46, z, z + 0.95, '#d9a42b');
-    box(ctx, P, u + 0.12, v + 0.54, u + 0.86, v + 0.84, z, z + 0.95, '#c79222');
-    // Dark exhaust pipes
     box(ctx, P, u + 0.65, v + 0.22, u + 0.77, v + 0.34, z + 0.95, z + 1.85, '#3b3c40');
+    box(ctx, P, u + 0.12, v + 0.54, u + 0.86, v + 0.84, z, z + 0.95, '#c79222');
     box(ctx, P, u + 0.65, v + 0.6, u + 0.77, v + 0.72, z + 0.95, z + 1.85, '#3b3c40');
     return;
   }
@@ -706,11 +714,14 @@ function drawCivicSquareLot(ctx, P, u, v, z, lot, season, dusk, vitality) {
   if (lot.archetype === 'storage_units') {
     quad(ctx, P, u + 0.03, v + 0.03, u + 0.97, v + 0.97, '#8d8c87', z + 0.01);
     box(ctx, P, u + 0.08, v + 0.12, u + 0.92, v + 0.48, z, z + 1.05, '#d6ccb8');
-    box(ctx, P, u + 0.08, v + 0.56, u + 0.92, v + 0.9, z, z + 1.05, '#d6ccb8');
-    // Orange roll-up garage doors
+    // Back row orange roll-up garage doors (drawn before front building)
     for (let i = 0; i < 3; i++) {
       const du = u + 0.14 + i * 0.26;
       poly(ctx, P, [[du, v + 0.49, z + 0.05], [du + 0.19, v + 0.49, z + 0.05], [du + 0.19, v + 0.49, z + 0.75], [du, v + 0.49, z + 0.75]], '#d6742b');
+    }
+    box(ctx, P, u + 0.08, v + 0.56, u + 0.92, v + 0.9, z, z + 1.05, '#d6ccb8');
+    for (let i = 0; i < 3; i++) {
+      const du = u + 0.14 + i * 0.26;
       poly(ctx, P, [[du, v + 0.91, z + 0.05], [du + 0.19, v + 0.91, z + 0.05], [du + 0.19, v + 0.91, z + 0.75], [du, v + 0.91, z + 0.75]], '#d6742b');
     }
     return;
@@ -740,7 +751,19 @@ function drawCivicSquareLot(ctx, P, u, v, z, lot, season, dusk, vitality) {
     // The square's copper clock tower is visible above the shop roofs.
     const roof = lot.archetype === 'commons_hall' ? '#178168' : '#235667';
     const floor = z + h;
+    drawWindowGrid(ctx, P, u + 0.12, v + 0.14, u + 0.88, v + 0.84, z + 0.25, z + h - 0.15, {
+      floors: 2,
+      colsU: 3,
+      colsV: 2,
+      litChance: worn ? 0.15 : dusk > 0.2 ? 0.85 : 0.45,
+      dusk,
+      seed: lot.seed,
+    });
     box(ctx, P, u+0.09,v+0.11,u+0.91,v+0.87,floor,floor+0.22,roof);
+    if (lot.solar) {
+      drawSolarPanel(ctx, P, u + 0.12, v + 0.14, u + 0.27, v + 0.84, floor + 0.22);
+      drawSolarPanel(ctx, P, u + 0.31, v + 0.14, u + 0.86, v + 0.27, floor + 0.22);
+    }
     box(ctx, P, u+0.30,v+0.29,u+0.70,v+0.69,floor+0.22,floor+2.25,'#f6dcaa');
     box(ctx, P, u+0.26,v+0.25,u+0.74,v+0.73,floor+2.15,floor+2.4,roof);
     for (const [a,b,dir] of [[0.50,0.70,1],[0.71,0.49,-1]]) {
@@ -767,15 +790,6 @@ function drawCivicSquareLot(ctx, P, u, v, z, lot, season, dusk, vitality) {
     poly(ctx,P,[[u+0.74,v+0.25,floor+2.4],corner,tip],roof);
     line3(ctx,P,tip,[u+0.5,v+0.49,floor+5.15],'#825332',1.4);
     poly(ctx,P,[[u+0.5,v+0.49,floor+5.15],[u+0.85,v+0.49,floor+5.1],[u+0.5,v+0.49,floor+4.48]],'#fc653a');
-    drawWindowGrid(ctx, P, u + 0.12, v + 0.14, u + 0.88, v + 0.84, z + 0.25, z + h - 0.15, {
-      floors: 2,
-      colsU: 3,
-      colsV: 2,
-      litChance: worn ? 0.15 : dusk > 0.2 ? 0.85 : 0.45,
-      dusk,
-      seed: lot.seed,
-    });
-    if (lot.solar) drawSolarPanel(ctx, P, u + 0.18, v + 0.18, u + 0.36, v + 0.76, z + h);
     return;
   }
 
@@ -843,10 +857,13 @@ function drawSchoolLot(ctx, P, u, v, z, lot, season, dusk) {
   });
   if (lot.archetype === 'school_open_ai') {
     box(ctx, P, u + 0.2, v + 0.24, u + 0.8, v + 0.72, z + h, z + h + 0.38, '#55b0b8');
+    if (lot.solar) drawSolarPanel(ctx, P, u + 0.24, v + 0.28, u + 0.76, v + 0.68, z + h + 0.38);
   } else if (lot.archetype === 'school_helix') {
     box(ctx, P, u + 0.22, v + 0.24, u + 0.78, v + 0.72, z + h, z + h + 0.3, '#8f59d9');
+    if (lot.solar) drawSolarPanel(ctx, P, u + 0.26, v + 0.28, u + 0.74, v + 0.68, z + h + 0.3);
+  } else if (lot.solar) {
+    drawSolarPanel(ctx, P, u + 0.16, v + 0.2, u + 0.84, v + 0.74, z + h);
   }
-  if (lot.solar) drawSolarPanel(ctx, P, u + 0.16, v + 0.2, u + 0.84, v + 0.74, z + h + (lot.level >= 3 ? 0.39 : 0.02));
 }
 
 function drawClinicLot(ctx, P, u, v, z, lot, season, dusk) {
@@ -1022,10 +1039,10 @@ function drawWetlandBankLot(ctx, P, u, v, z, lot, season) {
       isScience ? '#7dd4df' : '#ffd88a'
     );
     if (lot.climateSolar) {
-      // Elevated solar carport beside the dry closed-loop climate lab
-      line3(ctx, P, [u + 0.12, v + 0.86, z + 0.02], [u + 0.12, v + 0.86, z + 0.56], '#61707a', 1.2);
-      line3(ctx, P, [u + 0.46, v + 0.86, z + 0.02], [u + 0.46, v + 0.86, z + 0.56], '#61707a', 1.2);
-      drawSolarPanel(ctx, P, u + 0.08, v + 0.78, u + 0.5, v + 0.95, z + 0.56);
+      // Elevated solar carport cleanly in front of the dry closed-loop climate lab
+      line3(ctx, P, [u + 0.12, v + 0.91, z + 0.02], [u + 0.12, v + 0.91, z + 0.44], '#61707a', 1.2);
+      line3(ctx, P, [u + 0.46, v + 0.91, z + 0.02], [u + 0.46, v + 0.91, z + 0.44], '#61707a', 1.2);
+      drawSolarPanel(ctx, P, u + 0.08, v + 0.85, u + 0.5, v + 0.97, z + 0.44);
     }
     return;
   }
