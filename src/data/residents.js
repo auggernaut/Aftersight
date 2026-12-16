@@ -15,6 +15,13 @@ export const RESIDENT_DEFS = [
     placeFallback: 'Elmwood Duplex',
     tileRole: 'home',
     driftRole: 'worker',
+    appearance: {
+      outfit: '#2e5c8a',
+      accent: '#d84d37',
+      skin: '#f0c4a2',
+      hair: '#5a4332',
+      prop: 'trucker_cap',
+    },
     newcomers: [
       {
         name: 'Ben',
@@ -39,6 +46,13 @@ export const RESIDENT_DEFS = [
     placeFallback: 'Valley Clinic',
     tileRole: 'work',
     driftRole: 'clinic',
+    appearance: {
+      outfit: '#2896b5',
+      accent: '#e0483e',
+      skin: '#dba581',
+      hair: '#352620',
+      prop: 'nurse_cross',
+    },
     newcomers: [
       {
         name: 'Nora',
@@ -63,6 +77,13 @@ export const RESIDENT_DEFS = [
     placeFallback: 'Bottomland Farms',
     tileRole: 'work',
     driftRole: 'farm',
+    appearance: {
+      outfit: '#458547',
+      accent: '#e8ca68',
+      skin: '#ecc0a2',
+      hair: '#784d2c',
+      prop: 'straw_hat',
+    },
     newcomers: [
       {
         name: 'Gabe',
@@ -87,6 +108,13 @@ export const RESIDENT_DEFS = [
     placeFallback: 'Birch Ln. Family Home',
     tileRole: 'home',
     driftRole: 'youth',
+    appearance: {
+      outfit: '#a94438',
+      accent: '#f0c24b',
+      skin: '#8c5a3c',
+      hair: '#241b18',
+      prop: 'book',
+    },
     newcomers: [
       {
         name: 'Maya',
@@ -111,6 +139,13 @@ export const RESIDENT_DEFS = [
     placeFallback: 'Main Street',
     tileRole: 'work',
     driftRole: 'shop',
+    appearance: {
+      outfit: '#c94c6d',
+      accent: '#fff8ea',
+      skin: '#f2ccb2',
+      hair: '#242228',
+      prop: 'apron',
+    },
     newcomers: [
       {
         name: 'Sam',
@@ -135,6 +170,13 @@ export const RESIDENT_DEFS = [
     placeFallback: 'Northside Block',
     tileRole: 'home',
     driftRole: 'tech',
+    appearance: {
+      outfit: '#6b4bb8',
+      accent: '#63d0ff',
+      skin: '#b87e55',
+      hair: '#1f1b24',
+      prop: 'laptop',
+    },
     newcomers: [
       {
         name: 'Owen',
@@ -151,3 +193,50 @@ export const RESIDENT_DEFS = [
 ];
 
 export const RESIDENT_DEF_BY_ID = Object.fromEntries(RESIDENT_DEFS.map((r) => [r.id, r]));
+
+const NEWCOMER_OUTFITS = ['#2c7d7a', '#c96f32', '#526bb8', '#8a529c', '#3d8b58', '#b84b5c', '#9c7829'];
+const NEWCOMER_ACCENTS = ['#f4c95d', '#68d2e8', '#f0825b', '#fff5e0', '#7ed9a4', '#d9a4ff'];
+const NEWCOMER_SKINS = ['#f0c4a2', '#dba581', '#b87e55', '#8c5a3c', '#f2ccb2'];
+
+function hashName(str) {
+  let h = 2166136261;
+  const s = String(str || '');
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+function inferPropFromJob(job, fallbackProp) {
+  const j = String(job || '').toLowerCase();
+  if (/nurse|clinic|health|care/.test(j)) return 'nurse_cross';
+  if (/farm|orchard|grower|agri/.test(j)) return 'straw_hat';
+  if (/baker|coffee|shop|diner|counter|market/.test(j)) return 'apron';
+  if (/tech|engineer|fiber|grid|server|compute/.test(j)) return 'laptop';
+  if (/school|student|junior|sophomore|apprentice|teacher/.test(j)) return 'book';
+  if (/truck|driver|solar|mechanic|fleet|crew|maker/.test(j)) return 'trucker_cap';
+  return fallbackProp || 'trucker_cap';
+}
+
+export function getResidentAppearance(res) {
+  if (!res) {
+    return { outfit: '#3b7aa8', accent: '#f0c24b', skin: '#f0c4a2', hair: '#3b2d24', prop: 'trucker_cap' };
+  }
+  const def = RESIDENT_DEF_BY_ID[res.id];
+  if (def && def.appearance && res.name === def.name) {
+    return def.appearance;
+  }
+  const h = hashName(`${res.name || ''}:${res.id || ''}`);
+  let outfit = NEWCOMER_OUTFITS[h % NEWCOMER_OUTFITS.length];
+  if (def?.appearance && outfit === def.appearance.outfit) {
+    outfit = NEWCOMER_OUTFITS[(h + 1) % NEWCOMER_OUTFITS.length];
+  }
+  return {
+    outfit,
+    accent: NEWCOMER_ACCENTS[(h >>> 4) % NEWCOMER_ACCENTS.length],
+    skin: NEWCOMER_SKINS[(h >>> 8) % NEWCOMER_SKINS.length],
+    hair: (h & 1) ? '#2f241f' : '#5e4432',
+    prop: inferPropFromJob(res.job, def?.appearance?.prop),
+  };
+}

@@ -28,9 +28,14 @@ const PIN_HIGHLIGHT_COLORS = {
 };
 
 const DRAG_THRESHOLD_PX = 8;
+const WALKER_HIT_TOUCH_PX = 24;
+const WALKER_HIT_MOUSE_PX = 16;
 
 export class TownRenderer {
-  constructor(canvas, { stageEl, onTapTile, onTapPin, onFrameProject, cardHost } = {}) {
+  constructor(
+    canvas,
+    { stageEl, onTapTile, onTapPin, onTapWalker, onTapHeadline, hasResidentNews, onFrameProject, cardHost } = {},
+  ) {
     this.canvas = canvas;
     this.stageEl = stageEl || canvas;
     this.cardHost = cardHost;
@@ -38,6 +43,9 @@ export class TownRenderer {
     this.ctx = canvas.getContext('2d');
     this.onTapTile = onTapTile || (() => {});
     this.onTapPin = onTapPin || (() => {});
+    this.onTapWalker = onTapWalker || (() => {});
+    this.onTapHeadline = onTapHeadline || (() => {});
+    this.hasResidentNews = hasResidentNews || (() => false);
     this.onFrameProject = onFrameProject || (() => {});
 
     this.width = 1;
@@ -66,6 +74,11 @@ export class TownRenderer {
     this.focusedPin = null;
     this.refitTimer = 0;
     this.pulses = [];
+    this.residentScreenPos = new Map();
+    this.activeResidentIds = new Set();
+    this.sortedResidentWalkers = [];
+    this.lastAgents = null;
+    this.hoveringWalker = false;
 
     this.pointers = new Map();
     this.dragStart = null;
@@ -335,10 +348,18 @@ export class TownRenderer {
       if (this.pointers.size === 1) {
         const pinEl = e.target && typeof e.target.closest === 'function' ? e.target.closest('.map-pin') : null;
         const pinId = pinEl ? pinEl.dataset.pinId : null;
+        const hlEl = !pinEl && e.target && typeof e.target.closest === 'function' ? e.target.closest('.map-headline') : null;
         if (!pinId) {
           this.cameraTarget = null;
         }
-        this.dragStart = { x: e.clientX, y: e.clientY, panX: this.panX, panY: this.panY, pinId };
+        this.dragStart = {
+          x: e.clientX,
+          y: e.clientY,
+          panX: this.panX,
+          panY: this.panY,
+          pinId,
+          headlineHit: Boolean(hlEl),
+        };
       } else {
         this.cameraTarget = null;
         this.movedDuringTap = true;
@@ -353,7 +374,17 @@ export class TownRenderer {
     });
 
     el.addEventListener('pointermove', (e) => {
-      if (!this.pointers.has(e.pointerId)) return;
+      if (!this.pointers.has(e.pointerId)) {
+        if (e.pointerType === 'mouse' && !this.title) {
+          const rect = this.canvas.getBoundingClientRect();
+          const hit = Boolean(this.hitTestResidentWalker(e.clientX - rect.left, e.clientY - rect.top, WALKER_HIT_MOUSE_PX));
+          if (hit !== this.hoveringWalker) {
+            this.hoveringWalker = hit;
+            this.canvas.style.cursor = hit ? 'pointer' : '';
+          }
+        }
+        return;
+      }
       this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
 
       if (this.pointers.size === 1 && this.dragStart) {
@@ -397,6 +428,7 @@ export class TownRenderer {
         !this.movedDuringTap &&
         !this.multiTouchGesture;
       const tappedPinId = this.dragStart?.pinId || null;
+      const tappedHeadline = Boolean(this.dragStart?.headlineHit);
       this.pointers.delete(e.pointerId);
 
       if (this.pointers.size === 0) {
@@ -404,7 +436,7 @@ export class TownRenderer {
       } else if (this.pointers.size === 1) {
         this.pinchStartDist = 0;
         const [rem] = this.pointers.values();
-        this.dragStart = { x: rem.x, y: rem.y, panX: this.panX, panY: this.panY, pinId: null };
+        this.dragStart = { x: rem.x, y: rem.y, panX: this.panX, panY: this.panY, pinId: null, headlineHit: false };
         if (this.multiTouchGesture) {
           this.movedDuringTap = true;
         }
@@ -421,9 +453,20 @@ export class TownRenderer {
           this.onTapPin(tappedPinId);
           return;
         }
+        if (tappedHeadline) {
+          this.onTapHeadline();
+          return;
+        }
         const rect = this.canvas.getBoundingClientRect();
         const sx = e.clientX - rect.left;
         const sy = e.clientY - rect.top;
+        const hitRadius = e.pointerType === 'touch' || e.pointerType === 'pen' ? WALKER_HIT_TOUCH_PX : WALKER_HIT_MOUSE_PX;
+        const hitWalker = this.hitTestResidentWalker(sx, sy, hitRadius);
+        if (hitWalker) {
+          this.selectedTile = null;
+          this.onTapWalker(hitWalker.id, e.clientX, e.clientY);
+          return;
+        }
         const { ox, oy } = this.getOrigin();
         const hit = screenToTile(sx, sy, ox, oy, this.zoom);
         const u = Math.floor(hit.u);
@@ -600,10 +643,13 @@ export class TownRenderer {
         2,
       );
     }
+    this.lastAgents = agents;
     this.drawPuffs(ctx, P, agents);
     this.drawDrones(ctx, P, agents, dusk);
-    if (!this.title && state.residents?.length) {
-      this.drawResidentMarkers(ctx, P, town, state.residents);
+    if (!this.title && agents?.residentWalkers?.length) {
+      this.drawResidentWalkers(ctx, P, town, agents);
+    } else {
+      this.activeResidentIds.clear();
     }
 
     if (dusk > 0.05) {
@@ -1114,42 +1160,339 @@ export class TownRenderer {
     return { x, y, gx, gy };
   }
 
-  drawResidentMarkers(ctx, P, town, residents) {
-    const r = Math.max(2.6, Math.min(4.2, 3.2 * this.zoom));
-    for (const res of residents) {
-      if (typeof res.u !== 'number' || typeof res.v !== 'number') continue;
-      const tile = town.get(res.u, res.v);
-      const z = (tile ? tile.elev : 0) + 0.14;
-      const [px, py] = P(res.u + 0.84, res.v + 0.84, z);
+  hitTestResidentWalker(sx, sy, radius = WALKER_HIT_MOUSE_PX) {
+    if (this.title || this.activeResidentIds.size === 0) return null;
+    let best = null;
+    let bestDist = radius;
+    for (const id of this.activeResidentIds) {
+      const p = this.residentScreenPos.get(id);
+      if (!p) continue;
+      const dBody = Math.hypot(sx - p.x, sy - p.y);
+      const dFoot = Math.hypot(sx - p.gx, sy - p.gy);
+      const d = dBody < dFoot ? dBody : dFoot;
+      if (d <= bestDist) {
+        bestDist = d;
+        best = p;
+      }
+    }
+    return best;
+  }
 
-      ctx.save();
+  getResidentScreenPos(id) {
+    if (!id || !this.activeResidentIds.has(id)) return null;
+    return this.residentScreenPos.get(id) || null;
+  }
+
+  getResidentWalkers(agents, town) {
+    const walkers = agents?.residentWalkers || [];
+    const { ox, oy } = this.getOrigin();
+    const P = makeProjector(ox, oy, this.zoom);
+    const sz = Math.max(1.85, 3.0 * this.zoom);
+    const out = [];
+    this.activeResidentIds.clear();
+    for (let i = 0; i < walkers.length; i++) {
+      const w = walkers[i];
+      const tile = town?.get(Math.floor(w.u), Math.floor(w.v));
+      const elev = tile ? tile.elev : 0;
+      const bob = w.state === 'walking' ? Math.abs(Math.sin(w.bobPhase)) * 0.09 : 0;
+      const [gx, gy] = P(w.u, w.v, elev + 0.02);
+      const [px, py] = P(w.u, w.v, elev + 0.06 + bob);
+      const cx = px;
+      const cy = py - sz * 1.45;
+      const topY = py - sz * 3.1;
+      const hasNews = Boolean(this.hasResidentNews(w.id));
+      let rec = this.residentScreenPos.get(w.id);
+      if (!rec) {
+        rec = { id: w.id, name: w.name, x: cx, y: cy, gx, gy, topY, u: w.u, v: w.v, status: w.status, hasNews };
+        this.residentScreenPos.set(w.id, rec);
+      } else {
+        rec.name = w.name;
+        rec.x = cx;
+        rec.y = cy;
+        rec.gx = gx;
+        rec.gy = gy;
+        rec.topY = topY;
+        rec.u = w.u;
+        rec.v = w.v;
+        rec.status = w.status;
+        rec.hasNews = hasNews;
+      }
+      this.activeResidentIds.add(w.id);
+      out.push({
+        id: w.id,
+        name: w.name,
+        x: cx,
+        y: cy,
+        gx,
+        gy,
+        u: w.u,
+        v: w.v,
+        status: w.status,
+        hasNews,
+      });
+    }
+    return out;
+  }
+
+  drawResidentWalkers(ctx, P, town, agents) {
+    const walkers = agents.residentWalkers;
+    const sorted = this.sortedResidentWalkers;
+    sorted.length = 0;
+    for (let i = 0; i < walkers.length; i++) {
+      sorted.push(walkers[i]);
+    }
+    sorted.sort((a, b) => a.u + a.v - (b.u + b.v));
+
+    this.activeResidentIds.clear();
+    const sz = Math.max(1.85, 3.0 * this.zoom);
+    const showNameTag = this.zoom >= 1.1 && (this.width >= 840 || this.zoom >= this.getFitZoom() * 1.4);
+
+    ctx.save();
+    if (showNameTag) {
+      ctx.font = '700 10.5px "DM Sans", -apple-system, BlinkMacSystemFont, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+    }
+
+    for (let i = 0; i < sorted.length; i++) {
+      const w = sorted[i];
+      const app = w.appearance;
+      const tile = town?.get(Math.floor(w.u), Math.floor(w.v));
+      const elev = tile ? tile.elev : 0;
+      const isWalking = w.state === 'walking';
+      const bob = isWalking ? Math.abs(Math.sin(w.bobPhase)) * 0.09 : 0;
+      const stride = isWalking ? Math.sin(w.bobPhase) * sz * 0.32 : 0;
+      const [gx, gy] = P(w.u, w.v, elev + 0.02);
+      const [px, py] = P(w.u, w.v, elev + 0.06 + bob);
+      const facing = w.facingX >= 0 ? 1 : -1;
+
+      // 1. Soft status ring under the walker (replaces static home dots)
+      const ringFill =
+        w.status === 'thriving'
+          ? 'rgba(63, 208, 155, 0.28)'
+          : w.status === 'struggling'
+            ? 'rgba(255, 135, 92, 0.30)'
+            : 'rgba(255, 224, 138, 0.28)';
+      const ringStroke =
+        w.status === 'thriving' ? '#3fd09b' : w.status === 'struggling' ? '#ff875c' : '#ffe08a';
+
+      ctx.fillStyle = ringFill;
       ctx.beginPath();
-      ctx.arc(px, py, r + 1.1, 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(13, 36, 42, 0.55)';
+      ctx.ellipse(gx, gy, sz * 1.6, sz * 0.86, 0, 0, Math.PI * 2);
       ctx.fill();
 
+      ctx.strokeStyle = ringStroke;
+      ctx.lineWidth = Math.max(1.2, 1.35 * this.zoom);
       ctx.beginPath();
-      ctx.arc(px, py, r, 0, Math.PI * 2);
-      if (res.status === 'left') {
-        ctx.fillStyle = 'rgba(214, 210, 198, 0.45)';
-        ctx.fill();
-        ctx.strokeStyle = '#d8d2c2';
-        ctx.lineWidth = 1.2;
-        ctx.stroke();
-      } else {
-        ctx.fillStyle =
-          res.status === 'thriving'
-            ? '#3fd09b'
-            : res.status === 'struggling'
-              ? '#ff875c'
-              : '#ffe08a';
-        ctx.fill();
-        ctx.strokeStyle = '#fffbef';
-        ctx.lineWidth = 1.2;
-        ctx.stroke();
+      ctx.ellipse(gx, gy, sz * 1.28, sz * 0.68, 0, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Subtle ground foot shadow
+      ctx.fillStyle = 'rgba(13, 26, 30, 0.28)';
+      ctx.beginPath();
+      ctx.ellipse(gx, gy + sz * 0.06, sz * 0.65, sz * 0.34, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 2. Little legs with subtle walking stride
+      ctx.strokeStyle = '#24303c';
+      ctx.lineWidth = Math.max(1.1, sz * 0.28);
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(px - sz * 0.22, py - sz * 0.45);
+      ctx.lineTo(px - sz * 0.22 - stride, py + sz * 0.02);
+      ctx.moveTo(px + sz * 0.22, py - sz * 0.45);
+      ctx.lineTo(px + sz * 0.22 + stride, py + sz * 0.02);
+      ctx.stroke();
+
+      // 3. Torso / outfit
+      const bodyW = sz * 1.16;
+      const bodyH = sz * 1.48;
+      const bodyX = px - bodyW / 2;
+      const bodyY = py - sz * 1.88;
+      ctx.fillStyle = app.outfit;
+      ctx.strokeStyle = 'rgba(16, 28, 34, 0.65)';
+      ctx.lineWidth = Math.max(0.85, 0.9 * this.zoom);
+      ctx.beginPath();
+      ctx.roundRect(bodyX, bodyY, bodyW, bodyH, sz * 0.28);
+      ctx.fill();
+      ctx.stroke();
+
+      // Role body accessories
+      const prop = app.prop;
+      if (prop === 'apron') {
+        // Mei: white diner apron panel across lower torso
+        ctx.fillStyle = app.accent;
+        ctx.fillRect(px - bodyW * 0.36, bodyY + bodyH * 0.22, bodyW * 0.72, bodyH * 0.72);
+      } else if (prop === 'nurse_cross') {
+        // Rosa: white chest badge with red cross
+        const bw = sz * 0.62;
+        const bh = sz * 0.56;
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(px - bw / 2, bodyY + sz * 0.28, bw, bh);
+        ctx.fillStyle = app.accent;
+        ctx.fillRect(px - sz * 0.08, bodyY + sz * 0.36, sz * 0.16, sz * 0.40);
+        ctx.fillRect(px - sz * 0.20, bodyY + sz * 0.48, sz * 0.40, sz * 0.16);
+      } else if (prop === 'book') {
+        // Jaylen: book held under arm + varsity stripe
+        ctx.fillStyle = app.accent;
+        ctx.fillRect(px + facing * sz * 0.32 - sz * 0.22, bodyY + sz * 0.34, sz * 0.46, sz * 0.58);
+        ctx.fillStyle = '#fff9ea';
+        ctx.fillRect(px + facing * sz * 0.32 - sz * 0.14, bodyY + sz * 0.40, sz * 0.30, sz * 0.12);
+      } else if (prop === 'laptop') {
+        // Priya: tiny silver laptop with glowing cyan screen
+        const lx = px + facing * sz * 0.34;
+        const ly = bodyY + sz * 0.50;
+        ctx.fillStyle = '#d7e3ec';
+        ctx.fillRect(lx - sz * 0.30, ly, sz * 0.62, sz * 0.42);
+        ctx.fillStyle = app.accent;
+        ctx.fillRect(lx - sz * 0.22, ly + sz * 0.06, sz * 0.46, sz * 0.26);
       }
-      ctx.restore();
+
+      // 4. Head
+      const headY = py - sz * 2.42;
+      const headR = sz * 0.58;
+      ctx.fillStyle = app.skin;
+      ctx.strokeStyle = 'rgba(20, 26, 30, 0.45)';
+      ctx.lineWidth = Math.max(0.75, 0.8 * this.zoom);
+      ctx.beginPath();
+      ctx.arc(px, headY, headR, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // 5. Hat / hair silhouette
+      let hatTopY = headY - headR;
+      if (prop === 'trucker_cap') {
+        // Dale: rounded cap crown + forward visor
+        ctx.fillStyle = app.accent;
+        ctx.beginPath();
+        ctx.arc(px, headY - headR * 0.12, headR * 1.04, Math.PI, 0);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = '#203c58';
+        ctx.fillRect(px - headR * 0.15 + facing * headR * 0.25, headY - headR * 0.24, headR * 1.15 * facing, headR * 0.28);
+        hatTopY = headY - headR * 1.2;
+      } else if (prop === 'straw_hat') {
+        // Tessa: wide golden straw sun hat with dark ribbon band
+        ctx.fillStyle = app.accent;
+        ctx.strokeStyle = '#8f6324';
+        ctx.lineWidth = Math.max(0.7, 0.75 * this.zoom);
+        ctx.beginPath();
+        ctx.ellipse(px, headY - headR * 0.42, headR * 1.65, headR * 0.44, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(px, headY - headR * 0.48, headR * 0.84, Math.PI, 0);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = '#8a5024';
+        ctx.fillRect(px - headR * 0.82, headY - headR * 0.62, headR * 1.64, headR * 0.22);
+        hatTopY = headY - headR * 1.38;
+      } else if (prop === 'nurse_cross') {
+        // Rosa: dark hair + crisp white nurse cap with tiny red cross
+        ctx.fillStyle = app.hair;
+        ctx.beginPath();
+        ctx.arc(px, headY - headR * 0.1, headR * 1.0, Math.PI * 0.95, Math.PI * 0.05);
+        ctx.fill();
+        ctx.fillStyle = '#ffffff';
+        ctx.strokeStyle = 'rgba(20, 42, 48, 0.45)';
+        ctx.lineWidth = 0.7;
+        ctx.beginPath();
+        ctx.roundRect(px - headR * 0.72, headY - headR * 1.38, headR * 1.44, headR * 0.66, sz * 0.12);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = app.accent;
+        ctx.fillRect(px - sz * 0.07, headY - headR * 1.24, sz * 0.14, sz * 0.28);
+        ctx.fillRect(px - sz * 0.15, headY - headR * 1.14, sz * 0.30, sz * 0.12);
+        hatTopY = headY - headR * 1.45;
+      } else {
+        // Hair crown for Jaylen, Mei, Priya & others
+        ctx.fillStyle = app.hair;
+        ctx.beginPath();
+        ctx.arc(px, headY - headR * 0.15, headR * 1.02, Math.PI * 0.95, Math.PI * 0.05);
+        ctx.closePath();
+        ctx.fill();
+        if (prop === 'apron') {
+          // Mei: headband accent
+          ctx.fillStyle = '#fff5df';
+          ctx.fillRect(px - headR * 0.82, headY - headR * 0.56, headR * 1.64, headR * 0.2);
+        }
+        hatTopY = headY - headR * 1.18;
+      }
+
+      const hasNews = Boolean(this.hasResidentNews(w.id));
+      let topY = hatTopY;
+
+      // 6. Small name tag only when zoomed in enough to read cleanly
+      let tagRight = px;
+      let tagTop = hatTopY;
+      if (showNameTag) {
+        const label = w.name;
+        const tw = ctx.measureText(label).width;
+        const bw = tw + 10;
+        const bh = 15;
+        const bx = px - bw / 2;
+        const by = hatTopY - bh - 4;
+        ctx.fillStyle = 'rgba(13, 45, 51, 0.86)';
+        ctx.strokeStyle = 'rgba(255, 251, 239, 0.28)';
+        ctx.lineWidth = 0.9;
+        ctx.beginPath();
+        ctx.roundRect(bx, by, bw, bh, 999);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#fffbef';
+        ctx.fillText(label, px, by + bh / 2 + 0.5);
+        topY = by;
+        tagRight = bx + bw + 2.5;
+        tagTop = by + 1.5;
+      }
+
+      // 7. "Has news" badge above head (or corner of name tag) until card is opened
+      if (hasNews) {
+        const pulse = (Math.sin(this.clock * 4.5 + i) + 1) * 0.5;
+        const nx = showNameTag ? tagRight : px;
+        const ny = showNameTag ? tagTop : hatTopY - Math.max(5.5, sz * 1.25) - pulse * 1.4;
+        const nr = Math.max(3.3, Math.min(4.8, 3.6 * this.zoom));
+
+        ctx.fillStyle = `rgba(255, 198, 72, ${(0.28 + pulse * 0.24).toFixed(2)})`;
+        ctx.beginPath();
+        ctx.arc(nx, ny, nr + 2.4 + pulse * 1.2, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = '#ff6b4a';
+        ctx.strokeStyle = '#fffbef';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.arc(nx, ny, nr, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        if (!showNameTag) {
+          topY = ny - nr - 2;
+        }
+      }
+
+      // Update cached screen position in place (no per-frame allocation)
+      const cx = px;
+      const cy = py - sz * 1.45;
+      let rec = this.residentScreenPos.get(w.id);
+      if (!rec) {
+        rec = { id: w.id, name: w.name, x: cx, y: cy, gx, gy, topY, u: w.u, v: w.v, status: w.status, hasNews };
+        this.residentScreenPos.set(w.id, rec);
+      } else {
+        rec.name = w.name;
+        rec.x = cx;
+        rec.y = cy;
+        rec.gx = gx;
+        rec.gy = gy;
+        rec.topY = topY;
+        rec.u = w.u;
+        rec.v = w.v;
+        rec.status = w.status;
+        rec.hasNews = hasNews;
+      }
+      this.activeResidentIds.add(w.id);
     }
+    ctx.restore();
   }
 
   drawPulses(ctx, P, town) {

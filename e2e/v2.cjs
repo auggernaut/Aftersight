@@ -534,7 +534,8 @@ async function run() {
       const priya = snap.residents.find((r) => r.id === 'priya');
       const hlEl = document.querySelector('#headlineLayer .map-headline');
       const hlRect = hlEl ? hlEl.getBoundingClientRect() : null;
-      const proj = priya ? window.__AS.projectTile(priya.u, priya.v) : null;
+      const priyaWalker = window.__AS.residentWalkers().find((w) => w.id === 'priya');
+      const proj = priyaWalker ? { x: priyaWalker.x, y: priyaWalker.y } : (priya ? window.__AS.projectTile(priya.u, priya.v) : null);
       return {
         openPinId: snap.openPinId,
         hasPulseAtAnchor: snap.pulses.some((p) => p.u === 2 && p.v === 1),
@@ -656,25 +657,161 @@ async function run() {
     assert(!ownToWealthCheck.floaters.some((fl) => fl.metric === 'localOwnership'), `Must not show Owned floater on small_annex, got ${JSON.stringify(ownToWealthCheck.floaters)}`);
     assert(ownToWealthCheck.recentLabels.length >= 1 && ownToWealthCheck.recentDeltas.some((d) => d.startsWith('+')), `Wealth recent choices must list ownership-changing choice small_annex, got ${JSON.stringify(ownToWealthCheck)}`);
 
-    // 5a-3. Tapping a resident's tile shows their current one-liner in the headline chip style
+    // 5a-3. Resident walkers, following headlines, news marker, resident card & left-town handling (desktop)
     await page.evaluate(() => {
       window.__AS.startNew(202603);
       window.__AS.setDaylight(true);
       window.__AS.renderer.resetCamera();
     });
-    await page.waitForTimeout(80);
-    const daleTilePt = await page.evaluate(() => {
-      const dale = window.__AS.residents().find((r) => r.id === 'dale');
-      const pt = window.__AS.projectTile(dale.u, dale.v);
-      return { dale, gx: pt.gx, gy: pt.gy };
+    await page.waitForTimeout(120);
+
+    // 6 resident walkers exist and move smoothly while unpaused
+    const walkersT0 = await page.evaluate(() => window.__AS.residentWalkers());
+    assert.strictEqual(walkersT0.length, 6, `Expected 6 resident walkers at start, got ${walkersT0.length}`);
+    for (const w of walkersT0) {
+      assert(w.id && w.name && Number.isFinite(w.x) && Number.isFinite(w.y), `Invalid walker entry: ${JSON.stringify(w)}`);
+    }
+    await page.waitForTimeout(900);
+    const walkersT1 = await page.evaluate(() => window.__AS.residentWalkers());
+    let movedWalkers = 0;
+    for (const w0 of walkersT0) {
+      const w1 = walkersT1.find((x) => x.id === w0.id);
+      if (w1 && Math.hypot(w1.x - w0.x, w1.y - w0.y) > 2) movedWalkers++;
+    }
+    assert(movedWalkers >= 4, `Expected resident walkers to move while unpaused, only ${movedWalkers}/6 moved`);
+
+    // Clicking a walker's screen position opens the resident card with the right name; pauses clock; closing resumes
+    const targetWalker = walkersT1.find((w) => w.id === 'dale') || walkersT1[0];
+    await page.mouse.click(targetWalker.x, targetWalker.y);
+    await page.waitForSelector('#residentPanel:not(.hidden)', { state: 'visible', timeout: 2000 });
+    const cardOpenInfo = await page.evaluate(() => {
+      const panel = document.getElementById('residentPanel');
+      return {
+        residentId: panel.dataset.residentId,
+        layout: panel.dataset.layout,
+        name: panel.querySelector('.resident-name')?.textContent?.trim() || '',
+        role: panel.querySelector('.resident-role')?.textContent?.trim() || '',
+        status: panel.querySelector('.resident-status')?.textContent?.trim() || '',
+        situation: panel.querySelector('.resident-situation')?.textContent?.trim() || '',
+        residentCardOpen: window.__AS.engine.residentCardOpen,
+      };
     });
-    await page.mouse.click(daleTilePt.gx, daleTilePt.gy);
-    await page.waitForSelector('#headlineLayer .map-headline[data-kind="inspect"]', { state: 'visible', timeout: 2000 });
-    const inspectText = await page.locator('#headlineLayer .map-headline').innerText();
-    assert(
-      inspectText.includes(daleTilePt.dale.name) && inspectText.includes(daleTilePt.dale.job),
-      `Expected resident inspect chip to show Dale's name & job, got "${inspectText}"`
+    assert.strictEqual(cardOpenInfo.residentId, targetWalker.id, `Clicking walker ${targetWalker.id} should open their card, got ${cardOpenInfo.residentId}`);
+    assert.strictEqual(cardOpenInfo.name, targetWalker.name, `Resident card name mismatch: ${cardOpenInfo.name}`);
+    assert.strictEqual(cardOpenInfo.layout, 'popover', 'Desktop resident card should render as a popover');
+    assert.strictEqual(cardOpenInfo.residentCardOpen, true, 'Engine should mark residentCardOpen true');
+
+    // Verify clock is paused while resident card is open and resumes when closed
+    const resPauseMonth0 = await page.evaluate(() => {
+      window.__AS.engine.setSpeed(2);
+      return window.__AS.engine.state.month;
+    });
+    await page.waitForTimeout(2100);
+    const resPauseMonthOpen = await page.evaluate(() => window.__AS.engine.state.month);
+    assert.strictEqual(resPauseMonthOpen, resPauseMonth0, 'Clock must remain paused while resident card is open');
+
+    await page.locator('#residentPanel .resident-close').click();
+    await page.waitForSelector('#residentPanel', { state: 'hidden', timeout: 2000 });
+    await page.waitForTimeout(2300);
+    const resPauseMonthClosed = await page.evaluate(() => {
+      const m = window.__AS.engine.state.month;
+      window.__AS.engine.setSpeed(1);
+      return m;
+    });
+    assert(resPauseMonthClosed > resPauseMonth0, `Clock must resume after closing resident card (${resPauseMonth0} -> ${resPauseMonthClosed})`);
+
+    // Emitting a resident headline tracks the walker as they move and stays visible > 5s; dismissing leaves news marker; opening card clears it
+    await page.evaluate(() => {
+      window.__AS.startNew(202603);
+      window.__AS.setDaylight(true);
+      window.__AS.renderer.resetCamera();
+      window.__AS.engine.emitHeadline({
+        text: 'Dale pulled a fresh freight shift down the river highway.',
+        residentId: 'dale',
+        kind: 'resident',
+      });
+    });
+    await page.waitForSelector('#headlineLayer .map-headline[data-resident-id="dale"]', { state: 'visible', timeout: 2000 });
+    await page.waitForTimeout(100);
+    const hlTrack0 = await page.evaluate(() => {
+      const el = document.querySelector('#headlineLayer .map-headline');
+      const r = el.getBoundingClientRect();
+      const dale = window.__AS.residentWalkers().find((w) => w.id === 'dale');
+      return {
+        cx: r.left + r.width / 2,
+        bottom: r.bottom,
+        following: el.dataset.following,
+        daleX: dale.x,
+        daleY: dale.y,
+      };
+    });
+    assert.strictEqual(hlTrack0.following, 'walker', 'Resident headline must anchor to the walker');
+    await page.waitForTimeout(1400);
+    const hlTrack1 = await page.evaluate(() => {
+      const el = document.querySelector('#headlineLayer .map-headline');
+      const r = el.getBoundingClientRect();
+      const dale = window.__AS.residentWalkers().find((w) => w.id === 'dale');
+      return {
+        cx: r.left + r.width / 2,
+        bottom: r.bottom,
+        daleX: dale.x,
+        daleY: dale.y,
+      };
+    });
+    const walkerDelta = Math.hypot(hlTrack1.daleX - hlTrack0.daleX, hlTrack1.daleY - hlTrack0.daleY);
+    const bubbleDelta = Math.hypot(hlTrack1.cx - hlTrack0.cx, hlTrack1.bottom - hlTrack0.bottom);
+    assert(walkerDelta > 3, `Expected Dale walker to move during headline tracking, moved ${walkerDelta.toFixed(1)}px`);
+    assert(bubbleDelta > 2, `Expected headline bubble to follow Dale as he moves, bubble moved ${bubbleDelta.toFixed(1)}px`);
+
+    // Still visible after > 5s total elapsed (100 + 1400 + 3800 = 5300ms < 7500ms)
+    await page.waitForTimeout(3800);
+    const stillVisible5s = await page.evaluate(() =>
+      Boolean(document.querySelector('#headlineLayer .map-headline[data-resident-id="dale"]'))
     );
+    assert(stillVisible5s, 'Resident headline must still be visible after 5 s');
+
+    // Click the headline bubble to dismiss it -> leaves news marker on Dale -> opening Dale's card clears it
+    await page.locator('#headlineLayer .map-headline').click();
+    await page.waitForTimeout(320);
+    const newsAfterDismiss = await page.evaluate(() => ({
+      headlineCount: document.querySelectorAll('#headlineLayer .map-headline').length,
+      daleNews: window.__AS.residentWalkers().find((w) => w.id === 'dale')?.hasNews,
+    }));
+    assert.strictEqual(newsAfterDismiss.headlineCount, 0, 'Clicking headline bubble must dismiss it');
+    assert.strictEqual(newsAfterDismiss.daleNews, true, 'Ending resident headline must leave news marker on walker');
+
+    await page.evaluate(() => window.__AS.openResident('dale'));
+    await page.waitForSelector('#residentPanel:not(.hidden)', { state: 'visible', timeout: 2000 });
+    const newsAfterCard = await page.evaluate(() => window.__AS.residentWalkers().find((w) => w.id === 'dale')?.hasNews);
+    assert.strictEqual(newsAfterCard, false, 'Opening resident card must clear walker news marker');
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('#residentPanel', { state: 'hidden', timeout: 2000 });
+
+    // Tapping a resident's home tile opens the same resident card, including when status === 'left' (no walker)
+    const leftCheck = await page.evaluate(() => {
+      const dale = window.__AS.engine.state.residents.find((r) => r.id === 'dale');
+      dale.status = 'left';
+      const walkers = window.__AS.residentWalkers();
+      const pt = window.__AS.projectTile(dale.u, dale.v);
+      return {
+        walkerCount: walkers.length,
+        hasDaleWalker: walkers.some((w) => w.id === 'dale'),
+        gx: pt.gx,
+        gy: pt.gy,
+      };
+    });
+    assert.strictEqual(leftCheck.walkerCount, 5, `Setting a resident to 'left' must remove their walker, got ${leftCheck.walkerCount}`);
+    assert.strictEqual(leftCheck.hasDaleWalker, false, 'Resident with status left must have no walker');
+    await page.mouse.click(leftCheck.gx, leftCheck.gy);
+    await page.waitForSelector('#residentPanel:not(.hidden)', { state: 'visible', timeout: 2000 });
+    const leftCardInfo = await page.evaluate(() => ({
+      id: document.getElementById('residentPanel')?.dataset.residentId,
+      statusText: document.querySelector('#residentPanel .resident-status')?.textContent?.trim() || '',
+    }));
+    assert.strictEqual(leftCardInfo.id, 'dale', 'Tapping home tile of a departed resident must open their card');
+    assert.strictEqual(leftCardInfo.statusText, 'Left town', `Expected Left town status on departed resident card, got "${leftCardInfo.statusText}"`);
+    await page.locator('#residentPanel .resident-close').click();
+    await page.waitForSelector('#residentPanel', { state: 'hidden', timeout: 2000 });
 
     // Re-run Keystone accept_as_is to verify follow-up pin spawns 9 months later at (2,1)
     await page.evaluate(() => {
@@ -1595,6 +1732,71 @@ async function run() {
     assert(mPanCheck.moved > 18, `Touch drag starting on mobile pin must pan camera, moved=${mPanCheck.moved}`);
     assert.strictEqual(mPanCheck.openPinId, null, 'Touch drag starting on mobile pin must not open choice sheet');
 
+    // Mobile walker tap -> bottom sheet card; touch drag starting on a walker pans and does NOT open the card
+    await mPage.evaluate(() => {
+      window.__AS.renderer.resetCamera();
+      window.__AS.renderer.zoomBy(1.7);
+    });
+    await mPage.waitForTimeout(120);
+    const mWalkerDrag = await mPage.evaluate(() => {
+      const stage = document.getElementById('mapStage');
+      const r = window.__AS.renderer;
+      const walkers = window.__AS.residentWalkers();
+      const w = walkers.find((x) => x.x > 40 && x.x < 350 && x.y > 120 && x.y < 580) || walkers[0];
+      const before = { x: r.panX, y: r.panY };
+      const mk = (type, x, y) =>
+        new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 13, pointerType: 'touch', clientX: x, clientY: y, isPrimary: true });
+      stage.dispatchEvent(mk('pointerdown', w.x, w.y));
+      stage.dispatchEvent(mk('pointermove', w.x + 34, w.y + 22));
+      stage.dispatchEvent(mk('pointerup', w.x + 34, w.y + 22));
+      return {
+        moved: Math.hypot(r.panX - before.x, r.panY - before.y),
+        cardOpen: window.__AS.residentCard.isOpen(),
+      };
+    });
+    assert(mWalkerDrag.moved > 20, `Touch drag starting on a walker must pan camera, moved=${mWalkerDrag.moved}`);
+    assert.strictEqual(mWalkerDrag.cardOpen, false, 'Touch drag starting on a walker must not open resident card');
+
+    const mWalkerTapTarget = await mPage.evaluate(() => {
+      window.__AS.renderer.resetCamera();
+      window.__AS.renderer.zoomBy(1.5);
+      const walkers = window.__AS.residentWalkers();
+      const pinRects = [...document.querySelectorAll('.map-pin')].map((el) => el.getBoundingClientRect());
+      const clearWalker = walkers.find((w) => {
+        if (w.x < 35 || w.x > 355 || w.y < 110 || w.y > 590) return false;
+        return !pinRects.some((r) => w.x >= r.left - 8 && w.x <= r.right + 8 && w.y >= r.top - 8 && w.y <= r.bottom + 8);
+      }) || walkers[0];
+      const stage = document.getElementById('mapStage');
+      const mk = (type, x, y) =>
+        new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 14, pointerType: 'touch', clientX: x, clientY: y, isPrimary: true });
+      stage.dispatchEvent(mk('pointerdown', clearWalker.x, clearWalker.y));
+      stage.dispatchEvent(mk('pointerup', clearWalker.x, clearWalker.y));
+      return { id: clearWalker.id, name: clearWalker.name };
+    });
+    await mPage.waitForSelector('#residentPanel:not(.hidden)', { state: 'visible', timeout: 2000 });
+    await mPage.waitForTimeout(260);
+    const mResCard = await mPage.evaluate(() => {
+      const panel = document.getElementById('residentPanel');
+      const rect = panel.getBoundingClientRect();
+      return {
+        id: panel.dataset.residentId,
+        layout: panel.dataset.layout,
+        name: panel.querySelector('.resident-name')?.textContent?.trim() || '',
+        bottom: rect.bottom,
+        vh: window.innerHeight,
+        paused: window.__AS.engine.residentCardOpen,
+      };
+    });
+    assert.strictEqual(mResCard.id, mWalkerTapTarget.id, `Mobile walker tap opened wrong resident: ${mResCard.id} vs ${mWalkerTapTarget.id}`);
+    assert.strictEqual(mResCard.name, mWalkerTapTarget.name, `Mobile resident card name mismatch: ${mResCard.name}`);
+    assert.strictEqual(mResCard.layout, 'sheet', 'Mobile resident card must open as a bottom sheet');
+    assert(Math.abs(mResCard.bottom - mResCard.vh) <= 2, `Mobile resident bottom sheet must sit at viewport bottom (${mResCard.bottom} vs ${mResCard.vh})`);
+    assert.strictEqual(mResCard.paused, true, 'Mobile resident card must pause the clock');
+    await mPage.locator('#residentPanel .resident-close').tap();
+    await mPage.waitForSelector('#residentPanel', { state: 'hidden', timeout: 2000 });
+    await mPage.evaluate(() => window.__AS.renderer.resetCamera());
+    await mPage.waitForTimeout(80);
+
     // Double pinch-zoom regression check: staggered finger release with slight drift must never jump the camera or open a pin
     for (const [orderIdx, liftOrder] of ['finger1-first', 'finger2-first'].entries()) {
       await mPage.evaluate(() => {
@@ -2020,7 +2222,7 @@ async function run() {
     for (const m of METER_EXPECT) {
       await mPage.locator(`#pulseStrip .pulse-item[data-metric="${m.key}"]`).tap();
       await mPage.waitForSelector('#meterPanel:not(.hidden)', { state: 'visible', timeout: 2500 });
-      await mPage.waitForTimeout(180);
+      await mPage.waitForTimeout(260);
       const mInfo = await mPage.evaluate(() => {
         const panel = document.getElementById('meterPanel');
         const card = panel.querySelector('.meter-card');
@@ -2106,6 +2308,34 @@ async function run() {
     for (const r of narrowPulseFit.items) {
       assert(Math.abs(r.top - narrowTop) <= 4, `360px pulse item ${r.metric} wrapped: ${JSON.stringify(narrowPulseFit.items)}`);
     }
+
+    // Measure average FPS over 3 s in phone emulation (390x664)
+    await mPage.setViewportSize({ width: 390, height: 664 });
+    await mPage.evaluate(() => {
+      window.__AS.startNew(202603);
+      window.__AS.setDaylight(true);
+      window.__AS.renderer.resetCamera();
+    });
+    await mPage.waitForTimeout(200);
+    const mobileFps = await mPage.evaluate(
+      () =>
+        new Promise((resolve) => {
+          let frames = 0;
+          const t0 = performance.now();
+          function tick() {
+            frames++;
+            const elapsed = performance.now() - t0;
+            if (elapsed >= 3000) {
+              resolve({ fps: frames / (elapsed / 1000), frames, elapsed });
+            } else {
+              requestAnimationFrame(tick);
+            }
+          }
+          requestAnimationFrame(tick);
+        }),
+    );
+    console.log(`Mobile 3s average FPS: ${mobileFps.fps.toFixed(1)} (${mobileFps.frames} frames in ${Math.round(mobileFps.elapsed)}ms)`);
+    assert(mobileFps.fps >= 30, `Mobile FPS dropped too low: ${mobileFps.fps.toFixed(1)}`);
 
     await mobileCtx.close();
 

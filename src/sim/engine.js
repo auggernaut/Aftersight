@@ -69,6 +69,8 @@ export class GameEngine {
     this.monthAccumulator = 0;
     this.openPinId = null;
     this.meterPanelOpen = false;
+    this.residentCardOpen = false;
+    this.residentNews = new Set();
 
     this.state = createInitialState();
     this.town = createTown(this.state.seed);
@@ -79,7 +81,7 @@ export class GameEngine {
     this.state.monthlyNet = this.computeMonthlyCashflow(this.state);
   }
 
-  emitHeadline({ text, u = 9, v = 6, placeName = 'Town Hall', kind = 'choice', source = kind, priority = 2, residentId = null }) {
+  emitHeadline({ text, u = 9, v = 6, placeName = 'Town Hall', kind = 'choice', source = kind, priority = 2, residentId = null, status = '' }) {
     if (!text) return;
     const clean = String(text).trim().replace(/!+$/, '.');
     if (!clean) return;
@@ -92,6 +94,7 @@ export class GameEngine {
       source,
       priority,
       residentId,
+      status,
     });
   }
 
@@ -129,6 +132,8 @@ export class GameEngine {
   newGame(seed = 202603) {
     this.openPinId = null;
     this.meterPanelOpen = false;
+    this.residentCardOpen = false;
+    this.residentNews.clear();
     this.state = createInitialState(seed);
     this.town = createTown(this.state.seed);
     this.state.residents = initResidents(this.town);
@@ -204,6 +209,8 @@ export class GameEngine {
 
       this.openPinId = null;
       this.meterPanelOpen = false;
+      this.residentCardOpen = false;
+      this.residentNews.clear();
       this.state = parsed;
       this.town = createTown(this.state.seed || 202603);
       ensureResidents(this.state, this.town);
@@ -242,11 +249,36 @@ export class GameEngine {
     }
   }
 
-  tickVisual(dt) {
-    stepAgents(this.agents, this.town, this.state, dt);
+  setResidentCardOpen(open) {
+    this.residentCardOpen = Boolean(open);
+    if (this.residentCardOpen) {
+      this.monthAccumulator = 0;
+    }
+  }
 
-    // Sim keeps running while pins sit on the map; pause while a choice sheet or meter panel is open
-    if (!this.running || this.speed === 0 || this.openPinId || this.meterPanelOpen) {
+  markResidentNews(residentId) {
+    if (residentId) this.residentNews.add(residentId);
+  }
+
+  clearResidentNews(residentId) {
+    if (residentId) this.residentNews.delete(residentId);
+  }
+
+  hasResidentNews(residentId) {
+    return Boolean(residentId && this.residentNews.has(residentId));
+  }
+
+  isClockPaused() {
+    return !this.running || this.speed === 0 || Boolean(this.openPinId) || this.meterPanelOpen || this.residentCardOpen;
+  }
+
+  tickVisual(dt) {
+    const clockPaused = this.running && (this.speed === 0 || Boolean(this.openPinId) || this.meterPanelOpen || this.residentCardOpen);
+    const agentSpeedMult = this.speed === 2 ? 1.45 : 1;
+    stepAgents(this.agents, this.town, this.state, dt, { paused: clockPaused, speedMult: agentSpeedMult });
+
+    // Sim keeps running while pins sit on the map; pause while a choice sheet, meter panel, or resident card is open
+    if (!this.running || this.speed === 0 || this.openPinId || this.meterPanelOpen || this.residentCardOpen) {
       return;
     }
 
@@ -256,7 +288,7 @@ export class GameEngine {
     while (this.monthAccumulator >= BASE_MONTH_SECONDS) {
       this.monthAccumulator -= BASE_MONTH_SECONDS;
       this.advanceOneMonth();
-      if (this.openPinId || this.meterPanelOpen) {
+      if (this.openPinId || this.meterPanelOpen || this.residentCardOpen) {
         this.monthAccumulator = 0;
         break;
       }
@@ -930,7 +962,7 @@ export class GameEngine {
 
   fastForward(months) {
     for (let i = 0; i < months; i++) {
-      if (this.openPinId || this.meterPanelOpen) break;
+      if (this.openPinId || this.meterPanelOpen || this.residentCardOpen) break;
       this.advanceOneMonth();
     }
     return this.state;

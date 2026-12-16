@@ -4,12 +4,14 @@ import { TownRenderer } from './render/renderer.js';
 import { HudView } from './ui/hud.js';
 import { CardView } from './ui/cardView.js';
 import { MeterPanel } from './ui/meterPanel.js';
+import { ResidentCard } from './ui/residentCard.js';
 import { PinLayer } from './ui/pinLayer.js';
 import { HeadlineLayer } from './ui/headlineLayer.js';
 import { computeVitality, formatMonth } from './sim/state.js';
 import { computeCashflowBreakdown, getMeterFactors } from './sim/metrics.js';
 import { auditRoads } from './sim/town.js';
-import { getResidentAtTile } from './sim/residents.js';
+import { syncResidentWalkers } from './sim/agents.js';
+import { getResidentAtTile, getResidentById } from './sim/residents.js';
 
 const canvas = document.getElementById('townCanvas');
 const mapStage = document.getElementById('mapStage');
@@ -21,12 +23,22 @@ let renderer;
 let hud;
 let cardView;
 let meterPanel;
+let residentCard;
 let pinLayer;
 let headlineLayer;
 let engine;
 let lastImpact = null;
 
-headlineLayer = new HeadlineLayer();
+headlineLayer = new HeadlineLayer({
+  onHeadlineEnd: (item) => {
+    if (
+      item?.residentId &&
+      (!residentCard?.isOpen() || residentCard.activeResidentId !== item.residentId)
+    ) {
+      engine?.markResidentNews(item.residentId);
+    }
+  },
+});
 
 meterPanel = new MeterPanel({
   onClose: () => {
@@ -35,10 +47,42 @@ meterPanel = new MeterPanel({
   },
 });
 
+residentCard = new ResidentCard({
+  onClose: () => {
+    engine?.setResidentCardOpen(false);
+  },
+});
+
+function openResidentCard(residentOrId, anchorPos = null) {
+  const resident =
+    typeof residentOrId === 'string'
+      ? getResidentById(engine.state, residentOrId)
+      : residentOrId;
+  if (!resident) return;
+
+  if (meterPanel.isOpen()) {
+    meterPanel.close();
+  }
+  if (engine.openPinId) {
+    engine.closePin('dismiss');
+  }
+  hud.showLotTip(null);
+  headlineLayer.clearInspect();
+  hud.menuPopover.classList.add('hidden');
+  engine.clearResidentNews(resident.id);
+  engine.setResidentCardOpen(true);
+
+  const pos = anchorPos || renderer.getResidentScreenPos(resident.id);
+  residentCard.open(resident, engine.state, pos);
+}
+
 function toggleMeterPanel(metricKey, anchorEl = null) {
   if (meterPanel.isOpen() && meterPanel.activeMetric === metricKey) {
     meterPanel.close();
     return;
+  }
+  if (residentCard.isOpen()) {
+    residentCard.close();
   }
   if (engine.openPinId) {
     engine.closePin('dismiss');
@@ -59,6 +103,7 @@ hud = new HudView({
   onSelectMetric: (key, el) => toggleMeterPanel(key, el),
   onNewGame: () => {
     meterPanel.close();
+    residentCard.close();
     engine.clearSave();
     headlineLayer.clear();
     engine.newGame(Math.floor(Date.now() % 1000000));
@@ -86,6 +131,7 @@ cardView = new CardView({
 
 pinLayer = new PinLayer({
   onActivatePin: (pinId) => {
+    residentCard.close();
     hud.showLotTip(null);
     headlineLayer.clearInspect();
     engine.openPin(pinId);
@@ -95,13 +141,25 @@ pinLayer = new PinLayer({
 renderer = new TownRenderer(canvas, {
   stageEl: mapStage,
   cardHost: cardView.host,
+  hasResidentNews: (id) => (engine ? engine.hasResidentNews(id) : false),
   onTapPin: (pinId) => {
     meterPanel.close();
+    residentCard.close();
     hud.showLotTip(null);
     headlineLayer.clearInspect();
     engine.openPin(pinId);
   },
+  onTapHeadline: () => {
+    headlineLayer.dismissActive();
+  },
+  onTapWalker: (residentId, cx, cy) => {
+    openResidentCard(residentId, renderer.getResidentScreenPos(residentId) || { x: cx, y: cy });
+  },
   onTapTile: (u, v, cx, cy) => {
+    if (residentCard.isOpen()) {
+      residentCard.close();
+      return;
+    }
     if (meterPanel.isOpen()) {
       meterPanel.close();
       return;
@@ -117,8 +175,7 @@ renderer = new TownRenderer(canvas, {
     }
     const resident = getResidentAtTile(engine.state, u, v);
     if (resident) {
-      hud.showLotTip(null);
-      headlineLayer.showInspect(resident);
+      openResidentCard(resident, { x: cx, y: cy });
       return;
     }
     headlineLayer.clearInspect();
@@ -127,7 +184,14 @@ renderer = new TownRenderer(canvas, {
   },
   onFrameProject: (P, town) => {
     pinLayer.updatePositions(P, town);
-    headlineLayer.updatePositions(P, town, cardView.host, meterPanel.host);
+    headlineLayer.updatePositions(
+      P,
+      town,
+      cardView.host,
+      meterPanel.host,
+      residentCard.host,
+      (id) => renderer.getResidentScreenPos(id),
+    );
     const openPin = engine.getOpenPin();
     if (openPin) {
       const pos = pinLayer.getScreenPosition(openPin.id);
@@ -144,12 +208,16 @@ engine = new GameEngine({
     if (meterPanel.isOpen()) {
       meterPanel.refresh(state);
     }
+    if (residentCard.isOpen()) {
+      residentCard.refresh(state);
+    }
   },
   onPinsChange: (pins, openPinId, state) => {
     pinLayer.sync(pins, openPinId, state);
   },
   onPinOpen: (pin, card, state) => {
     meterPanel.close();
+    residentCard.close();
     hud.showLotTip(null);
     cardView.open(card, state, pin);
     const target = renderer.focusPin(pin, engine.town);
@@ -196,6 +264,9 @@ window.addEventListener('resize', () => {
   if (meterPanel.isOpen()) {
     meterPanel.position();
   }
+  if (residentCard.isOpen()) {
+    residentCard.position();
+  }
 });
 
 if (engine.hasSavedGame()) {
@@ -205,6 +276,7 @@ if (engine.hasSavedGame()) {
 
 function enterGame(continueSave) {
   meterPanel.close();
+  residentCard.close();
   titleScreen.classList.add('hidden');
   renderer.title = false;
   renderer.clock = 0;
@@ -243,8 +315,10 @@ window.__AS = {
   headlineLayer,
   cardView,
   meterPanel,
+  residentCard,
   startNew: (seed = 202603) => {
     meterPanel.close();
+    residentCard.close();
     titleScreen.classList.add('hidden');
     renderer.title = false;
     hud.setVisible(true);
@@ -259,6 +333,15 @@ window.__AS = {
   fastForward: (months) => engine.fastForward(months),
   pins: () => engine.getPins(),
   residents: () => (engine.state.residents || []).map((r) => ({ ...r, history: [...(r.history || [])] })),
+  residentWalkers: () => {
+    if (engine.agents && engine.town) {
+      syncResidentWalkers(engine.agents, engine.state, engine.town);
+    }
+    return renderer.getResidentWalkers(engine.agents, engine.town);
+  },
+  openResident: (id) => openResidentCard(id),
+  closeResident: () => residentCard.close(),
+  hasResidentNews: (id) => engine.hasResidentNews(id),
   projectTile: (u, v) => renderer.projectTile(u, v, engine.town),
   lastImpact: () => (lastImpact ? { deltas: { ...lastImpact.deltas }, source: lastImpact.source } : null),
   openPin: (pinId) => engine.openPin(pinId),
@@ -291,6 +374,8 @@ window.__AS = {
     followupsScheduled: engine.state.followupsScheduled || 0,
     openPinId: engine.openPinId,
     meterPanelOpen: engine.meterPanelOpen,
+    residentCardOpen: engine.residentCardOpen,
+    residentWalkerCount: (engine.agents.residentWalkers || []).length,
     meterHistoryCount: (engine.state.meterHistory || []).length,
     impactLogCount: (engine.state.impactLog || []).length,
     activeCardId: engine.getOpenPin()?.cardId || null,
