@@ -10,7 +10,7 @@ import { HeadlineLayer } from './ui/headlineLayer.js';
 import { computeVitality, formatMonth } from './sim/state.js';
 import { computeCashflowBreakdown, getMeterFactors } from './sim/metrics.js';
 import { auditRoads } from './sim/town.js';
-import { syncResidentWalkers } from './sim/agents.js';
+import { getAmbientSummary, syncAgentCounts, syncResidentWalkers } from './sim/agents.js';
 import { getResidentAtTile, getResidentById } from './sim/residents.js';
 
 const canvas = document.getElementById('townCanvas');
@@ -256,6 +256,9 @@ engine = new GameEngine({
 });
 
 window.addEventListener('resize', () => {
+  if (engine && engine.agents && engine.town) {
+    syncAgentCounts(engine.agents, engine.state, engine.town);
+  }
   const openPin = engine.getOpenPin();
   if (openPin) {
     const target = renderer.focusPin(openPin, engine.town);
@@ -338,6 +341,13 @@ window.__AS = {
       syncResidentWalkers(engine.agents, engine.state, engine.town);
     }
     return renderer.getResidentWalkers(engine.agents, engine.town);
+  },
+  ambient: () => getAmbientSummary(engine.agents),
+  syncAmbient: () => {
+    if (engine.agents && engine.town) {
+      syncAgentCounts(engine.agents, engine.state, engine.town);
+    }
+    return getAmbientSummary(engine.agents);
   },
   openResident: (id) => openResidentCard(id),
   closeResident: () => residentCard.close(),

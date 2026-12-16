@@ -1670,6 +1670,110 @@ async function run() {
     assert.strictEqual(contrastCheck.riverClimateArchetype, 'climate_river_hall', 'River-cooled climate cluster should render climate_river_hall on (14,13)');
     assert(contrastCheck.boats.includes('corp_barge'), `Expected corporate freight barges on Cedar River, got ${JSON.stringify(contrastCheck.boats)}`);
 
+    // --- 1c. AMBIENT DIRECTOR: AUTOMATION, LIVERIES & CHOICE SIGNATURES ---
+    const ambientChecks = await page.evaluate(() => {
+      const eng = window.__AS.engine;
+
+      // 1. Early game (month 0, no flags): zero/near-zero robots, human cars & walkers present
+      window.__AS.startNew(202603);
+      const early = window.__AS.ambient();
+
+      // 2. Corporate automation path: robotCrewsCorp + corpWarehouses + lightsOutFactory, low jobs, fast forward
+      Object.assign(eng.state.flags, {
+        dcApproved: true,
+        keystoneOnRidge: true,
+        dcGasTurbines: true,
+        dcRiverCooling: true,
+        robotCrewsCorp: true,
+        corpWarehouses: true,
+        lightsOutFactory: true,
+        corpRobotaxis: true,
+      });
+      eng.state.forces.jobs = 18;
+      eng.state.forces.corporatePresence = 76;
+      eng.state.forces.localOwnership = 14;
+      eng.state.nextPinMonth = 999;
+      window.__AS.fastForward(16);
+      eng.state.forces.jobs = 18;
+      window.__AS.syncAmbient();
+      const lateCorp = window.__AS.ambient();
+
+      // 3. Co-op automation path: robotCrewsCoop + solarCoop + shuttleCoop + high localOwnership
+      window.__AS.startNew(202603);
+      Object.assign(eng.state.flags, {
+        robotCrewsCoop: true,
+        solarCoop: true,
+        shuttleCoop: true,
+        coopMarket: true,
+        botLibrary: true,
+        makersGuild: true,
+        agriCoop: true,
+      });
+      eng.state.forces.localOwnership = 82;
+      eng.state.forces.corporatePresence = 8;
+      eng.state.forces.jobs = 44;
+      eng.state.forces.mood = 74;
+      eng.state.nextPinMonth = 999;
+      window.__AS.fastForward(12);
+      eng.state.forces.localOwnership = 82;
+      eng.state.forces.corporatePresence = 8;
+      window.__AS.syncAmbient();
+      const lateCoop = window.__AS.ambient();
+
+      // 4. Union strike -> picket > 0; High mood + supperHalls -> gather > 0
+      window.__AS.startNew(202603);
+      Object.assign(eng.state.flags, {
+        robotCrewsCorp: true,
+        unionStrike: true,
+        supperHalls: true,
+      });
+      eng.state.forces.mood = 76;
+      eng.state.nextPinMonth = 999;
+      window.__AS.fastForward(2);
+      eng.state.forces.mood = 76;
+      window.__AS.syncAmbient();
+      const strikeAndMood = window.__AS.ambient();
+
+      return { early, lateCorp, lateCoop, strikeAndMood };
+    });
+
+    console.log('Ambient checks:', {
+      early: { robots: ambientChecks.early.robots.total, cars: ambientChecks.early.car, walkers: ambientChecks.early.walker, humanTruck: ambientChecks.early.humanTruck },
+      lateCorp: { robots: ambientChecks.lateCorp.robots, autoTruck: ambientChecks.lateCorp.autoTruck, cars: ambientChecks.lateCorp.car, idle: ambientChecks.lateCorp.idle, total: ambientChecks.lateCorp.total },
+      lateCoop: { robots: ambientChecks.lateCoop.robots, solarCrew: ambientChecks.lateCoop.solarCrew, shuttle: ambientChecks.lateCoop.shuttle, total: ambientChecks.lateCoop.total },
+      strikeAndMood: { picket: ambientChecks.strikeAndMood.picket, gather: ambientChecks.strikeAndMood.gather },
+    });
+
+    assert(ambientChecks.early.robots.total <= 1, `Early game should have zero/near-zero robots, got ${JSON.stringify(ambientChecks.early)}`);
+    assert(ambientChecks.early.car >= 3 && ambientChecks.early.walker >= 3, `Early game should have human cars & walkers, got ${JSON.stringify(ambientChecks.early)}`);
+    assert(ambientChecks.early.total <= 110, `Desktop ambient agents exceeded cap: ${ambientChecks.early.total}`);
+
+    assert(ambientChecks.lateCorp.robots.total >= 6, `Late corp should spawn robots, got ${JSON.stringify(ambientChecks.lateCorp)}`);
+    assert(
+      ambientChecks.lateCorp.robots.corp > ambientChecks.lateCorp.robots.coop,
+      `Late corp robots should be majority corp livery: ${JSON.stringify(ambientChecks.lateCorp.robots)}`
+    );
+    assert(ambientChecks.lateCorp.deliveryBot.corp > ambientChecks.lateCorp.deliveryBot.coop, `Late corp delivery bots should be majority corp: ${JSON.stringify(ambientChecks.lateCorp.deliveryBot)}`);
+    assert(ambientChecks.lateCorp.crewBot.corp > ambientChecks.lateCorp.crewBot.coop, `Late corp crew bots should be majority corp: ${JSON.stringify(ambientChecks.lateCorp.crewBot)}`);
+    assert(ambientChecks.lateCorp.autoTruck > 0, `Late corp should have autonomous trucks > 0, got ${ambientChecks.lateCorp.autoTruck}`);
+    assert(
+      ambientChecks.lateCorp.car < ambientChecks.early.car,
+      `Late corp with collapsed jobs should have fewer commuter cars than early (${ambientChecks.lateCorp.car} vs ${ambientChecks.early.car})`
+    );
+    assert(ambientChecks.lateCorp.idle > 0, `Late corp with low jobs should have idle people at plaza > 0, got ${ambientChecks.lateCorp.idle}`);
+    assert(ambientChecks.lateCorp.total <= 110, `Late corp desktop ambient agents exceeded cap: ${ambientChecks.lateCorp.total}`);
+
+    assert(ambientChecks.lateCoop.robots.total >= 4, `Late co-op should spawn co-op robots, got ${JSON.stringify(ambientChecks.lateCoop)}`);
+    assert(
+      ambientChecks.lateCoop.robots.coop > ambientChecks.lateCoop.robots.corp,
+      `Late co-op robots should be majority co-op livery: ${JSON.stringify(ambientChecks.lateCoop.robots)}`
+    );
+    assert(ambientChecks.lateCoop.solarCrew > 0, `solarCoop should spawn solar maintenance crew, got ${ambientChecks.lateCoop.solarCrew}`);
+    assert(ambientChecks.lateCoop.shuttle > 0, `shuttleCoop should spawn co-op shuttles, got ${ambientChecks.lateCoop.shuttle}`);
+
+    assert(ambientChecks.strikeAndMood.picket >= 5, `unionStrike should spawn picket line, got ${ambientChecks.strikeAndMood.picket}`);
+    assert(ambientChecks.strikeAndMood.gather > 0, `High mood (>=65) should spawn plaza/supper gatherings, got ${ambientChecks.strikeAndMood.gather}`);
+
     await desktopCtx.close();
 
     // --- 2. PHONE PORTRAIT PLAYTEST (390x664) ---
@@ -2338,6 +2442,96 @@ async function run() {
     assert(mobileFps.fps >= 30, `Mobile FPS dropped too low: ${mobileFps.fps.toFixed(1)}`);
 
     await mobileCtx.close();
+
+    // --- 3. PHONE EMULATION (390x664, hasTouch, dpr 2): AMBIENT CAP & EARLY vs LATE-AUTOMATION 3s FPS ---
+    const phoneFpsCtx = await browser.newContext({
+      viewport: { width: 390, height: 664 },
+      hasTouch: true,
+      isMobile: true,
+      deviceScaleFactor: 2,
+    });
+    const fPage = await phoneFpsCtx.newPage();
+    fPage.on('console', (m) => {
+      if (m.type() === 'error') errors.push(`phone-fps console.error: ${m.text()}`);
+    });
+    fPage.on('pageerror', (err) => errors.push(`phone-fps pageerror: ${err.message}`));
+
+    await fPage.goto(url, { waitUntil: 'networkidle' });
+    await fPage.evaluate(() => {
+      window.__AS.startNew(202603);
+      window.__AS.setDaylight(true);
+      window.__AS.renderer.resetCamera();
+    });
+    await fPage.waitForTimeout(250);
+
+    const measureFps3s = () =>
+      fPage.evaluate(
+        () =>
+          new Promise((resolve) => {
+            let frames = 0;
+            const t0 = performance.now();
+            function tick() {
+              frames++;
+              const elapsed = performance.now() - t0;
+              if (elapsed >= 3000) {
+                resolve({ fps: frames / (elapsed / 1000), frames, elapsed });
+              } else {
+                requestAnimationFrame(tick);
+              }
+            }
+            requestAnimationFrame(tick);
+          }),
+      );
+
+    const phoneEarlyAmbient = await fPage.evaluate(() => window.__AS.ambient());
+    assert(phoneEarlyAmbient.total <= 70, `Phone early ambient agents exceeded cap 70: ${phoneEarlyAmbient.total}`);
+    const phoneEarlyFps = await measureFps3s();
+
+    // Switch to heavy late-automation state on phone and check hard cap + 3s FPS
+    const phoneLateAmbient = await fPage.evaluate(() => {
+      const eng = window.__AS.engine;
+      Object.assign(eng.state.flags, {
+        dcApproved: true,
+        keystoneOnRidge: true,
+        keystoneExpanded: true,
+        dcGasTurbines: true,
+        dcRiverCooling: true,
+        dieselEmergency: true,
+        robotCrewsCorp: true,
+        corpWarehouses: true,
+        lightsOutFactory: true,
+        corpRobotaxis: true,
+        corpRiverFreight: true,
+        agriCorp: true,
+        surveillanceDrones: true,
+        insurerDrones: true,
+        unionStrike: true,
+        supperHalls: true,
+      });
+      eng.state.forces.jobs = 16;
+      eng.state.forces.mood = 72;
+      eng.state.forces.corporatePresence = 85;
+      eng.state.population = 22000;
+      eng.state.nextPinMonth = 999;
+      window.__AS.fastForward(24);
+      eng.state.forces.jobs = 16;
+      eng.state.forces.mood = 72;
+      window.__AS.syncAmbient();
+      window.__AS.renderer.resetCamera();
+      return window.__AS.ambient();
+    });
+    assert(phoneLateAmbient.total <= 70, `Phone late-automation ambient agents exceeded cap 70: ${phoneLateAmbient.total}`);
+    assert(phoneLateAmbient.robots.total >= 6, `Phone late-automation should still render clear robots: ${JSON.stringify(phoneLateAmbient.robots)}`);
+    await fPage.waitForTimeout(250);
+    const phoneLateFps = await measureFps3s();
+
+    console.log(
+      `Phone 3s avg FPS (390x664, dpr=2) — early: ${phoneEarlyFps.fps.toFixed(1)} fps (agents=${phoneEarlyAmbient.total}/${phoneEarlyAmbient.cap}), late-automation: ${phoneLateFps.fps.toFixed(1)} fps (agents=${phoneLateAmbient.total}/${phoneLateAmbient.cap})`,
+    );
+    assert(phoneEarlyFps.fps >= 30, `Phone early FPS dropped too low: ${phoneEarlyFps.fps.toFixed(1)}`);
+    assert(phoneLateFps.fps >= 30, `Phone late-automation FPS dropped too low: ${phoneLateFps.fps.toFixed(1)}`);
+
+    await phoneFpsCtx.close();
 
     assert.strictEqual(errors.length, 0, `Console/page errors detected:\n${errors.join('\n')}`);
     console.log('ALL V2 EVOLUTION E2E CHECKS PASSED WITH 0 ERRORS.');

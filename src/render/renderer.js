@@ -4,6 +4,80 @@ import { FLOOR_PX, TILE_H, TILE_W, box, drawTree, line3, makeProjector, mixColor
 import { drawLot } from './buildings.js';
 import { GRID_SIZE, isRoadTile } from '../sim/town.js';
 import { computeVitality, getSeason } from '../sim/state.js';
+import { LIVERIES } from '../sim/ambientDirector.js';
+
+// Zero-allocation isometric box helper for hot per-frame agent draw loops
+function fastIsoBox(ctx, ox, oy, hw, hh, fl, u0, v0, u1, v1, z0, z1, southCol, eastCol, topCol) {
+  const x00 = ox + (u0 - v0) * hw;
+  const x10 = ox + (u1 - v0) * hw;
+  const x11 = ox + (u1 - v1) * hw;
+  const x01 = ox + (u0 - v1) * hw;
+
+  const y00b = oy + (u0 + v0) * hh - z0 * fl;
+  const y10b = oy + (u1 + v0) * hh - z0 * fl;
+  const y11b = oy + (u1 + v1) * hh - z0 * fl;
+  const y01b = oy + (u0 + v1) * hh - z0 * fl;
+
+  const dz = (z1 - z0) * fl;
+  const y00t = y00b - dz;
+  const y10t = y10b - dz;
+  const y11t = y11b - dz;
+  const y01t = y01b - dz;
+
+  ctx.fillStyle = southCol;
+  ctx.beginPath();
+  ctx.moveTo(x01, y01b);
+  ctx.lineTo(x11, y11b);
+  ctx.lineTo(x11, y11t);
+  ctx.lineTo(x01, y01t);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.fillStyle = eastCol;
+  ctx.beginPath();
+  ctx.moveTo(x10, y10b);
+  ctx.lineTo(x11, y11b);
+  ctx.lineTo(x11, y11t);
+  ctx.lineTo(x10, y10t);
+  ctx.closePath();
+  ctx.fill();
+
+  if (topCol) {
+    ctx.fillStyle = topCol;
+    ctx.beginPath();
+    ctx.moveTo(x00, y00t);
+    ctx.lineTo(x10, y10t);
+    ctx.lineTo(x11, y11t);
+    ctx.lineTo(x01, y01t);
+    ctx.closePath();
+    ctx.fill();
+  }
+}
+
+const CORP_PAL = {
+  south: '#2f3647',
+  east: '#1d222e',
+  top: '#3e475c',
+  stripeSouth: '#9652f0',
+  stripeEast: '#7338c4',
+  stripeTop: '#b87cff',
+  glow: '#d4a6ff',
+  accent: '#59637a',
+};
+
+const COOP_PAL = {
+  south: '#f4f0e4',
+  east: '#d6ceba',
+  top: '#fffdf7',
+  stripeSouth: '#25a87e',
+  stripeEast: '#1b8261',
+  stripeTop: '#32c797',
+  glow: '#52e8b5',
+  accent: '#eb8634',
+};
+
+const IDLE_MUTED_COLORS = ['#47525e', '#5e5347', '#3f4f5c', '#695b4e', '#485950'];
+const GATHER_WARM_COLORS = ['#e05a42', '#e8a832', '#25a87e', '#3c84bd', '#d9763e', '#9b6bc7'];
 
 const SEASON_GRASS = {
   spring: { lush: '#9dc95d', dry: '#bf9e63' },
@@ -77,6 +151,8 @@ export class TownRenderer {
     this.residentScreenPos = new Map();
     this.activeResidentIds = new Set();
     this.sortedResidentWalkers = [];
+    this.sortedSiteAgents = [];
+    this.sortedVehicles = [];
     this.lastAgents = null;
     this.hoveringWalker = false;
 
@@ -624,7 +700,7 @@ export class TownRenderer {
     ctx.drawImage(this.land, ...bounds);
     this.drawCurrent(ctx, P, town);
     this.drawBoats(ctx, P, agents, dusk);
-    this.drawAgents(ctx, P, agents, dusk);
+    this.drawAgents(ctx, ox, oy, town, agents, dusk);
     ctx.drawImage(this.buildings, ...bounds);
     if (this.selectedTile) {
       const { u, v } = this.selectedTile;
@@ -644,8 +720,9 @@ export class TownRenderer {
       );
     }
     this.lastAgents = agents;
+    this.drawSiteActivity(ctx, ox, oy, town, agents, dusk);
     this.drawPuffs(ctx, P, agents);
-    this.drawDrones(ctx, P, agents, dusk);
+    this.drawDrones(ctx, ox, oy, agents, dusk);
     if (!this.title && agents?.residentWalkers?.length) {
       this.drawResidentWalkers(ctx, P, town, agents);
     } else {
@@ -950,7 +1027,8 @@ export class TownRenderer {
     const boats = agents.boats || [];
     if (!boats.length) return;
     const z = -0.3;
-    for (const b of boats) {
+    for (let i = 0; i < boats.length; i++) {
+      const b = boats[i];
       // Glide cleanly underneath the Main Street river bridge deck
       if (b.v > 7.72 && b.v < 8.28) continue;
       const { u, v, dir } = b;
@@ -959,7 +1037,6 @@ export class TownRenderer {
       if (b.kind === 'kayak') {
         const len = 0.22;
         const wid = 0.075;
-        // Delicate V-ripple behind canoe
         line3(ctx, P, [u, v - dir * len, z], [u - 0.1, v - dir * (len + 0.22), z], 'rgba(235, 255, 255, 0.55)', 1.0 * this.zoom);
         line3(ctx, P, [u, v - dir * len, z], [u + 0.1, v - dir * (len + 0.22), z], 'rgba(235, 255, 255, 0.55)', 1.0 * this.zoom);
         poly(
@@ -984,7 +1061,7 @@ export class TownRenderer {
       }
 
       const isCorp = b.kind === 'corp_barge';
-      const len = isCorp ? 0.44 : 0.36;
+      const len = isCorp ? 0.44 : 0.38;
       const wid = isCorp ? 0.17 : 0.15;
 
       // Trailing wake lines on the water surface
@@ -994,27 +1071,28 @@ export class TownRenderer {
       line3(ctx, P, [u - wid * 0.6, v - dir * len, z], [u - wakeSpread, v - dir * (len + wakeLen), z], `rgba(235,255,255,${wakeAlpha})`, (isCorp ? 1.8 : 1.2) * this.zoom);
       line3(ctx, P, [u + wid * 0.6, v - dir * len, z], [u + wakeSpread, v - dir * (len + wakeLen), z], `rgba(235,255,255,${wakeAlpha})`, (isCorp ? 1.8 : 1.2) * this.zoom);
 
-      // Barge hull
-      box(ctx, P, u - wid, v - len, u + wid, v + len, z + bob, z + 0.22 + bob, b.color, {
-        top: isCorp ? '#596070' : '#d6b685',
-        edge: 'rgba(18, 32, 42, 0.45)',
-      });
-
+      // Unified ownership livery hulls (corp: graphite + violet, coop: warm white + emerald + orange)
       if (isCorp) {
-        // Stacked industrial freight containers + beacon
-        box(ctx, P, u - wid * 0.76, v - len * 0.65, u + wid * 0.76, v + len * 0.15, z + 0.22 + bob, z + 0.56 + bob, '#7d8799', { edge: null });
-        box(ctx, P, u - wid * 0.66, v + len * 0.25, u + wid * 0.66, v + len * 0.78, z + 0.22 + bob, z + 0.48 + bob, '#9b52f5', { edge: null });
-        const lamp = P(u, v + dir * (len * 0.85), z + 0.46 + bob);
-        ctx.fillStyle = dusk > 0.18 ? '#ffcf66' : '#e6b8ff';
+        box(ctx, P, u - wid, v - len, u + wid, v + len, z + bob, z + 0.22 + bob, LIVERIES.corp.body, {
+          top: '#444c5e',
+          edge: 'rgba(14, 18, 28, 0.55)',
+        });
+        box(ctx, P, u - wid * 0.78, v - len * 0.65, u + wid * 0.78, v + len * 0.15, z + 0.22 + bob, z + 0.56 + bob, '#343b4a', { edge: null });
+        box(ctx, P, u - wid * 0.72, v + len * 0.22, u + wid * 0.72, v + len * 0.78, z + 0.22 + bob, z + 0.52 + bob, LIVERIES.corp.stripe, { edge: null });
+        const lamp = P(u, v + dir * (len * 0.85), z + 0.5 + bob);
+        ctx.fillStyle = dusk > 0.18 ? '#ffcf66' : LIVERIES.corp.glow;
         ctx.beginPath();
-        ctx.arc(lamp[0], lamp[1], Math.max(1.8, (dusk > 0.18 ? 3.0 : 2.0) * this.zoom), 0, Math.PI * 2);
+        ctx.arc(lamp[0], lamp[1], Math.max(1.8, (dusk > 0.18 ? 3.0 : 2.1) * this.zoom), 0, Math.PI * 2);
         ctx.fill();
       } else {
-        // Quiet co-op solar barge: timber & orchard crates + dark-blue solar canopy
-        box(ctx, P, u - wid * 0.72, v - len * 0.68, u + wid * 0.72, v + len * 0.08, z + 0.22 + bob, z + 0.46 + bob, '#c97e42', { top: '#245880', edge: null });
-        box(ctx, P, u - wid * 0.62, v + len * 0.18, u + wid * 0.62, v + len * 0.66, z + 0.22 + bob, z + 0.4 + bob, '#e3a844', { top: '#6cb858', edge: null });
+        box(ctx, P, u - wid, v - len, u + wid, v + len, z + bob, z + 0.22 + bob, LIVERIES.coop.body, {
+          top: '#eae3d2',
+          edge: 'rgba(18, 38, 34, 0.45)',
+        });
+        box(ctx, P, u - wid * 0.78, v - len * 0.68, u + wid * 0.78, v + len * 0.12, z + 0.22 + bob, z + 0.48 + bob, LIVERIES.coop.stripe, { top: '#245880', edge: null });
+        box(ctx, P, u - wid * 0.64, v + len * 0.2, u + wid * 0.64, v + len * 0.68, z + 0.22 + bob, z + 0.42 + bob, LIVERIES.coop.accent, { top: '#f5b259', edge: null });
         if (dusk > 0.18) {
-          const lamp = P(u, v + dir * (len * 0.78), z + 0.34 + bob);
+          const lamp = P(u, v + dir * (len * 0.78), z + 0.36 + bob);
           ctx.fillStyle = '#ffe58a';
           ctx.beginPath();
           ctx.arc(lamp[0], lamp[1], Math.max(1.6, 2.2 * this.zoom), 0, Math.PI * 2);
@@ -1024,49 +1102,570 @@ export class TownRenderer {
     }
   }
 
-  drawAgents(ctx, P, agents, dusk) {
-    for (const veh of agents.vehicles) {
-      const p = P(veh.u, veh.v, 0.14);
-      const r = veh.kind === 'bot' ? 2.6 * this.zoom : 3.4 * this.zoom;
+  drawAgents(ctx, ox, oy, town, agents, dusk) {
+    const zoom = this.zoom;
+    const hw = (TILE_W / 2) * zoom;
+    const hh = (TILE_H / 2) * zoom;
+    const fl = FLOOR_PX * zoom;
 
-      ctx.fillStyle = 'rgba(0,0,0,0.22)';
+    // 1. Road vehicles (z-sorted back-to-front in a reused buffer, zero per-frame allocations)
+    const vehicles = agents.vehicles || [];
+    const sorted = this.sortedVehicles;
+    sorted.length = 0;
+    for (let i = 0; i < vehicles.length; i++) sorted.push(vehicles[i]);
+    sorted.sort((a, b) => a.u + a.v - (b.u + b.v));
+
+    for (let i = 0; i < sorted.length; i++) {
+      const veh = sorted[i];
+      const u = veh.u;
+      const v = veh.v;
+      const tile = town?.get(Math.floor(u), Math.floor(v));
+      const elev = tile ? tile.elev : 0;
+      const px = ox + (u - v) * hw;
+      const py = oy + (u + v) * hh - (elev + 0.12) * fl;
+      const alongU = Math.abs(veh.du) >= Math.abs(veh.dv);
+      const kind = veh.kind;
+
+      // Ground shadow
+      const sr = (kind === 'autoTruck' || kind === 'humanTruck' || kind === 'fuelTanker' || kind === 'shuttle' ? 4.8 : 3.4) * zoom;
+      ctx.fillStyle = 'rgba(0,0,0,0.24)';
       ctx.beginPath();
-      ctx.ellipse(p[0], p[1] + 1.5 * this.zoom, r * 1.15, r * 0.65, 0, 0, Math.PI * 2);
+      ctx.ellipse(px, py + 1.5 * zoom, sr * 1.18, sr * 0.62, 0, 0, Math.PI * 2);
       ctx.fill();
 
-      const shuttle = veh.kind === 'shuttle';
-      const bot = veh.kind === 'bot';
-      const length = shuttle ? 0.24 : bot ? 0.07 : 0.15;
-      const w = bot ? 0.061 : 0.09;
-      const dx = veh.du ? length : w,
-        dy = veh.du ? w : length;
-      const { u, v } = veh;
-      const trim = shuttle && veh.botOwner === 'keystone' ? '#413953' : '#f9eed9';
-      box(ctx, P, u - dx, v - dy, u + dx, v + dy, 0.06, 0.34, veh.color, { edge: null });
-      box(ctx, P, u - dx * 0.76, v - dy * 0.76, u + dx * 0.76, v + dy * 0.76, 0.34, shuttle ? 0.78 : 0.55, '#23495d', {
-        top: bot || shuttle ? trim : '#b7e0f1',
-        edge: null,
-      });
-      if (dusk > 0.2) {
-        ctx.fillStyle = '#fff1ae';
-        const [x, y] = P(u + veh.du * length, v + veh.dv * length, 0.19);
+      if (kind === 'car') {
+        const len = 0.15;
+        const wid = 0.088;
+        const dx = alongU ? len : wid;
+        const dy = alongU ? wid : len;
+        const col = veh.color;
+        fastIsoBox(ctx, ox, oy, hw, hh, fl, u - dx, v - dy, u + dx, v + dy, elev + 0.06, elev + 0.34, col, '#2b3340', col);
+        fastIsoBox(
+          ctx, ox, oy, hw, hh, fl,
+          u - dx * 0.72, v - dy * 0.72, u + dx * 0.72, v + dy * 0.72,
+          elev + 0.34, elev + 0.56,
+          dusk > 0.2 ? '#ffe18c' : '#96c9e0', '#2b4a5e', '#f5efe0',
+        );
+      } else if (kind === 'humanTruck') {
+        const len = 0.23;
+        const wid = 0.105;
+        const dx = alongU ? len : wid;
+        const dy = alongU ? wid : len;
+        // Rear cargo box
+        const cabSign = alongU ? (veh.du >= 0 ? 1 : -1) : (veh.dv >= 0 ? 1 : -1);
+        const cu = alongU ? u + cabSign * 0.11 : u;
+        const cv = alongU ? v : v + cabSign * 0.11;
+        const bu = alongU ? u - cabSign * 0.07 : u;
+        const bv = alongU ? v : v - cabSign * 0.07;
+        const bdx = alongU ? 0.14 : wid;
+        const bdy = alongU ? wid : 0.14;
+        const cdx = alongU ? 0.08 : wid * 0.92;
+        const cdy = alongU ? wid * 0.92 : 0.08;
+        // Cargo trailer (warm everyday panel)
+        fastIsoBox(ctx, ox, oy, hw, hh, fl, bu - bdx, bv - bdy, bu + bdx, bv + bdy, elev + 0.08, elev + 0.68, '#e3dac8', '#bfb49f', '#f4eee0');
+        // Human cab with lit windshield window
+        fastIsoBox(ctx, ox, oy, hw, hh, fl, cu - cdx, cv - cdy, cu + cdx, cv + cdy, elev + 0.08, elev + 0.42, veh.color, '#3b424d', veh.color);
+        fastIsoBox(
+          ctx, ox, oy, hw, hh, fl,
+          cu - cdx * 0.85, cv - cdy * 0.85, cu + cdx * 0.85, cv + cdy * 0.85,
+          elev + 0.42, elev + 0.62,
+          dusk > 0.2 ? '#ffe496' : '#bce6fa', '#78acc4', veh.color,
+        );
+      } else if (kind === 'autoTruck') {
+        // Driverless autonomous truck: NO lit cab window + bold livery stripe + roof sensor dome
+        const pal = veh.owner === 'corp' ? CORP_PAL : COOP_PAL;
+        const len = 0.25;
+        const wid = 0.115;
+        const dx = alongU ? len : wid;
+        const dy = alongU ? wid : len;
+        // Lower chassis
+        fastIsoBox(ctx, ox, oy, hw, hh, fl, u - dx, v - dy, u + dx, v + dy, elev + 0.07, elev + 0.28, pal.south, pal.east, null);
+        // Prominent livery mid-stripe (bold emerald on co-op, vivid violet on corp)
+        fastIsoBox(ctx, ox, oy, hw, hh, fl, u - dx * 1.02, v - dy * 1.02, u + dx * 1.02, v + dy * 1.02, elev + 0.28, elev + 0.50, pal.stripeSouth, pal.stripeEast, null);
+        // Upper sealed cabless cargo shell (dark sensor visor, zero lit cab glass)
+        fastIsoBox(ctx, ox, oy, hw, hh, fl, u - dx * 0.94, v - dy * 0.94, u + dx * 0.94, v + dy * 0.94, elev + 0.50, elev + 0.74, pal.south, pal.east, pal.top);
+        // Roof livery stripe & orange safety accent on co-op trucks
+        if (veh.owner === 'coop') {
+          fastIsoBox(ctx, ox, oy, hw, hh, fl, u - dx * 0.5, v - dy * 0.5, u + dx * 0.5, v + dy * 0.5, elev + 0.74, elev + 0.78, pal.stripeSouth, pal.stripeEast, pal.stripeTop);
+          const fx = ox + (u + veh.du * len * 0.85 - (v + veh.dv * len * 0.85)) * hw;
+          const fy = oy + (u + veh.du * len * 0.85 + (v + veh.dv * len * 0.85)) * hh - (elev + 0.26) * fl;
+          ctx.fillStyle = pal.accent;
+          ctx.fillRect(fx - 2.3 * zoom, fy - 1.5 * zoom, 4.6 * zoom, 3.0 * zoom);
+        }
+        // Rooftop lidar sensor dome
+        const domeX = ox + (u + veh.du * 0.09 - (v + veh.dv * 0.09)) * hw;
+        const domeY = oy + (u + veh.du * 0.09 + (v + veh.dv * 0.09)) * hh - (elev + 0.82) * fl;
+        const dr = Math.max(2.0, 2.7 * zoom);
+        ctx.fillStyle = '#181e28';
         ctx.beginPath();
-        ctx.arc(x, y, 1.8 * this.zoom, 0, Math.PI * 2);
+        ctx.arc(domeX, domeY, dr * 1.15, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = pal.glow;
+        ctx.beginPath();
+        ctx.arc(domeX, domeY - 0.5 * zoom, dr * 0.68, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (kind === 'robotaxi') {
+        // Sleek dark graphite + Keystone violet driverless pod with roof lidar puck
+        const pal = CORP_PAL;
+        const len = 0.17;
+        const wid = 0.092;
+        const dx = alongU ? len : wid;
+        const dy = alongU ? wid : len;
+        fastIsoBox(ctx, ox, oy, hw, hh, fl, u - dx, v - dy, u + dx, v + dy, elev + 0.06, elev + 0.28, pal.south, pal.east, null);
+        fastIsoBox(ctx, ox, oy, hw, hh, fl, u - dx * 1.02, v - dy * 1.02, u + dx * 1.02, v + dy * 1.02, elev + 0.28, elev + 0.42, pal.stripeSouth, pal.stripeEast, null);
+        fastIsoBox(ctx, ox, oy, hw, hh, fl, u - dx * 0.76, v - dy * 0.76, u + dx * 0.76, v + dy * 0.76, elev + 0.42, elev + 0.60, '#1e2230', '#141722', pal.top);
+        const domeX = ox + (u - v) * hw;
+        const domeY = oy + (u + v) * hh - (elev + 0.67) * fl;
+        ctx.fillStyle = pal.glow;
+        ctx.beginPath();
+        ctx.arc(domeX, domeY, Math.max(1.6, 2.2 * zoom), 0, Math.PI * 2);
+        ctx.fill();
+      } else if (kind === 'shuttle') {
+        // Warm-white + emerald + orange co-op community shuttle with visible lit passenger windows
+        const pal = COOP_PAL;
+        const len = 0.26;
+        const wid = 0.112;
+        const dx = alongU ? len : wid;
+        const dy = alongU ? wid : len;
+        fastIsoBox(ctx, ox, oy, hw, hh, fl, u - dx, v - dy, u + dx, v + dy, elev + 0.06, elev + 0.34, pal.stripeSouth, pal.stripeEast, null);
+        fastIsoBox(ctx, ox, oy, hw, hh, fl, u - dx * 0.96, v - dy * 0.96, u + dx * 0.96, v + dy * 0.96, elev + 0.34, elev + 0.58, '#bfe8f5', '#76acc4', null);
+        fastIsoBox(ctx, ox, oy, hw, hh, fl, u - dx * 0.92, v - dy * 0.92, u + dx * 0.92, v + dy * 0.92, elev + 0.58, elev + 0.76, pal.south, pal.east, pal.top);
+        // Bold emerald roof stripe so co-op shuttle reads from above too
+        fastIsoBox(ctx, ox, oy, hw, hh, fl, u - dx * 0.52, v - dy * 0.52, u + dx * 0.52, v + dy * 0.52, elev + 0.76, elev + 0.80, pal.stripeSouth, pal.stripeEast, pal.stripeTop);
+        // Tiny rider heads visible inside shuttle windows + orange front accent
+        const r1x = ox + (u - veh.du * 0.06 - (v - veh.dv * 0.06)) * hw;
+        const r1y = oy + (u - veh.du * 0.06 + (v - veh.dv * 0.06)) * hh - (elev + 0.46) * fl;
+        const r2x = ox + (u + veh.du * 0.06 - (v + veh.dv * 0.06)) * hw;
+        const r2y = oy + (u + veh.du * 0.06 + (v + veh.dv * 0.06)) * hh - (elev + 0.46) * fl;
+        ctx.fillStyle = '#384654';
+        ctx.beginPath();
+        ctx.arc(r1x, r1y, Math.max(1.1, 1.4 * zoom), 0, Math.PI * 2);
+        ctx.arc(r2x, r2y, Math.max(1.1, 1.4 * zoom), 0, Math.PI * 2);
+        ctx.fill();
+        const bx = ox + (u + veh.du * len * 0.85 - (v + veh.dv * len * 0.85)) * hw;
+        const by = oy + (u + veh.du * len * 0.85 + (v + veh.dv * len * 0.85)) * hh - (elev + 0.28) * fl;
+        ctx.fillStyle = pal.accent;
+        ctx.fillRect(bx - 2.2 * zoom, by - 1.5 * zoom, 4.4 * zoom, 3.0 * zoom);
+      } else if (kind === 'serviceVan') {
+        const pal = veh.owner === 'corp' ? CORP_PAL : COOP_PAL;
+        const len = 0.19;
+        const wid = 0.095;
+        const dx = alongU ? len : wid;
+        const dy = alongU ? wid : len;
+        fastIsoBox(ctx, ox, oy, hw, hh, fl, u - dx, v - dy, u + dx, v + dy, elev + 0.06, elev + 0.30, pal.south, pal.east, null);
+        fastIsoBox(ctx, ox, oy, hw, hh, fl, u - dx * 1.01, v - dy * 1.01, u + dx * 1.01, v + dy * 1.01, elev + 0.30, elev + 0.44, pal.stripeSouth, pal.stripeEast, null);
+        fastIsoBox(ctx, ox, oy, hw, hh, fl, u - dx * 0.94, v - dy * 0.94, u + dx * 0.94, v + dy * 0.94, elev + 0.44, elev + 0.64, pal.south, pal.east, pal.top);
+        const rx = ox + (u - v) * hw;
+        const ry = oy + (u + v) * hh - (elev + 0.69) * fl;
+        ctx.fillStyle = veh.owner === 'corp' ? pal.glow : pal.accent;
+        ctx.fillRect(rx - 2.2 * zoom, ry - 1.1 * zoom, 4.4 * zoom, 2.0 * zoom);
+      } else if (kind === 'fuelTanker') {
+        const isDiesel = veh.style === 'diesel';
+        const len = 0.25;
+        const wid = 0.105;
+        const dx = alongU ? len : wid;
+        const dy = alongU ? wid : len;
+        // Chassis
+        fastIsoBox(ctx, ox, oy, hw, hh, fl, u - dx, v - dy, u + dx, v + dy, elev + 0.06, elev + 0.26, '#2e333d', '#1c2029', '#3f4654');
+        // Tank cylinder body with bold hazard stripe
+        fastIsoBox(
+          ctx, ox, oy, hw, hh, fl,
+          u - dx * 0.88, v - dy * 0.88, u + dx * 0.88, v + dy * 0.88,
+          elev + 0.26, elev + 0.56,
+          isDiesel ? '#d9a42b' : '#858d9c',
+          isDiesel ? '#a67919' : '#59606e',
+          isDiesel ? '#f0c451' : '#b2bac9',
+        );
+        fastIsoBox(
+          ctx, ox, oy, hw, hh, fl,
+          u - dx * 0.42, v - dy * 0.42, u + dx * 0.42, v + dy * 0.42,
+          elev + 0.26, elev + 0.58,
+          isDiesel ? '#30343c' : CORP_PAL.stripeSouth,
+          isDiesel ? '#1d2026' : CORP_PAL.stripeEast,
+          isDiesel ? '#4a4f5c' : CORP_PAL.stripeTop,
+        );
+      }
+
+      if (dusk > 0.2) {
+        const hx = ox + (u + veh.du * 0.16 - (v + veh.dv * 0.16)) * hw;
+        const hy = oy + (u + veh.du * 0.16 + (v + veh.dv * 0.16)) * hh - (elev + 0.18) * fl;
+        ctx.fillStyle = kind === 'robotaxi' || (kind === 'autoTruck' && veh.owner === 'corp') ? '#d8b0ff' : '#fff1ae';
+        ctx.beginPath();
+        ctx.arc(hx, hy, 1.8 * zoom, 0, Math.PI * 2);
         ctx.fill();
       }
     }
 
-    for (const w of agents.walkers) {
+    // 2. Small boxy 6-wheel sidewalk delivery bots (corp vs co-op livery)
+    const dBots = agents.deliveryBots || [];
+    for (let i = 0; i < dBots.length; i++) {
+      const b = dBots[i];
+      const u = b.u;
+      const v = b.v;
+      const tile = town?.get(Math.floor(u), Math.floor(v));
+      const elev = tile ? tile.elev : 0;
+      const pal = b.owner === 'corp' ? CORP_PAL : COOP_PAL;
+      const px = ox + (u - v) * hw;
+      const py = oy + (u + v) * hh - (elev + 0.08) * fl;
+      const sz = Math.max(2.6, 3.8 * zoom);
+
+      // Ground shadow
+      ctx.fillStyle = 'rgba(0,0,0,0.26)';
+      ctx.beginPath();
+      ctx.ellipse(px, py + sz * 0.28, sz * 1.18, sz * 0.52, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 3 visible wheels along lower chassis edge (reads as 6-wheel rover)
+      ctx.fillStyle = '#181c24';
+      const wr = Math.max(0.85, sz * 0.25);
+      ctx.beginPath();
+      ctx.arc(px - sz * 0.68, py + sz * 0.08, wr, 0, Math.PI * 2);
+      ctx.arc(px, py + sz * 0.18, wr, 0, Math.PI * 2);
+      ctx.arc(px + sz * 0.68, py + sz * 0.08, wr, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Boxy cargo body with high-contrast livery lid/band
+      const bw = sz * 1.82;
+      const bh = sz * 1.2;
+      ctx.fillStyle = pal.south;
+      ctx.strokeStyle = b.owner === 'coop' ? 'rgba(15, 58, 46, 0.82)' : 'rgba(16, 20, 30, 0.85)';
+      ctx.lineWidth = Math.max(0.85, 0.9 * zoom);
+      ctx.fillRect(px - bw * 0.5, py - bh, bw, bh);
+      ctx.strokeRect(px - bw * 0.5, py - bh, bw, bh);
+
+      // Bold livery stripe across top half
+      ctx.fillStyle = pal.stripeSouth;
+      ctx.fillRect(px - bw * 0.5, py - bh, bw, bh * 0.48);
+
+      // Orange safety bumper/tab on co-op bots
+      if (b.owner === 'coop') {
+        ctx.fillStyle = pal.accent;
+        ctx.fillRect(px + bw * 0.16, py - bh * 0.52, bw * 0.34, bh * 0.50);
+      }
+      // Tiny mast & beacon LED
+      const mastTop = py - bh - sz * 0.72;
+      ctx.strokeStyle = '#2b3442';
+      ctx.lineWidth = Math.max(0.75, 0.85 * zoom);
+      ctx.beginPath();
+      ctx.moveTo(px - bw * 0.22, py - bh);
+      ctx.lineTo(px - bw * 0.22, mastTop);
+      ctx.stroke();
+
+      ctx.fillStyle = pal.glow;
+      ctx.beginPath();
+      ctx.arc(px - bw * 0.22, mastTop, Math.max(1.15, sz * 0.32), 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // 3. Everyday sidewalk human walkers (plus shared co-op companion bot when botLibrary active)
+    const walkers = agents.walkers || [];
+    const wsz = Math.max(1.15, 2.1 * zoom);
+    for (let i = 0; i < walkers.length; i++) {
+      const w = walkers[i];
+      const tile = town?.get(Math.floor(w.u), Math.floor(w.v));
+      const elev = tile ? tile.elev : 0;
       const bob = Math.abs(Math.sin(w.bobPhase)) * 0.08;
-      const p = P(w.u, w.v, 0.08 + bob);
-      const sz = Math.max(1.1, 2.1 * this.zoom);
+      const px = ox + (w.u - w.v) * hw;
+      const py = oy + (w.u + w.v) * hh - (elev + 0.08 + bob) * fl;
 
       ctx.fillStyle = w.color;
-      ctx.fillRect(p[0] - sz * 0.45, p[1] - sz * 1.7, sz * 0.9, sz * 1.4);
+      ctx.fillRect(px - wsz * 0.45, py - wsz * 1.7, wsz * 0.9, wsz * 1.4);
       ctx.fillStyle = '#f2cfb4';
       ctx.beginPath();
-      ctx.arc(p[0], p[1] - sz * 2.1, sz * 0.45, 0, Math.PI * 2);
+      ctx.arc(px, py - wsz * 2.1, wsz * 0.45, 0, Math.PI * 2);
       ctx.fill();
+
+      // Bot Library signature: pedestrian walking alongside a tiny warm-white + emerald + orange shared bot
+      if (w.carryingBot) {
+        const bx = px + wsz * 1.35;
+        const by = py - wsz * 0.2;
+        ctx.fillStyle = COOP_PAL.south;
+        ctx.fillRect(bx - wsz * 0.55, by - wsz * 0.85, wsz * 1.1, wsz * 0.85);
+        ctx.fillStyle = COOP_PAL.stripeSouth;
+        ctx.fillRect(bx - wsz * 0.55, by - wsz * 0.85, wsz * 1.1, wsz * 0.36);
+        ctx.fillStyle = COOP_PAL.accent;
+        ctx.fillRect(bx + wsz * 0.18, by - wsz * 0.42, wsz * 0.35, wsz * 0.35);
+      }
+    }
+  }
+
+  drawSiteActivity(ctx, ox, oy, town, agents, dusk) {
+    const zoom = this.zoom;
+    const hw = (TILE_W / 2) * zoom;
+    const hh = (TILE_H / 2) * zoom;
+    const fl = FLOOR_PX * zoom;
+    const clock = this.clock;
+
+    // 1. Data-center power/cooling site effects (river pipe pulse & dry-cooler fan shimmer)
+    const effects = agents.siteEffects || [];
+    for (let i = 0; i < effects.length; i++) {
+      const ef = effects[i];
+      if (ef.kind === 'river_pulse') {
+        // Pipe-side water pulse along the cooling tower base & ridge outflow
+        const t = (clock * 1.15 + i * 0.37) % 1;
+        const rx = ox + (ef.u + 0.38 - (ef.v + 0.82)) * hw;
+        const ry = oy + (ef.u + 0.38 + (ef.v + 0.82)) * hh - (ef.elev + 0.12) * fl;
+        ctx.strokeStyle = `rgba(110, 232, 255, ${(1 - t) * 0.85})`;
+        ctx.lineWidth = Math.max(1.1, 1.5 * zoom);
+        ctx.beginPath();
+        ctx.ellipse(rx, ry, (3.2 + t * 8.5) * zoom, (1.6 + t * 4.2) * zoom, 0, 0, Math.PI * 2);
+        ctx.stroke();
+
+        // Secondary intake shimmer bead along cooling tower
+        const t2 = (clock * 1.6 + i * 0.5) % 1;
+        const px = ox + (ef.u + 0.52 - (ef.v + 0.68)) * hw;
+        const py = oy + (ef.u + 0.52 + (ef.v + 0.68)) * hh - (ef.elev + ef.h + 0.35 + t2 * 0.45) * fl;
+        ctx.fillStyle = `rgba(175, 244, 255, ${(1 - t2) * 0.7})`;
+        ctx.beginPath();
+        ctx.arc(px, py, (1.8 + t2 * 2.4) * zoom, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (ef.kind === 'fan_shimmer') {
+        // Gentle closed-loop dry-cooler spinning fan blades & cool air shimmer on roof
+        const topZ = ef.elev + ef.h + 0.35;
+        const ang = clock * 4.8 + i * 1.4;
+        for (let f = 0; f < 2; f++) {
+          const fu = ef.u + 0.34 + f * 0.30;
+          const fv = ef.v + 0.65;
+          const fx = ox + (fu - fv) * hw;
+          const fy = oy + (fu + fv) * hh - topZ * fl;
+          const rad = Math.max(2.0, 3.2 * zoom);
+          ctx.strokeStyle = 'rgba(185, 236, 255, 0.72)';
+          ctx.lineWidth = Math.max(0.9, 1.1 * zoom);
+          ctx.beginPath();
+          ctx.ellipse(fx, fy, rad, rad * 0.52, 0, 0, Math.PI * 2);
+          ctx.stroke();
+
+          // Spinning rotor cross
+          const ca = Math.cos(ang + f) * rad * 0.85;
+          const sa = Math.sin(ang + f) * rad * 0.44;
+          ctx.strokeStyle = 'rgba(225, 248, 255, 0.85)';
+          ctx.beginPath();
+          ctx.moveTo(fx - ca, fy - sa);
+          ctx.lineTo(fx + ca, fy + sa);
+          ctx.stroke();
+        }
+      }
+    }
+
+    // 2. Z-sorted site ambient agents (crews, solar techs, picket lines, plaza idlers, gatherings)
+    const siteAgents = agents.siteAgents || [];
+    if (!siteAgents.length) return;
+    const sorted = this.sortedSiteAgents;
+    sorted.length = 0;
+    for (let i = 0; i < siteAgents.length; i++) sorted.push(siteAgents[i]);
+    sorted.sort((a, b) => a.u + a.v - (b.u + b.v));
+
+    const sz = Math.max(1.75, 2.75 * zoom);
+
+    for (let i = 0; i < sorted.length; i++) {
+      const a = sorted[i];
+      const tile = town?.get(Math.floor(a.tileU), Math.floor(a.tileV));
+      const elev = tile ? tile.elev : 0;
+      const baseZ = elev + (a.zOff || 0.04);
+      const px = ox + (a.u - a.v) * hw;
+      const py = oy + (a.u + a.v) * hh - baseZ * fl;
+
+      if (a.kind === 'crewBot') {
+        // Articulated utility work robot with bob + swinging arm + unmistakable livery
+        const pal = a.owner === 'corp' ? CORP_PAL : COOP_PAL;
+        const bob = Math.abs(Math.sin(a.phase)) * sz * 0.34;
+        const armAng = Math.sin(a.phase * 1.45) * 0.7;
+        const by = py - bob;
+
+        // Shadow
+        ctx.fillStyle = 'rgba(0,0,0,0.28)';
+        ctx.beginPath();
+        ctx.ellipse(px, py + sz * 0.12, sz * 1.1, sz * 0.52, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Tracked base
+        ctx.fillStyle = '#1b2029';
+        ctx.fillRect(px - sz * 0.75, py - sz * 0.36, sz * 1.5, sz * 0.36);
+
+        // Boxy robot torso
+        const rw = sz * 1.32;
+        const rh = sz * 1.38;
+        ctx.fillStyle = pal.south;
+        ctx.strokeStyle = a.owner === 'coop' ? 'rgba(15, 58, 46, 0.85)' : 'rgba(14, 18, 28, 0.85)';
+        ctx.lineWidth = Math.max(0.8, 0.85 * zoom);
+        ctx.fillRect(px - rw * 0.5, by - rh - sz * 0.26, rw, rh);
+        ctx.strokeRect(px - rw * 0.5, by - rh - sz * 0.26, rw, rh);
+
+        // Bold livery chest/head band
+        ctx.fillStyle = pal.stripeSouth;
+        ctx.fillRect(px - rw * 0.5, by - rh - sz * 0.26, rw, rh * 0.48);
+
+        // Articulated swinging boom arm
+        const ax0 = px + rw * 0.45;
+        const ay0 = by - rh * 0.72 - sz * 0.26;
+        const ax1 = ax0 + Math.cos(armAng) * sz * 1.1;
+        const ay1 = ay0 - Math.sin(armAng) * sz * 0.9 - sz * 0.25;
+        ctx.strokeStyle = a.owner === 'coop' ? pal.accent : '#646e87';
+        ctx.lineWidth = Math.max(1.3, sz * 0.38);
+        ctx.beginPath();
+        ctx.moveTo(ax0, ay0);
+        ctx.lineTo(ax1, ay1);
+        ctx.stroke();
+
+        // Tool tip / tiny welding or sensor glint
+        const spark = Math.sin(a.phase * 2.2) > 0.35;
+        ctx.fillStyle = spark ? (a.owner === 'corp' ? pal.glow : '#ffcf56') : pal.accent;
+        ctx.beginPath();
+        ctx.arc(ax1, ay1, Math.max(1.0, sz * (spark ? 0.36 : 0.24)), 0, Math.PI * 2);
+        ctx.fill();
+
+        // Top optical sensor beacon
+        ctx.fillStyle = pal.glow;
+        ctx.beginPath();
+        ctx.arc(px, by - rh - sz * 0.48, Math.max(1.05, sz * 0.3), 0, Math.PI * 2);
+        ctx.fill();
+      } else if (a.kind === 'solarCrew') {
+        // Co-op solar maintenance technician in emerald vest + orange stripe (+ rolling utility cart)
+        const bob = Math.abs(Math.sin(a.phase * 2.1)) * sz * 0.25;
+        const pyb = py - bob;
+
+        if (a.hasCart) {
+          // Small warm-white & emerald utility cart rolling beside tech 0
+          const cx = px - sz * 1.95;
+          const cy = py + sz * 0.1;
+          ctx.fillStyle = 'rgba(0,0,0,0.22)';
+          ctx.beginPath();
+          ctx.ellipse(cx, cy + sz * 0.15, sz * 1.1, sz * 0.45, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = COOP_PAL.south;
+          ctx.strokeStyle = 'rgba(20, 35, 30, 0.7)';
+          ctx.lineWidth = 0.75;
+          ctx.fillRect(cx - sz * 0.95, cy - sz * 0.95, sz * 1.9, sz * 0.85);
+          ctx.strokeRect(cx - sz * 0.95, cy - sz * 0.95, sz * 1.9, sz * 0.85);
+          ctx.fillStyle = COOP_PAL.stripeSouth;
+          ctx.fillRect(cx - sz * 0.95, cy - sz * 0.95, sz * 1.9, sz * 0.34);
+          ctx.fillStyle = COOP_PAL.accent;
+          ctx.fillRect(cx - sz * 0.3, cy - sz * 1.25, sz * 0.65, sz * 0.32);
+          ctx.fillStyle = '#1b2029';
+          ctx.beginPath();
+          ctx.arc(cx - sz * 0.55, cy, Math.max(0.8, sz * 0.24), 0, Math.PI * 2);
+          ctx.arc(cx + sz * 0.55, cy, Math.max(0.8, sz * 0.24), 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Shadow & legs
+        ctx.fillStyle = 'rgba(0,0,0,0.24)';
+        ctx.beginPath();
+        ctx.ellipse(px, py + sz * 0.1, sz * 0.65, sz * 0.32, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#2d3a46';
+        ctx.fillRect(px - sz * 0.36, pyb - sz * 0.55, sz * 0.28, sz * 0.55);
+        ctx.fillRect(px + sz * 0.08, pyb - sz * 0.55, sz * 0.28, sz * 0.55);
+        // Emerald safety vest + orange high-vis stripe
+        ctx.fillStyle = COOP_PAL.stripeSouth;
+        ctx.fillRect(px - sz * 0.52, pyb - sz * 1.72, sz * 1.04, sz * 1.22);
+        ctx.fillStyle = COOP_PAL.accent;
+        ctx.fillRect(px - sz * 0.52, pyb - sz * 1.12, sz * 1.04, sz * 0.26);
+        // Head + warm-white hard hat
+        ctx.fillStyle = '#f2cfb4';
+        ctx.beginPath();
+        ctx.arc(px, pyb - sz * 2.12, sz * 0.44, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = COOP_PAL.top;
+        ctx.beginPath();
+        ctx.arc(px, pyb - sz * 2.24, sz * 0.48, Math.PI, 0);
+        ctx.fill();
+      } else if (a.kind === 'worker') {
+        // Co-op workshop / farm worker in emerald vest working alongside co-op bots
+        const bob = Math.abs(Math.sin(a.phase * 2.0)) * sz * 0.24;
+        const pyb = py - bob;
+        ctx.fillStyle = 'rgba(0,0,0,0.22)';
+        ctx.beginPath();
+        ctx.ellipse(px, py + sz * 0.1, sz * 0.6, sz * 0.3, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#33414e';
+        ctx.fillRect(px - sz * 0.32, pyb - sz * 0.52, sz * 0.64, sz * 0.52);
+        ctx.fillStyle = COOP_PAL.stripeSouth;
+        ctx.fillRect(px - sz * 0.48, pyb - sz * 1.68, sz * 0.96, sz * 1.18);
+        ctx.fillStyle = COOP_PAL.accent;
+        ctx.fillRect(px - sz * 0.48, pyb - sz * 1.05, sz * 0.96, sz * 0.24);
+        ctx.fillStyle = '#f0ccb0';
+        ctx.beginPath();
+        ctx.arc(px, pyb - sz * 2.08, sz * 0.43, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (a.kind === 'picket') {
+        // Union striker pacing with a raised picket placard bobbing overhead
+        const bob = Math.abs(Math.sin(a.phase * 2.2)) * sz * 0.32;
+        const pyb = py - bob;
+        ctx.fillStyle = 'rgba(0,0,0,0.24)';
+        ctx.beginPath();
+        ctx.ellipse(px, py + sz * 0.1, sz * 0.65, sz * 0.3, 0, 0, Math.PI * 2);
+        ctx.fill();
+        // Torso
+        ctx.fillStyle = a.color;
+        ctx.fillRect(px - sz * 0.46, pyb - sz * 1.65, sz * 0.92, sz * 1.3);
+        // Head
+        ctx.fillStyle = '#f2cfb4';
+        ctx.beginPath();
+        ctx.arc(px, pyb - sz * 2.04, sz * 0.43, 0, Math.PI * 2);
+        ctx.fill();
+        // Raised picket stick & placard sign
+        const sx = px + sz * 0.62;
+        const sy = pyb - sz * 2.85 - Math.sin(a.phase * 2.2) * sz * 0.18;
+        ctx.strokeStyle = '#6b4d32';
+        ctx.lineWidth = Math.max(0.85, 0.9 * zoom);
+        ctx.beginPath();
+        ctx.moveTo(sx, pyb - sz * 0.9);
+        ctx.lineTo(sx, sy);
+        ctx.stroke();
+        ctx.fillStyle = '#fff9ec';
+        ctx.strokeStyle = '#2d2926';
+        ctx.lineWidth = Math.max(0.6, 0.65 * zoom);
+        ctx.fillRect(sx - sz * 0.78, sy - sz * 0.82, sz * 1.56, sz * 0.95);
+        ctx.strokeRect(sx - sz * 0.78, sy - sz * 0.82, sz * 1.56, sz * 0.95);
+        ctx.fillStyle = a.signColor || '#e35542';
+        ctx.fillRect(sx - sz * 0.62, sy - sz * 0.56, sz * 1.24, sz * 0.36);
+      } else if (a.kind === 'idle') {
+        // Idle person lingering/sitting on Town Square plaza
+        const sway = Math.sin(a.phase) * sz * 0.1;
+        const jacket = a.relaxed
+          ? GATHER_WARM_COLORS[i % GATHER_WARM_COLORS.length]
+          : IDLE_MUTED_COLORS[i % IDLE_MUTED_COLORS.length];
+        ctx.fillStyle = 'rgba(0,0,0,0.24)';
+        ctx.beginPath();
+        ctx.ellipse(px, py + sz * 0.08, sz * 0.62, sz * 0.3, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = jacket;
+        ctx.strokeStyle = 'rgba(18, 24, 30, 0.58)';
+        ctx.lineWidth = Math.max(0.65, 0.7 * zoom);
+        ctx.fillRect(px - sz * 0.44 + sway, py - sz * 1.48, sz * 0.88, sz * 1.22);
+        ctx.strokeRect(px - sz * 0.44 + sway, py - sz * 1.48, sz * 0.88, sz * 1.22);
+        ctx.fillStyle = '#efd0b6';
+        ctx.beginPath();
+        ctx.arc(px + sway, py - sz * 1.88, sz * 0.42, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      } else if (a.kind === 'gather') {
+        // High-mood lively social cluster person at Town Square / Supper Hall / Co-op Market
+        const bob = Math.abs(Math.sin(a.phase)) * sz * 0.22;
+        const pyb = py - bob;
+        const outfit = GATHER_WARM_COLORS[i % GATHER_WARM_COLORS.length];
+        ctx.fillStyle = 'rgba(0,0,0,0.24)';
+        ctx.beginPath();
+        ctx.ellipse(px, py + sz * 0.08, sz * 0.64, sz * 0.3, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = outfit;
+        ctx.strokeStyle = 'rgba(18, 26, 32, 0.55)';
+        ctx.lineWidth = Math.max(0.65, 0.7 * zoom);
+        ctx.fillRect(px - sz * 0.46, pyb - sz * 1.62, sz * 0.92, sz * 1.32);
+        ctx.strokeRect(px - sz * 0.46, pyb - sz * 1.62, sz * 0.92, sz * 1.32);
+        ctx.fillStyle = '#f2cfb4';
+        ctx.beginPath();
+        ctx.arc(px, pyb - sz * 2.02, sz * 0.43, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        if (dusk > 0.22 && a.subRole === 'supper') {
+          ctx.fillStyle = 'rgba(255, 214, 112, 0.22)';
+          ctx.beginPath();
+          ctx.arc(px, pyb - sz * 1.2, sz * 1.4, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
     }
   }
 
@@ -1091,58 +1690,74 @@ export class TownRenderer {
     }
   }
 
-  drawDrones(ctx, P, agents, dusk) {
+  drawDrones(ctx, ox, oy, agents, dusk) {
     const drones = agents.drones || [];
     if (!drones.length) return;
-    for (const d of drones) {
+    const zoom = this.zoom;
+    const hw = (TILE_W / 2) * zoom;
+    const hh = (TILE_H / 2) * zoom;
+    const fl = FLOOR_PX * zoom;
+
+    for (let i = 0; i < drones.length; i++) {
+      const d = drones[i];
+      const isCoop = d.owner === 'coop' || d.kind === 'fire_scout';
+      const pal = isCoop ? COOP_PAL : CORP_PAL;
       const bob = Math.sin(this.clock * 4.2 + d.phase) * 0.14;
       const z = d.z + bob;
-      const ground = P(d.u, d.v, 0.05);
-      const pos = P(d.u, d.v, z);
-      const r = Math.max(2.6, 4.2 * this.zoom);
+      const gx = ox + (d.u - d.v) * hw;
+      const gy = oy + (d.u + d.v) * hh - 0.05 * fl;
+      const px = gx;
+      const py = oy + (d.u + d.v) * hh - z * fl;
+      const r = Math.max(2.6, (d.kind === 'harvester' ? 4.8 : 4.2) * zoom);
 
       // Soft shadow on the valley below
       ctx.fillStyle = 'rgba(12, 20, 28, 0.22)';
       ctx.beginPath();
-      ctx.ellipse(ground[0], ground[1], r * 1.15, r * 0.58, 0, 0, Math.PI * 2);
+      ctx.ellipse(gx, gy, r * 1.15, r * 0.58, 0, 0, Math.PI * 2);
       ctx.fill();
 
-      // Subtle downward scanner cone for surveillance & insurer drones
-      if (d.kind === 'patrol' || d.kind === 'insurer') {
-        ctx.fillStyle = d.kind === 'patrol' ? 'rgba(158, 84, 245, 0.17)' : 'rgba(227, 85, 66, 0.15)';
+      // Downward scanner / crop-sweep cone for corporate drones
+      if (d.kind === 'patrol' || d.kind === 'insurer' || d.kind === 'harvester') {
+        ctx.fillStyle =
+          d.kind === 'insurer'
+            ? 'rgba(227, 85, 66, 0.16)'
+            : d.kind === 'harvester'
+              ? 'rgba(139, 75, 224, 0.18)'
+              : 'rgba(158, 84, 245, 0.17)';
         ctx.beginPath();
-        ctx.moveTo(pos[0], pos[1]);
-        ctx.lineTo(ground[0] - r * 2.4, ground[1]);
-        ctx.lineTo(ground[0] + r * 2.4, ground[1]);
+        ctx.moveTo(px, py);
+        ctx.lineTo(gx - r * 2.4, gy);
+        ctx.lineTo(gx + r * 2.4, gy);
         ctx.closePath();
         ctx.fill();
       }
 
-      // Quadrotor arms & body
-      const arm = r * 1.45;
-      ctx.strokeStyle = '#25303b';
-      ctx.lineWidth = Math.max(1.1, 1.3 * this.zoom);
+      // Quadrotor arms & body in unified corp/co-op livery
+      const arm = r * (d.kind === 'harvester' ? 1.7 : 1.45);
+      ctx.strokeStyle = isCoop ? '#2d453d' : '#1b202b';
+      ctx.lineWidth = Math.max(1.1, 1.35 * zoom);
       ctx.beginPath();
-      ctx.moveTo(pos[0] - arm, pos[1] - arm * 0.45);
-      ctx.lineTo(pos[0] + arm, pos[1] + arm * 0.45);
-      ctx.moveTo(pos[0] + arm, pos[1] - arm * 0.45);
-      ctx.lineTo(pos[0] - arm, pos[1] + arm * 0.45);
+      ctx.moveTo(px - arm, py - arm * 0.45);
+      ctx.lineTo(px + arm, py + arm * 0.45);
+      ctx.moveTo(px + arm, py - arm * 0.45);
+      ctx.lineTo(px - arm, py + arm * 0.45);
       ctx.stroke();
 
-      ctx.fillStyle = d.kind === 'fire_scout' ? '#24b887' : d.kind === 'patrol' ? '#f7f9fc' : '#e2e7ef';
-      ctx.strokeStyle = 'rgba(22, 32, 42, 0.55)';
-      ctx.lineWidth = 0.9;
+      // Body shell
+      ctx.fillStyle = isCoop ? pal.south : pal.south;
+      ctx.strokeStyle = isCoop ? pal.stripeSouth : pal.stripeSouth;
+      ctx.lineWidth = Math.max(1.1, 1.25 * zoom);
       ctx.beginPath();
-      ctx.ellipse(pos[0], pos[1], r * 0.95, r * 0.6, 0, 0, Math.PI * 2);
+      ctx.ellipse(px, py, r * 0.98, r * 0.62, 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
 
-      // Status beacon LED
+      // Livery accent stripe / status beacon LED
       const blink = Math.sin(this.clock * 7 + d.phase) > -0.25 || dusk > 0.2;
       if (blink) {
-        ctx.fillStyle = d.kind === 'fire_scout' ? '#ffbe42' : d.kind === 'patrol' ? '#9e54f5' : '#e35542';
+        ctx.fillStyle = isCoop ? pal.accent : d.kind === 'insurer' ? '#ff6452' : pal.glow;
         ctx.beginPath();
-        ctx.arc(pos[0], pos[1], Math.max(1.4, 1.8 * this.zoom), 0, Math.PI * 2);
+        ctx.arc(px, py, Math.max(1.4, 1.9 * zoom), 0, Math.PI * 2);
         ctx.fill();
       }
     }

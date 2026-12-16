@@ -1,9 +1,17 @@
 import { GRID_SIZE, isRoadTile } from './town.js';
-import { computeVitality } from './state.js';
 import { hash2 } from './rng.js';
 import { getResidentAppearance } from '../data/residents.js';
+import {
+  LIVERIES,
+  MAX_AMBIENT_DESKTOP,
+  computeAutomationLevel,
+  planAmbientMix,
+} from './ambientDirector.js';
+
+export { computeAutomationLevel };
 
 const CAR_COLORS = ['#d85745', '#3e7fb5', '#e0a93b', '#4d9b6a', '#e8e4da', '#5b6778', '#c96f44'];
+const HUMAN_TRUCK_COLORS = ['#c96b45', '#46739c', '#d4a23e', '#5d7c60', '#8d6448'];
 const WALKER_COLORS = ['#e05a47', '#3a82b8', '#e5b142', '#3da674', '#8f5bc2', '#d97b38', '#f2ece1'];
 
 const DIRS = [
@@ -401,7 +409,10 @@ export function createAgentWorld(town) {
     roadTiles: [],
     mainStreetTiles: [],
     vehicles: [],
+    deliveryBots: [],
     walkers: [],
+    siteAgents: [],
+    siteEffects: [],
     residentWalkers: [],
     drones: [],
     boats: [],
@@ -412,6 +423,9 @@ export function createAgentWorld(town) {
       { u: 15, v: 11, size: 1.6, speed: 0.16 },
     ],
     smokeTimer: 0,
+    automationLevel: 0,
+    corpShare: 0.5,
+    ambientCap: MAX_AMBIENT_DESKTOP,
   };
   refreshRoadNetwork(world, town);
   return world;
@@ -434,12 +448,13 @@ export function refreshRoadNetwork(world, town) {
 
 function pickNextRoadDir(u, v, curDu, curDv, town) {
   const opts = [];
-  for (const d of DIRS) {
+  for (let i = 0; i < 4; i++) {
+    const d = DIRS[i];
     const nu = u + d.du;
     const nv = v + d.dv;
     if (nu >= 0 && nv >= 0 && nu < GRID_SIZE && nv < GRID_SIZE && isRoadTile(nu, nv, town)) {
       const isReverse = d.du === -curDu && d.dv === -curDv;
-      opts.push({ ...d, isReverse });
+      opts.push({ du: d.du, dv: d.dv, isReverse });
     }
   }
   if (!opts.length) return { du: 0, dv: 0 };
@@ -458,78 +473,276 @@ function riverCenterU(v) {
   return 14.5 + smooth;
 }
 
-export function syncAgentCounts(world, state, town) {
-  if (town) refreshRoadNetwork(world, town);
+function detectPhoneViewport(opts) {
+  if (opts && typeof opts.isPhone === 'boolean') return opts.isPhone;
+  if (typeof window !== 'undefined' && typeof window.innerWidth === 'number') {
+    return window.innerWidth < 840;
+  }
+  return false;
+}
 
-  const vitality = computeVitality(state);
-  const hasCoopBots = Boolean(state.flags.robotCrewsCoop || state.flags.agriCoop);
-  const hasCorpBots = Boolean(state.flags.robotCrewsCorp || state.flags.dcApproved);
-  const hasCoopShuttles = Boolean(state.flags.shuttleCoop);
-  const hasCorpTaxis = Boolean(state.flags.corpRobotaxis);
-  const stageBonus = (state.roadStage || 0) * 2;
+function resolveRouteDestRoad(dest, town, world) {
+  if (dest === 'ridge') return findNearestRoadTile(town, world, 3, 3);
+  if (dest === 'diesel') return findNearestRoadTile(town, world, 2, 11);
+  if (dest === 'coop') return findNearestRoadTile(town, world, 6, 6);
+  return findNearestRoadTile(town, world, 8, 8);
+}
 
-  const targetCars = Math.max(3, Math.min(24, Math.round(4 + (vitality / 100) * 14 + stageBonus - (hasCoopShuttles ? 3 : 0))));
-  const targetBots = (hasCoopBots ? 5 : 0) + (hasCorpBots ? 3 : 0);
-  const targetCoopShuttles = hasCoopShuttles ? 3 : 0;
-  const targetCorpTaxis = hasCorpTaxis ? 3 : 0;
-  const targetWalkers = Math.max(3, Math.min(38, Math.round(3 + Math.pow(vitality / 100, 1.35) * 32 + stageBonus + (hasCoopShuttles ? 4 : 0))));
+function makeRoutedVehicle(spec, town, world) {
+  const hubRoad = findNearestRoadTile(town, world, spec.hubU ?? 12, spec.hubV ?? 8);
+  const destRoad = resolveRouteDestRoad(spec.dest, town, world);
+  const path = bfsRoadPath(town, hubRoad.u, hubRoad.v, destRoad.u, destRoad.v);
+  const frac = 0.15 + Math.random() * 0.65;
+  const maxStep = Math.max(0, path.length - 2);
+  const startStep = Math.min(maxStep, Math.floor(frac * Math.max(1, path.length - 1)));
+  const cur = path[startStep] || hubRoad;
+  const nxt = path[Math.min(path.length - 1, startStep + 1)] || cur;
+  const du = Math.sign(nxt.u - cur.u);
+  const dv = Math.sign(nxt.v - cur.v);
 
-  const spawnVehicle = (kind, botOwner = 'coop') => {
-    const tile = world.roadTiles[Math.floor(Math.random() * world.roadTiles.length)];
-    const dir = pickNextRoadDir(tile.u, tile.v, 0, 0, town);
-    world.vehicles.push({
-      u: tile.u + 0.5,
-      v: tile.v + 0.5,
-      tu: tile.u + dir.du + 0.5,
-      tv: tile.v + dir.dv + 0.5,
-      du: dir.du,
-      dv: dir.dv,
-      speed: kind === 'shuttle' ? 1.05 + Math.random() * 0.25 : kind === 'bot' ? 0.85 + Math.random() * 0.35 : 1.15 + Math.random() * 0.55,
-      kind,
-      botOwner,
-      color: kind === 'shuttle'
-        ? (botOwner === 'coop' ? '#25a87e' : '#9c54f0')
-        : kind === 'bot'
-          ? (botOwner === 'coop' ? '#29b885' : '#8b4be0')
-          : CAR_COLORS[Math.floor(Math.random() * CAR_COLORS.length)],
-    });
+  return {
+    id: spec.id,
+    kind: spec.kind,
+    owner: spec.owner,
+    style: spec.style || null,
+    dest: spec.dest,
+    hubRoad,
+    destRoad,
+    routed: true,
+    goingToDest: true,
+    pauseTimer: 0,
+    path,
+    pathIndex: Math.min(path.length - 1, startStep + 1),
+    u: cur.u + 0.5,
+    v: cur.v + 0.5,
+    tu: nxt.u + 0.5,
+    tv: nxt.v + 0.5,
+    du: du || 1,
+    dv,
+    speed: spec.speed,
+    color: spec.color,
   };
+}
 
-  if (world.roadTiles.length > 0) {
-    let cars = world.vehicles.filter((v) => v.kind === 'car');
-    let bots = world.vehicles.filter((v) => v.kind === 'bot');
-    let coopShuttles = world.vehicles.filter((v) => v.kind === 'shuttle' && v.botOwner === 'coop');
-    let corpTaxis = world.vehicles.filter((v) => v.kind === 'shuttle' && v.botOwner === 'keystone');
+function makeFreeVehicle(kind, owner, town, world) {
+  const tile = world.roadTiles[Math.floor(Math.random() * world.roadTiles.length)];
+  const dir = pickNextRoadDir(tile.u, tile.v, 0, 0, town);
+  let speed = 1.15 + Math.random() * 0.45;
+  let color = CAR_COLORS[Math.floor(Math.random() * CAR_COLORS.length)];
+  if (kind === 'humanTruck') {
+    speed = 0.88 + Math.random() * 0.24;
+    color = HUMAN_TRUCK_COLORS[Math.floor(Math.random() * HUMAN_TRUCK_COLORS.length)];
+  } else if (kind === 'autoTruck') {
+    speed = owner === 'corp' ? 1.05 + Math.random() * 0.22 : 0.88 + Math.random() * 0.18;
+    color = LIVERIES[owner].body;
+  } else if (kind === 'robotaxi') {
+    speed = 1.25 + Math.random() * 0.28;
+    color = LIVERIES.corp.body;
+  } else if (kind === 'shuttle') {
+    speed = 0.96 + Math.random() * 0.2;
+    color = LIVERIES.coop.body;
+  }
+  return {
+    kind,
+    owner,
+    routed: false,
+    u: tile.u + 0.5,
+    v: tile.v + 0.5,
+    tu: tile.u + dir.du + 0.5,
+    tv: tile.v + dir.dv + 0.5,
+    du: dir.du,
+    dv: dir.dv,
+    speed,
+    color,
+  };
+}
 
-    if (cars.length > targetCars) cars = cars.slice(0, targetCars);
-    if (bots.length > targetBots) bots = bots.slice(0, targetBots);
-    if (coopShuttles.length > targetCoopShuttles) coopShuttles = coopShuttles.slice(0, targetCoopShuttles);
-    if (corpTaxis.length > targetCorpTaxis) corpTaxis = corpTaxis.slice(0, targetCorpTaxis);
+function makeDeliveryBot(owner, town, world) {
+  const pool = world.mainStreetTiles.length > 0 ? world.mainStreetTiles : world.roadTiles;
+  const tile = pool[Math.floor(Math.random() * pool.length)];
+  const dir = pickNextRoadDir(tile.u, tile.v, 0, 0, town);
+  const side = Math.random() < 0.5 ? 0.14 : 0.86;
+  // Nuance: co-op bots move a bit calmer than corporate delivery swarms
+  const speed = owner === 'corp' ? 0.56 + Math.random() * 0.18 : 0.42 + Math.random() * 0.14;
+  return {
+    kind: 'deliveryBot',
+    owner,
+    u: tile.u + side,
+    v: tile.v + side,
+    tu: tile.u + dir.du + side,
+    tv: tile.v + dir.dv + side,
+    du: dir.du,
+    dv: dir.dv,
+    side,
+    speed,
+    phase: Math.random() * Math.PI * 2,
+  };
+}
 
-    world.vehicles = [...cars, ...bots, ...coopShuttles, ...corpTaxis];
-
-    while (cars.length < targetCars) {
-      spawnVehicle('car');
-      cars.push(world.vehicles[world.vehicles.length - 1]);
-    }
-    while (bots.length < targetBots) {
-      let botOwner = 'coop';
-      if (hasCoopBots && hasCorpBots) botOwner = Math.random() < 0.6 ? 'coop' : 'keystone';
-      else if (hasCorpBots) botOwner = 'keystone';
-      spawnVehicle('bot', botOwner);
-      bots.push(world.vehicles[world.vehicles.length - 1]);
-    }
-    while (coopShuttles.length < targetCoopShuttles) {
-      spawnVehicle('shuttle', 'coop');
-      coopShuttles.push(world.vehicles[world.vehicles.length - 1]);
-    }
-    while (corpTaxis.length < targetCorpTaxis) {
-      spawnVehicle('shuttle', 'keystone');
-      corpTaxis.push(world.vehicles[world.vehicles.length - 1]);
+function reconcilePool(list, targetCount, factory) {
+  if (list.length > targetCount) {
+    list.length = targetCount;
+  } else {
+    while (list.length < targetCount) {
+      list.push(factory());
     }
   }
+  return list;
+}
 
-  while (world.walkers.length < targetWalkers && world.mainStreetTiles.length > 0) {
+export function syncAgentCounts(world, state, town, opts = {}) {
+  if (town) refreshRoadNetwork(world, town);
+  const isPhone = detectPhoneViewport(opts);
+  const plan = planAmbientMix(state, town, { isPhone, maxAgents: opts.maxAgents });
+
+  world.automationLevel = plan.automation;
+  world.corpShare = plan.corpShare;
+  world.ambientCap = plan.cap;
+  if (!world.deliveryBots) world.deliveryBots = [];
+  if (!world.siteAgents) world.siteAgents = [];
+  if (!world.siteEffects) world.siteEffects = [];
+
+  // 1. Reconcile road vehicles by kind & owner
+  if (world.roadTiles.length > 0) {
+    const cars = reconcilePool(
+      world.vehicles.filter((v) => v.kind === 'car'),
+      plan.vehicles.car,
+      () => makeFreeVehicle('car', 'human', town, world),
+    );
+    const humanTrucks = reconcilePool(
+      world.vehicles.filter((v) => v.kind === 'humanTruck'),
+      plan.vehicles.humanTruck,
+      () => makeFreeVehicle('humanTruck', 'human', town, world),
+    );
+    const autoTrucksCorp = reconcilePool(
+      world.vehicles.filter((v) => v.kind === 'autoTruck' && v.owner === 'corp'),
+      plan.vehicles.autoTruck.corp,
+      () => makeFreeVehicle('autoTruck', 'corp', town, world),
+    );
+    const autoTrucksCoop = reconcilePool(
+      world.vehicles.filter((v) => v.kind === 'autoTruck' && v.owner === 'coop'),
+      plan.vehicles.autoTruck.coop,
+      () => makeFreeVehicle('autoTruck', 'coop', town, world),
+    );
+    const robotaxis = reconcilePool(
+      world.vehicles.filter((v) => v.kind === 'robotaxi'),
+      plan.vehicles.robotaxi,
+      () => makeFreeVehicle('robotaxi', 'corp', town, world),
+    );
+    const shuttles = reconcilePool(
+      world.vehicles.filter((v) => v.kind === 'shuttle'),
+      plan.vehicles.shuttle,
+      () => makeFreeVehicle('shuttle', 'coop', town, world),
+    );
+
+    // Routed service vans & fuel tankers reconciled by stable id
+    const prevRouted = new Map(world.vehicles.filter((v) => v.routed && v.id).map((v) => [v.id, v]));
+    const routed = [];
+    for (let i = 0; i < plan.vehicles.serviceVan.corp; i++) {
+      const id = `van_corp_${i}`;
+      const existing = prevRouted.get(id);
+      if (existing) {
+        routed.push(existing);
+      } else {
+        routed.push(
+          makeRoutedVehicle(
+            {
+              id,
+              kind: 'serviceVan',
+              owner: 'corp',
+              dest: 'ridge',
+              hubU: i === 0 ? 12 : 8,
+              hubV: 8,
+              speed: 1.05,
+              color: LIVERIES.corp.body,
+            },
+            town,
+            world,
+          ),
+        );
+      }
+    }
+    for (let i = 0; i < plan.vehicles.serviceVan.coop; i++) {
+      const id = `van_coop_${i}`;
+      const existing = prevRouted.get(id);
+      if (existing) {
+        routed.push(existing);
+      } else {
+        routed.push(
+          makeRoutedVehicle(
+            {
+              id,
+              kind: 'serviceVan',
+              owner: 'coop',
+              dest: state?.flags?.equityDeal ? 'ridge' : 'coop',
+              hubU: 11,
+              hubV: 8,
+              speed: 0.92,
+              color: LIVERIES.coop.body,
+            },
+            town,
+            world,
+          ),
+        );
+      }
+    }
+    for (const tSpec of plan.vehicles.fuelTankers) {
+      const existing = prevRouted.get(tSpec.id);
+      if (existing && existing.dest === tSpec.dest) {
+        routed.push(existing);
+      } else {
+        routed.push(
+          makeRoutedVehicle(
+            {
+              id: tSpec.id,
+              kind: 'fuelTanker',
+              owner: 'corp',
+              style: tSpec.style,
+              dest: tSpec.dest,
+              hubU: tSpec.dest === 'diesel' ? 12 : 13,
+              hubV: 8,
+              speed: 0.84,
+              color: LIVERIES.corp.body,
+            },
+            town,
+            world,
+          ),
+        );
+      }
+    }
+
+    world.vehicles = [
+      ...cars,
+      ...humanTrucks,
+      ...autoTrucksCorp,
+      ...autoTrucksCoop,
+      ...robotaxis,
+      ...shuttles,
+      ...routed,
+    ];
+  } else {
+    world.vehicles.length = 0;
+  }
+
+  // 2. Reconcile 6-wheel sidewalk delivery bots by livery
+  if (world.mainStreetTiles.length > 0 || world.roadTiles.length > 0) {
+    const corpBots = reconcilePool(
+      world.deliveryBots.filter((b) => b.owner === 'corp'),
+      plan.deliveryBots.corp,
+      () => makeDeliveryBot('corp', town, world),
+    );
+    const coopBots = reconcilePool(
+      world.deliveryBots.filter((b) => b.owner === 'coop'),
+      plan.deliveryBots.coop,
+      () => makeDeliveryBot('coop', town, world),
+    );
+    world.deliveryBots = [...corpBots, ...coopBots];
+  } else {
+    world.deliveryBots.length = 0;
+  }
+
+  // 3. Reconcile sidewalk human walkers
+  while (world.walkers.length < plan.walkers && world.mainStreetTiles.length > 0) {
     const tile = world.mainStreetTiles[Math.floor(Math.random() * world.mainStreetTiles.length)];
     const dir = pickNextRoadDir(tile.u, tile.v, 0, 0, town);
     const side = Math.random() < 0.5 ? 0.14 : 0.86;
@@ -541,41 +754,51 @@ export function syncAgentCounts(world, state, town) {
       du: dir.du,
       dv: dir.dv,
       side,
-      speed: 0.32 + Math.random() * 0.24,
+      speed: 0.32 + Math.random() * 0.22,
       bobPhase: Math.random() * Math.PI * 2,
       color: WALKER_COLORS[Math.floor(Math.random() * WALKER_COLORS.length)],
+      carryingBot: false,
     });
   }
-  if (world.walkers.length > targetWalkers) {
-    world.walkers.length = targetWalkers;
+  if (world.walkers.length > plan.walkers) {
+    world.walkers.length = plan.walkers;
+  }
+  for (let i = 0; i < world.walkers.length; i++) {
+    world.walkers[i].carryingBot = i < plan.botLibraryCarriers;
   }
 
-  // Sync flying drones (ridge fire-scout bots, civic patrol drones, corporate insurer drones)
+  // 4. Reconcile site-specific agents (crews, picket lines, plaza idlers, high-mood gatherings)
+  const prevSite = new Map(world.siteAgents.map((a) => [a.id, a]));
+  world.siteAgents = plan.siteSpecs.map((spec, idx) => {
+    const prev = prevSite.get(spec.id);
+    if (prev && prev.kind === spec.kind && prev.owner === spec.owner && prev.tileU === spec.tileU && prev.tileV === spec.tileV) {
+      prev.relaxed = spec.relaxed;
+      prev.hasCart = spec.hasCart;
+      prev.zOff = spec.zOff;
+      prev.baseU = spec.u;
+      prev.baseV = spec.v;
+      return prev;
+    }
+    return {
+      ...spec,
+      baseU: spec.u,
+      baseV: spec.v,
+      color: WALKER_COLORS[(idx * 3 + Math.floor(spec.u)) % WALKER_COLORS.length],
+    };
+  });
+
+  // 5. Site effects (DC cooling shimmers & pipe water pulses)
+  world.siteEffects = plan.siteEffects;
+
+  // 6. Drones
   if (!world.drones) world.drones = [];
-  const desiredDrones = [];
-  if (state.flags.townFireBots) {
-    desiredDrones.push(
-      { id: 'fire_0', kind: 'fire_scout', cx: 2.6, cy: 2.4, rx: 1.9, ry: 1.7, speed: 0.48, phase: 0.4, z: 3.1 },
-      { id: 'fire_1', kind: 'fire_scout', cx: 3.2, cy: 3.4, rx: 2.2, ry: 1.5, speed: -0.42, phase: 3.3, z: 3.4 }
-    );
-  }
-  if (state.flags.surveillanceDrones) {
-    desiredDrones.push(
-      { id: 'patrol_0', kind: 'patrol', cx: 8.5, cy: 8.0, rx: 3.2, ry: 2.4, speed: 0.56, phase: 0.0, z: 3.3 },
-      { id: 'patrol_1', kind: 'patrol', cx: 7.2, cy: 10.2, rx: 2.6, ry: 2.0, speed: -0.5, phase: 2.1, z: 3.0 },
-      { id: 'patrol_2', kind: 'patrol', cx: 10.6, cy: 6.4, rx: 2.4, ry: 2.2, speed: 0.45, phase: 4.2, z: 3.5 }
-    );
-  }
-  if (state.flags.insurerDrones) {
-    desiredDrones.push(
-      { id: 'insurer_0', kind: 'insurer', cx: 6.5, cy: 7.5, rx: 2.8, ry: 2.6, speed: 0.52, phase: 1.2, z: 2.9 },
-      { id: 'insurer_1', kind: 'insurer', cx: 10.4, cy: 11.0, rx: 2.5, ry: 2.3, speed: -0.48, phase: 4.5, z: 3.1 }
-    );
-  }
-  const existing = new Map(world.drones.map((d) => [d.id, d]));
-  world.drones = desiredDrones.map((spec) => {
-    const prev = existing.get(spec.id);
-    if (prev) return prev;
+  const existingDrones = new Map(world.drones.map((d) => [d.id, d]));
+  world.drones = plan.drones.map((spec) => {
+    const prev = existingDrones.get(spec.id);
+    if (prev) {
+      prev.owner = spec.owner;
+      return prev;
+    }
     return {
       ...spec,
       angle: spec.phase,
@@ -584,37 +807,16 @@ export function syncAgentCounts(world, state, town) {
     };
   });
 
-  // Sync Cedar River watercraft: co-op solar barges, corporate autonomous freighters, or kayaks
+  // 7. River boats
   if (!world.boats) world.boats = [];
-  const desiredBoats = [];
-  if (state.flags.riverBarges) {
-    desiredBoats.push(
-      { id: 'coop_barge_0', kind: 'coop_barge', v0: 4.2, dir: 1, speed: 0.42, lane: -0.14, color: '#249975' },
-      { id: 'coop_barge_1', kind: 'coop_barge', v0: 13.6, dir: -1, speed: 0.40, lane: 0.14, color: '#2b8f74' },
-      { id: 'kayak_lane_0', kind: 'kayak', v0: 9.8, dir: 1, speed: 0.34, lane: 0.24, color: '#e57c3a' },
-    );
-  } else if (state.flags.corpRiverFreight) {
-    desiredBoats.push(
-      { id: 'corp_barge_0', kind: 'corp_barge', v0: 2.5, dir: 1, speed: 0.68, lane: -0.14, color: '#3b4252' },
-      { id: 'corp_barge_1', kind: 'corp_barge', v0: 10.2, dir: 1, speed: 0.64, lane: 0.14, color: '#454c5e' },
-      { id: 'corp_barge_2', kind: 'corp_barge', v0: 15.0, dir: -1, speed: 0.66, lane: -0.12, color: '#363c4a' },
-    );
-  } else if (state.flags.kayakRiver) {
-    desiredBoats.push(
-      { id: 'kayak_0', kind: 'kayak', v0: 3.4, dir: 1, speed: 0.34, lane: -0.16, color: '#e05d44' },
-      { id: 'kayak_1', kind: 'kayak', v0: 10.6, dir: -1, speed: 0.32, lane: 0.18, color: '#e8aa35' },
-      { id: 'kayak_2', kind: 'kayak', v0: 14.2, dir: -1, speed: 0.36, lane: -0.12, color: '#2aa887' },
-    );
-  } else if (state.forces.energyWater >= 62 && vitality >= 54) {
-    desiredBoats.push(
-      { id: 'kayak_calm_0', kind: 'kayak', v0: 5.5, dir: 1, speed: 0.30, lane: -0.14, color: '#e06748' },
-      { id: 'kayak_calm_1', kind: 'kayak', v0: 13.4, dir: -1, speed: 0.28, lane: 0.16, color: '#e5a838' },
-    );
-  }
   const existingBoats = new Map(world.boats.map((b) => [b.id, b]));
-  world.boats = desiredBoats.map((spec) => {
+  world.boats = plan.boats.map((spec) => {
     const prev = existingBoats.get(spec.id);
-    if (prev) return prev;
+    if (prev) {
+      prev.owner = spec.owner;
+      prev.color = spec.color;
+      return prev;
+    }
     return {
       ...spec,
       v: spec.v0,
@@ -624,6 +826,164 @@ export function syncAgentCounts(world, state, town) {
   });
 
   syncResidentWalkers(world, state, town);
+}
+
+export function getAmbientSummary(world) {
+  const deliveryBot = { corp: 0, coop: 0, total: 0 };
+  const crewBot = { corp: 0, coop: 0, total: 0 };
+  const autoTruckByLivery = { corp: 0, coop: 0 };
+  const serviceVan = { corp: 0, coop: 0, total: 0 };
+  const drone = { corp: 0, coop: 0, total: 0 };
+  const boat = { corp: 0, coop: 0, kayak: 0, total: 0 };
+
+  let car = 0;
+  let humanTruck = 0;
+  let autoTruck = 0;
+  let fuelTanker = 0;
+  let robotaxi = 0;
+  let shuttle = 0;
+  let walker = (world?.walkers || []).length;
+  let worker = 0;
+  let idle = 0;
+  let picket = 0;
+  let gather = 0;
+  let solarCrew = 0;
+
+  for (const v of world?.vehicles || []) {
+    if (v.kind === 'car') car++;
+    else if (v.kind === 'humanTruck') humanTruck++;
+    else if (v.kind === 'autoTruck') {
+      autoTruck++;
+      if (v.owner === 'corp') autoTruckByLivery.corp++;
+      else autoTruckByLivery.coop++;
+    } else if (v.kind === 'serviceVan') {
+      serviceVan.total++;
+      if (v.owner === 'corp') serviceVan.corp++;
+      else serviceVan.coop++;
+    } else if (v.kind === 'fuelTanker') fuelTanker++;
+    else if (v.kind === 'robotaxi') robotaxi++;
+    else if (v.kind === 'shuttle') shuttle++;
+  }
+
+  for (const b of world?.deliveryBots || []) {
+    deliveryBot.total++;
+    if (b.owner === 'corp') deliveryBot.corp++;
+    else deliveryBot.coop++;
+  }
+
+  for (const a of world?.siteAgents || []) {
+    if (a.kind === 'crewBot') {
+      crewBot.total++;
+      if (a.owner === 'corp') crewBot.corp++;
+      else crewBot.coop++;
+    } else if (a.kind === 'solarCrew') solarCrew++;
+    else if (a.kind === 'worker') worker++;
+    else if (a.kind === 'idle') idle++;
+    else if (a.kind === 'picket') picket++;
+    else if (a.kind === 'gather') gather++;
+  }
+
+  for (const d of world?.drones || []) {
+    drone.total++;
+    if (d.owner === 'corp') drone.corp++;
+    else drone.coop++;
+  }
+
+  for (const bt of world?.boats || []) {
+    boat.total++;
+    if (bt.kind === 'corp_barge') boat.corp++;
+    else if (bt.kind === 'coop_barge') boat.coop++;
+    else boat.kayak++;
+  }
+
+  const robotsCorp = deliveryBot.corp + crewBot.corp + autoTruckByLivery.corp + robotaxi + drone.corp;
+  const robotsCoop = deliveryBot.coop + crewBot.coop + autoTruckByLivery.coop + drone.coop;
+  const total =
+    (world?.vehicles || []).length +
+    (world?.deliveryBots || []).length +
+    walker +
+    (world?.siteAgents || []).length +
+    drone.total +
+    boat.total;
+
+  return {
+    automationLevel: +(world?.automationLevel ?? 0).toFixed(3),
+    corpShare: +(world?.corpShare ?? 0.5).toFixed(3),
+    total,
+    cap: world?.ambientCap ?? MAX_AMBIENT_DESKTOP,
+    robots: { corp: robotsCorp, coop: robotsCoop, total: robotsCorp + robotsCoop },
+    deliveryBot,
+    crewBot,
+    autoTruck,
+    autoTruckByLivery,
+    humanTruck,
+    serviceVan,
+    fuelTanker,
+    robotaxi,
+    shuttle,
+    car,
+    walker,
+    worker,
+    idle,
+    picket,
+    gather,
+    solarCrew,
+    drone,
+    boat,
+  };
+}
+
+function stepRoutedVehicle(veh, town, world, stepDt, speedMult) {
+  if (veh.pauseTimer > 0) {
+    veh.pauseTimer -= stepDt * speedMult;
+    if (veh.pauseTimer <= 0) {
+      veh.goingToDest = !veh.goingToDest;
+      veh.destRoad = resolveRouteDestRoad(veh.dest, town, world);
+      const curU = Math.max(0, Math.min(GRID_SIZE - 1, Math.floor(veh.u)));
+      const curV = Math.max(0, Math.min(GRID_SIZE - 1, Math.floor(veh.v)));
+      const startRoad = findNearestRoadTile(town, world, curU, curV);
+      const goalRoad = veh.goingToDest ? veh.destRoad : veh.hubRoad;
+      veh.path = bfsRoadPath(town, startRoad.u, startRoad.v, goalRoad.u, goalRoad.v);
+      veh.pathIndex = veh.path.length > 1 ? 1 : 0;
+    }
+    return;
+  }
+
+  const wp = veh.path && veh.path[veh.pathIndex];
+  if (!wp) {
+    veh.pauseTimer = 1.4;
+    return;
+  }
+
+  const tx = wp.u + 0.5;
+  const ty = wp.v + 0.5;
+  const dx = tx - veh.u;
+  const dy = ty - veh.v;
+  const dist = Math.hypot(dx, dy);
+  const move = veh.speed * stepDt * speedMult;
+
+  if (Math.abs(dx) > 0.001 || Math.abs(dy) > 0.001) {
+    if (Math.abs(dx) >= Math.abs(dy)) {
+      veh.du = dx >= 0 ? 1 : -1;
+      veh.dv = 0;
+    } else {
+      veh.du = 0;
+      veh.dv = dy >= 0 ? 1 : -1;
+    }
+  }
+
+  if (dist <= move || dist < 0.002) {
+    veh.u = tx;
+    veh.v = ty;
+    if (veh.pathIndex < veh.path.length - 1) {
+      veh.pathIndex += 1;
+    } else {
+      veh.pauseTimer = 1.4;
+    }
+  } else {
+    veh.u += (dx / dist) * move;
+    veh.v += (dy / dist) * move;
+  }
 }
 
 export function stepAgents(world, town, state, dt, opts = {}) {
@@ -639,7 +999,13 @@ export function stepAgents(world, town, state, dt, opts = {}) {
     return;
   }
 
-  for (const veh of world.vehicles) {
+  const vehicles = world.vehicles;
+  for (let i = 0; i < vehicles.length; i++) {
+    const veh = vehicles[i];
+    if (veh.routed) {
+      stepRoutedVehicle(veh, town, world, stepDt, speedMult);
+      continue;
+    }
     const dx = veh.tu - veh.u;
     const dy = veh.tv - veh.v;
     const dist = Math.hypot(dx, dy);
@@ -647,8 +1013,8 @@ export function stepAgents(world, town, state, dt, opts = {}) {
     if (dist <= move || dist < 0.001) {
       veh.u = veh.tu;
       veh.v = veh.tv;
-      const cu = Math.floor(veh.u);
-      const cv = Math.floor(veh.v);
+      const cu = Math.max(0, Math.min(GRID_SIZE - 1, Math.floor(veh.u)));
+      const cv = Math.max(0, Math.min(GRID_SIZE - 1, Math.floor(veh.v)));
       const next = pickNextRoadDir(cu, cv, veh.du, veh.dv, town);
       veh.du = next.du;
       veh.dv = next.dv;
@@ -660,7 +1026,33 @@ export function stepAgents(world, town, state, dt, opts = {}) {
     }
   }
 
-  for (const w of world.walkers) {
+  const dBots = world.deliveryBots || [];
+  for (let i = 0; i < dBots.length; i++) {
+    const b = dBots[i];
+    b.phase += stepDt * 6.5 * speedMult;
+    const dx = b.tu - b.u;
+    const dy = b.tv - b.v;
+    const dist = Math.hypot(dx, dy);
+    const move = b.speed * stepDt * speedMult;
+    if (dist <= move || dist < 0.001) {
+      b.u = b.tu;
+      b.v = b.tv;
+      const cu = Math.max(0, Math.min(GRID_SIZE - 1, Math.floor(b.u)));
+      const cv = Math.max(0, Math.min(GRID_SIZE - 1, Math.floor(b.v)));
+      const next = pickNextRoadDir(cu, cv, b.du, b.dv, town);
+      b.du = next.du;
+      b.dv = next.dv;
+      b.tu = cu + next.du + b.side;
+      b.tv = cv + next.dv + b.side;
+    } else {
+      b.u += (dx / dist) * move;
+      b.v += (dy / dist) * move;
+    }
+  }
+
+  const walkers = world.walkers;
+  for (let i = 0; i < walkers.length; i++) {
+    const w = walkers[i];
     w.bobPhase += stepDt * 9 * speedMult;
     const dx = w.tu - w.u;
     const dy = w.tv - w.v;
@@ -679,6 +1071,29 @@ export function stepAgents(world, town, state, dt, opts = {}) {
     } else {
       w.u += (dx / dist) * move;
       w.v += (dy / dist) * move;
+    }
+  }
+
+  const siteAgents = world.siteAgents || [];
+  for (let i = 0; i < siteAgents.length; i++) {
+    const a = siteAgents[i];
+    if (a.kind === 'picket') {
+      a.phase += stepDt * a.speed * 2.4 * speedMult;
+      a.u = a.baseU + Math.sin(a.phase * 0.55) * a.patrolSpan;
+    } else if (a.kind === 'crewBot') {
+      a.phase += stepDt * a.speed * 3.8 * speedMult;
+      if (a.subRole === 'dcSolarBot') {
+        a.u = a.baseU + Math.sin(a.phase * 0.35) * a.patrolSpan;
+      } else {
+        a.u = a.baseU + Math.sin(a.phase * 0.25) * a.patrolSpan;
+      }
+    } else if (a.kind === 'solarCrew' || a.kind === 'worker') {
+      a.phase += stepDt * a.speed * 2.2 * speedMult;
+      a.u = a.baseU + Math.sin(a.phase * 0.4) * a.patrolSpan;
+    } else if (a.kind === 'gather') {
+      a.phase += stepDt * 3.0 * speedMult;
+    } else if (a.kind === 'idle') {
+      a.phase += stepDt * 1.4 * speedMult;
     }
   }
 
@@ -735,29 +1150,32 @@ export function stepAgents(world, town, state, dt, opts = {}) {
       }
 
       if (lot.role === 'tech_plateau' && lot.level > 0) {
-        if (lot.power === 'gas') {
+        if (lot.power === 'gas' && Math.random() < 0.78) {
+          const stackU = Math.random() < 0.5 ? 0.34 : 0.65;
           world.puffs.push({
-            u: tile.u + 0.65,
-            v: tile.v + 0.35,
-            z: tile.elev + 2.5,
+            u: tile.u + stackU,
+            v: tile.v + 0.33,
+            z: tile.elev + (lot.level >= 3 ? 3.25 : 2.65),
             age: 0,
             maxAge: 3.4,
             kind: 'smoke',
           });
-        } else if (lot.cooling === 'river') {
+        }
+        if (lot.cooling === 'river' && Math.random() < 0.78) {
           world.puffs.push({
-            u: tile.u + 0.38,
-            v: tile.v + 0.55,
-            z: tile.elev + 2.2,
+            u: tile.u + 0.36,
+            v: tile.v + 0.64,
+            z: tile.elev + (lot.level >= 3 ? 3.0 : 2.4),
             age: 0,
             maxAge: 2.8,
             kind: 'steam',
           });
         }
       } else if (lot.role === 'energy_site' && (lot.archetype === 'diesel_yard' || lot.archetype === 'gas_peaker')) {
+        const stackV = lot.archetype === 'diesel_yard' && Math.random() < 0.5 ? 0.66 : 0.28;
         world.puffs.push({
-          u: tile.u + 0.5,
-          v: tile.v + 0.45,
+          u: tile.u + 0.7,
+          v: tile.v + stackV,
           z: tile.elev + 1.9,
           age: 0,
           maxAge: 3.1,
