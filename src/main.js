@@ -3,9 +3,11 @@ import { GameEngine } from './sim/engine.js';
 import { TownRenderer } from './render/renderer.js';
 import { HudView } from './ui/hud.js';
 import { CardView } from './ui/cardView.js';
+import { MeterPanel } from './ui/meterPanel.js';
 import { PinLayer } from './ui/pinLayer.js';
 import { HeadlineLayer } from './ui/headlineLayer.js';
 import { computeVitality, formatMonth } from './sim/state.js';
+import { computeCashflowBreakdown, getMeterFactors } from './sim/metrics.js';
 import { auditRoads } from './sim/town.js';
 import { getResidentAtTile } from './sim/residents.js';
 
@@ -18,6 +20,7 @@ const btnContinue = document.getElementById('btnContinue');
 let renderer;
 let hud;
 let cardView;
+let meterPanel;
 let pinLayer;
 let headlineLayer;
 let engine;
@@ -25,12 +28,37 @@ let lastImpact = null;
 
 headlineLayer = new HeadlineLayer();
 
+meterPanel = new MeterPanel({
+  onClose: () => {
+    hud?.setActiveMetric(null);
+    engine?.setMeterPanelOpen(false);
+  },
+});
+
+function toggleMeterPanel(metricKey, anchorEl = null) {
+  if (meterPanel.isOpen() && meterPanel.activeMetric === metricKey) {
+    meterPanel.close();
+    return;
+  }
+  if (engine.openPinId) {
+    engine.closePin('dismiss');
+  }
+  hud.showLotTip(null);
+  headlineLayer.clearInspect();
+  hud.menuPopover.classList.add('hidden');
+  engine.setMeterPanelOpen(true);
+  hud.setActiveMetric(metricKey);
+  meterPanel.open(metricKey, engine.state, anchorEl || hud.getMetricItem(metricKey));
+}
+
 hud = new HudView({
   onSpeedChange: (speed) => engine.setSpeed(speed),
   onZoom: (factor) => renderer.zoomBy(factor),
   onResetCamera: () => renderer.resetCamera(),
   onToggleDayCycle: () => renderer.toggleDayCycle(),
+  onSelectMetric: (key, el) => toggleMeterPanel(key, el),
   onNewGame: () => {
+    meterPanel.close();
     engine.clearSave();
     headlineLayer.clear();
     engine.newGame(Math.floor(Date.now() % 1000000));
@@ -68,11 +96,16 @@ renderer = new TownRenderer(canvas, {
   stageEl: mapStage,
   cardHost: cardView.host,
   onTapPin: (pinId) => {
+    meterPanel.close();
     hud.showLotTip(null);
     headlineLayer.clearInspect();
     engine.openPin(pinId);
   },
   onTapTile: (u, v, cx, cy) => {
+    if (meterPanel.isOpen()) {
+      meterPanel.close();
+      return;
+    }
     if (engine.openPinId) {
       engine.closePin('dismiss');
       return;
@@ -108,11 +141,15 @@ renderer = new TownRenderer(canvas, {
 engine = new GameEngine({
   onStateChange: (state) => {
     hud.update(state, engine.speed);
+    if (meterPanel.isOpen()) {
+      meterPanel.refresh(state);
+    }
   },
   onPinsChange: (pins, openPinId, state) => {
     pinLayer.sync(pins, openPinId, state);
   },
   onPinOpen: (pin, card, state) => {
+    meterPanel.close();
     hud.showLotTip(null);
     cardView.open(card, state, pin);
     const target = renderer.focusPin(pin, engine.town);
@@ -156,6 +193,9 @@ window.addEventListener('resize', () => {
     const target = renderer.focusPin(openPin, engine.town);
     if (target) cardView.positionNear(target.x, target.y);
   }
+  if (meterPanel.isOpen()) {
+    meterPanel.position();
+  }
 });
 
 if (engine.hasSavedGame()) {
@@ -164,6 +204,7 @@ if (engine.hasSavedGame()) {
 }
 
 function enterGame(continueSave) {
+  meterPanel.close();
   titleScreen.classList.add('hidden');
   renderer.title = false;
   renderer.clock = 0;
@@ -201,7 +242,9 @@ window.__AS = {
   pinLayer,
   headlineLayer,
   cardView,
+  meterPanel,
   startNew: (seed = 202603) => {
+    meterPanel.close();
     titleScreen.classList.add('hidden');
     renderer.title = false;
     hud.setVisible(true);
@@ -220,6 +263,10 @@ window.__AS = {
   lastImpact: () => (lastImpact ? { deltas: { ...lastImpact.deltas }, source: lastImpact.source } : null),
   openPin: (pinId) => engine.openPin(pinId),
   closePin: () => engine.closePin('dismiss'),
+  openMeter: (key) => toggleMeterPanel(key),
+  closeMeter: () => meterPanel.close(),
+  cashflow: () => computeCashflowBreakdown(engine.state),
+  meterFactors: (key) => getMeterFactors(engine.state, key),
   spawnPin: (cardId) => engine.spawnCardPin(cardId),
   activeCard: () => engine.getActiveCard(),
   choose: (optionId, pinId) => engine.chooseOption(optionId, pinId),
@@ -243,6 +290,9 @@ window.__AS = {
     expiredPins: engine.state.expiredPins || 0,
     followupsScheduled: engine.state.followupsScheduled || 0,
     openPinId: engine.openPinId,
+    meterPanelOpen: engine.meterPanelOpen,
+    meterHistoryCount: (engine.state.meterHistory || []).length,
+    impactLogCount: (engine.state.impactLog || []).length,
     activeCardId: engine.getOpenPin()?.cardId || null,
     pins: (engine.state.pins || []).map((p) => ({
       id: p.id,

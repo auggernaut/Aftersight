@@ -1,6 +1,8 @@
 import { CARDS, CARD_BY_ID } from '../data/cards.js';
 import { hash2 } from './rng.js';
 import {
+  MAX_IMPACT_LOG,
+  MAX_METER_HISTORY,
   MILESTONES,
   TREASURY_MAX,
   TREASURY_MIN,
@@ -12,7 +14,11 @@ import {
   createInitialState,
   formatMonth,
   formatPop,
+  makeMeterPoint,
+  recordImpactEntry,
+  recordMeterSnapshot,
 } from './state.js';
+import { computeCashflowBreakdown } from './metrics.js';
 import { createTown, evolveTown, tickConstruction } from './town.js';
 import { createAgentWorld, stepAgents, syncAgentCounts } from './agents.js';
 import {
@@ -62,6 +68,7 @@ export class GameEngine {
     this.running = false;
     this.monthAccumulator = 0;
     this.openPinId = null;
+    this.meterPanelOpen = false;
 
     this.state = createInitialState();
     this.town = createTown(this.state.seed);
@@ -95,7 +102,7 @@ export class GameEngine {
       const parsed = JSON.parse(raw);
       return Boolean(
         parsed &&
-          [2, 3, 4, 5, 6].includes(parsed.version) &&
+          [2, 3, 4, 5, 6, 7].includes(parsed.version) &&
           typeof parsed.month === 'number',
       );
     } catch {
@@ -121,6 +128,7 @@ export class GameEngine {
 
   newGame(seed = 202603) {
     this.openPinId = null;
+    this.meterPanelOpen = false;
     this.state = createInitialState(seed);
     this.town = createTown(this.state.seed);
     this.state.residents = initResidents(this.town);
@@ -142,7 +150,7 @@ export class GameEngine {
       const raw = localStorage.getItem(SAVE_KEY);
       if (!raw) return false;
       const parsed = JSON.parse(raw);
-      if (!parsed || ![2, 3, 4, 5, 6].includes(parsed.version)) return false;
+      if (!parsed || ![2, 3, 4, 5, 6, 7].includes(parsed.version)) return false;
 
       // Migrate v2 -> v3 fields
       if (parsed.version === 2) {
@@ -181,9 +189,21 @@ export class GameEngine {
       if (typeof parsed.followupsScheduled !== 'number') parsed.followupsScheduled = 0;
 
       // Migrate v5 -> v6 named residents (old saves without residents get a fresh cast)
-      parsed.version = 6;
+      // Migrate v6 -> v7 meter history & impact log
+      if (!Array.isArray(parsed.meterHistory) || parsed.meterHistory.length === 0) {
+        parsed.meterHistory = [makeMeterPoint(parsed)];
+      } else if (parsed.meterHistory.length > MAX_METER_HISTORY) {
+        parsed.meterHistory = parsed.meterHistory.slice(-MAX_METER_HISTORY);
+      }
+      if (!Array.isArray(parsed.impactLog)) {
+        parsed.impactLog = [];
+      } else if (parsed.impactLog.length > MAX_IMPACT_LOG) {
+        parsed.impactLog = parsed.impactLog.slice(-MAX_IMPACT_LOG);
+      }
+      parsed.version = 7;
 
       this.openPinId = null;
+      this.meterPanelOpen = false;
       this.state = parsed;
       this.town = createTown(this.state.seed || 202603);
       ensureResidents(this.state, this.town);
@@ -215,11 +235,18 @@ export class GameEngine {
     this.onStateChange(this.state, this.town);
   }
 
+  setMeterPanelOpen(open) {
+    this.meterPanelOpen = Boolean(open);
+    if (this.meterPanelOpen) {
+      this.monthAccumulator = 0;
+    }
+  }
+
   tickVisual(dt) {
     stepAgents(this.agents, this.town, this.state, dt);
 
-    // Sim keeps running while pins sit on the map; pause only while a choice sheet is actively open
-    if (!this.running || this.speed === 0 || this.openPinId) {
+    // Sim keeps running while pins sit on the map; pause while a choice sheet or meter panel is open
+    if (!this.running || this.speed === 0 || this.openPinId || this.meterPanelOpen) {
       return;
     }
 
@@ -229,7 +256,7 @@ export class GameEngine {
     while (this.monthAccumulator >= BASE_MONTH_SECONDS) {
       this.monthAccumulator -= BASE_MONTH_SECONDS;
       this.advanceOneMonth();
-      if (this.openPinId) {
+      if (this.openPinId || this.meterPanelOpen) {
         this.monthAccumulator = 0;
         break;
       }
@@ -241,99 +268,7 @@ export class GameEngine {
   }
 
   computeMonthlyCashflow(state) {
-    const f = state.forces;
-    const fl = state.flags;
-
-    // Local tax revenue vs base municipal upkeep (roads, water, schools, fire) that scales with population
-    const popUnits = state.population / 10000;
-    const popTax = popUnits * 0.54;
-    const baseUpkeep = -(popUnits * 0.26 + Math.max(0, state.population - 11800) / 10000 * 0.14);
-
-    // Automation erodes payroll & local sales tax base as jobs fall below 62
-    const jobGap = f.jobs - 62;
-    const jobTax = jobGap < 0 ? jobGap * 0.011 : jobGap * 0.005;
-    const wealthTax = (f.wealthSpread - 54) * 0.005;
-    let net = popTax + baseUpkeep + jobTax + wealthTax;
-
-    // Data-center revenue depends on deal structure and vesting
-    if (fl.dcApproved) {
-      if (fl.bigEquity) {
-        net += fl.equityRevenueActive ? 0.50 : -0.28;
-      } else {
-        net += 0.20 + (fl.equityRevenueActive ? 0.18 : 0);
-      }
-    }
-    if (fl.keystoneExpanded) {
-      net += fl.equityDeal ? 0.22 : 0.12;
-    }
-
-    // Productive locally owned assets: carry upkeep early, earn modest revenue only once mature
-    if (fl.coopComputeMature) net += 0.18;
-    else if (fl.coopCompute) net -= 0.08;
-    else if (fl.coopComputeSmall) net += 0.04;
-
-    if (fl.solarCoopMature) net += 0.15;
-    else if (fl.solarCoop) net -= 0.06;
-
-    if (fl.robotCrewsCoop) net += 0.06;
-    if (fl.openLicenseRevenue) net += 0.20;
-    if (fl.coopProManagers) net += 0.10;
-    if (fl.curbFeeActive) net += 0.10;
-    if (fl.gridExportProfit) net += 0.14;
-    if (fl.regionalHosting) net += 0.12;
-    if (fl.dataCoop) net += 0.05;
-    if (fl.agriCoop) net += 0.04;
-
-    // Ongoing public services, infrastructure & civic programs carry real monthly upkeep
-    if (fl.dividendActive) net -= fl.kidsTrust ? 0.30 : 0.44;
-    if (fl.hybridClinic) net -= 0.13;
-    if (fl.makersGuild) net -= 0.10;
-    if (fl.civicHall) net -= 0.09;
-    if (fl.landTrust) net -= 0.09;
-    if (fl.coopMarket) net -= 0.07;
-    if (fl.schoolLocalAi) net -= 0.08;
-    if (fl.shuttleCoop) net -= 0.09;
-    if (fl.elderCareCoop) net -= 0.10;
-    if (fl.valleyAssistant) net -= 0.09;
-    if (fl.localNewsroom) net -= 0.05;
-    if (fl.civicArtsCommons) net -= 0.10;
-    if (fl.preventiveCareFree) net -= 0.14;
-    if (fl.supperHalls) net -= 0.07;
-    if (fl.civicFellows) net -= 0.08;
-    if (fl.botLibrary) net -= 0.06;
-    if (fl.muniFiber) net -= 0.04;
-    if (fl.openScienceLab) net -= 0.07;
-    if (fl.microfactoryCoop) net -= 0.04;
-    if (fl.districtHeatLoop) net -= 0.04;
-    if (fl.agrivoltaics) net -= 0.03;
-    if (fl.riverBarges) net -= 0.04;
-    if (fl.hardwareRefurb) net -= 0.03;
-    if (fl.youthGuilds) net -= 0.06;
-    if (fl.townFireBots) net -= 0.05;
-    if (fl.wetlandsRestored) net -= 0.04;
-    if (fl.streetCanopy) net -= 0.03;
-    if (fl.pharmacyCoop) net -= 0.07;
-    if (fl.humanTheater) net -= 0.06;
-    if (fl.careCoopWing) net -= 0.05;
-    if (fl.climateCluster) net -= 0.04;
-    if (fl.postLaborCharter) net -= 0.12;
-    if (fl.commonsCharter) net -= 0.10;
-    if (fl.parksAndSports) net -= 0.04;
-    if (fl.austerityActive) net += 0.28;
-
-    // Environmental & remediation strain from polluting designs
-    if (fl.dcRiverCooling && !fl.farmWaterProtected) net -= 0.16;
-    if (fl.dcGasTurbines && !fl.dcSolarPowered) net -= 0.09;
-    if (fl.dieselEmergency) net -= 0.16;
-
-    // Municipal bond interest grows with debt depth
-    const treasury = typeof state.treasury === 'number' ? state.treasury : 12;
-    if (treasury < 0) {
-      const debt = Math.abs(treasury);
-      net -= Math.min(0.68, debt * 0.026 + Math.max(0, debt - 16) * 0.015);
-    }
-
-    return +net.toFixed(2);
+    return computeCashflowBreakdown(state).net;
   }
 
   createPinForCard(card, overrideAnchor = null) {
@@ -398,6 +333,12 @@ export class GameEngine {
 
     const applied = applyForceDeltas(s, effects);
     if (Object.keys(applied).length > 0) {
+      recordImpactEntry(s, {
+        m: s.month,
+        label: opt ? opt.label : `${card.title}: no action`,
+        source: 'expire',
+        deltas: applied,
+      });
       this.onImpact(applied, 'expire');
     }
     if (setFlags) {
@@ -416,6 +357,7 @@ export class GameEngine {
           queueCard: d.queueCard || null,
           followUp: d.followUp || null,
           origin: { u: pin.u, v: pin.v, placeName: pin.placeName },
+          label: d.label || (opt ? opt.label : card.title),
           toast: d.toast || null,
           residents: d.residents || null,
         };
@@ -476,6 +418,12 @@ export class GameEngine {
     for (const item of due) {
       const applied = applyForceDeltas(s, item.effects);
       if (Object.keys(applied).length > 0) {
+        recordImpactEntry(s, {
+          m: s.month,
+          label: item.label || item.toast || item.origin?.placeName || 'Delayed consequence',
+          source: 'delayed',
+          deltas: applied,
+        });
         this.onImpact(applied, 'delayed');
       }
       if (item.setFlags) {
@@ -631,6 +579,8 @@ export class GameEngine {
     if (s.flags.landTrust) popDelta += 18;
     if (s.flags.keystoneLeft && f.localOwnership < 28) popDelta -= 35;
     s.population = Math.max(4800, Math.min(38000, Math.round(s.population + popDelta)));
+    // Refresh projected monthly cashflow after population & treasury settle so HUD and breakdown match exactly
+    s.monthlyNet = this.computeMonthlyCashflow(s);
 
     // 3. Check permanent town-to-city milestones
     this.checkMilestones();
@@ -660,6 +610,9 @@ export class GameEngine {
         s.nextPinMonth = s.month + 2;
       }
     }
+
+    // 5b. Record monthly meter history point
+    recordMeterSnapshot(s);
 
     this.save();
     this.onPinsChange(s.pins, this.openPinId, s);
@@ -831,6 +784,12 @@ export class GameEngine {
     const prevFlags = { ...s.flags };
     const applied = applyForceDeltas(s, option.effects);
     if (Object.keys(applied).length > 0) {
+      recordImpactEntry(s, {
+        m: s.month,
+        label: option.label,
+        source: 'choice',
+        deltas: applied,
+      });
       this.onImpact(applied, 'choice');
     }
     if (option.setFlags) {
@@ -850,6 +809,7 @@ export class GameEngine {
           queueCard: d.queueCard || null,
           followUp: d.followUp || null,
           origin: { u: pin.u, v: pin.v, placeName: pin.placeName },
+          label: d.label || option.label,
           toast: d.toast || null,
           residents: d.residents || null,
         };
@@ -886,6 +846,7 @@ export class GameEngine {
     const { changedSpots } = evolveTown(this.town, s);
     syncAgentCounts(this.agents, s, this.town);
     s.monthlyNet = this.computeMonthlyCashflow(s);
+    recordMeterSnapshot(s);
 
     // Emit targeted visual pulses for street, sky & civic choices that don't swap a lot's signature
     const worldPulses = [
@@ -967,7 +928,7 @@ export class GameEngine {
 
   fastForward(months) {
     for (let i = 0; i < months; i++) {
-      if (this.openPinId) break;
+      if (this.openPinId || this.meterPanelOpen) break;
       this.advanceOneMonth();
     }
     return this.state;

@@ -1,7 +1,7 @@
 import { MILESTONES, formatMonth, formatMonthlyNet, formatPop, formatTreasury, meterState } from '../sim/state.js';
 
 export class HudView {
-  constructor({ onSpeedChange, onResetCamera, onZoom, onToggleDayCycle, onNewGame }) {
+  constructor({ onSpeedChange, onResetCamera, onZoom, onToggleDayCycle, onNewGame, onSelectMetric }) {
     this.hud = document.getElementById('hud');
     this.pulseStrip = document.getElementById('pulseStrip');
     this.stageBadge = document.getElementById('stageBadge');
@@ -22,6 +22,23 @@ export class HudView {
       treasury: this.pulseStrip.querySelector('[data-metric="treasury"]'),
     };
     this.flashTimer = null;
+
+    if (onSelectMetric) {
+      for (const [key, item] of Object.entries(this.metricItems)) {
+        if (!item) continue;
+        item.addEventListener('click', (e) => {
+          e.stopPropagation();
+          onSelectMetric(key, item);
+        });
+        item.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            e.stopPropagation();
+            onSelectMetric(key, item);
+          }
+        });
+      }
+    }
 
     this.toastStack = document.getElementById('toastStack');
     this.lotTip = document.getElementById('lotTip');
@@ -76,6 +93,19 @@ export class HudView {
     this.tipTimer = null;
   }
 
+  setActiveMetric(activeKey) {
+    for (const [key, item] of Object.entries(this.metricItems)) {
+      if (!item) continue;
+      const isActive = key === activeKey;
+      item.classList.toggle('active', isActive);
+      item.setAttribute('aria-expanded', isActive ? 'true' : 'false');
+    }
+  }
+
+  getMetricItem(key) {
+    return this.metricItems[key] || null;
+  }
+
   setVisible(visible) {
     this.camera.classList.toggle('hidden', !visible);
     this.hud.classList.toggle('hidden', !visible);
@@ -104,6 +134,7 @@ export class HudView {
       if (fundsItem) {
         fundsItem.dataset.level = level;
         fundsItem.dataset.negative = treasury < 0 ? 'true' : 'false';
+        fundsItem.setAttribute('aria-label', `Funds: ${formatTreasury(treasury)}, ${formatMonthlyNet(state.monthlyNet ?? 0)}`);
       }
     }
     if (this.fundsNet) {
@@ -123,7 +154,18 @@ export class HudView {
     el.style.width = `${clamped}%`;
     el.dataset.level = level;
     const item = el.closest('.pulse-item');
-    if (item) item.dataset.level = level;
+    if (item) {
+      item.dataset.level = level;
+      const names = {
+        mood: 'Mood',
+        localOwnership: 'Local ownership',
+        wealthSpread: 'Shared wealth',
+        energyWater: 'Environment',
+      };
+      if (names[key]) {
+        item.setAttribute('aria-label', `${names[key]}: ${Math.round(val)}%`);
+      }
+    }
   }
 
   showImpact(deltas, source = 'choice') {
