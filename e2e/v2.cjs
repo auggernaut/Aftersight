@@ -813,6 +813,133 @@ async function run() {
     await page.locator('#residentPanel .resident-close').click();
     await page.waitForSelector('#residentPanel', { state: 'hidden', timeout: 2000 });
 
+    // 5a-4. Isometric building occlusion: walkers & vehicles behind buildings are occluded,
+    // entities in front are visible, and zoomed-in walker name tags remain above buildings
+    const occlusionCheck = await page.evaluate(() => {
+      window.__AS.startNew(202603);
+      window.__AS.setDaylight(true);
+      const eng = window.__AS.engine;
+      const r = window.__AS.renderer;
+      eng.setSpeed(0);
+      r.cameraTarget = null;
+      r.hasManualCamera = true;
+      r.zoom = 2.2;
+      r.panX = 10;
+      r.panY = 40;
+
+      const dale = eng.agents.residentWalkers.find((w) => w.id === 'dale') || eng.agents.residentWalkers[0];
+      const testVeh = { kind: 'car', owner: 'human', u: 8.5, v: 5.5, du: 1, dv: 0, color: '#ff2244' };
+      const cleanAgents = {
+        ...eng.agents,
+        vehicles: [],
+        deliveryBots: [],
+        walkers: [],
+        siteAgents: [],
+        siteEffects: [],
+        residentWalkers: [],
+        puffs: [],
+        drones: [],
+        boats: [],
+      };
+
+      const ctx = r.canvas.getContext('2d');
+      const dpr = r.dpr;
+      const samplePatch = (cssX, cssY, half = 3) => {
+        const x = Math.round(cssX * dpr) - half;
+        const y = Math.round(cssY * dpr) - half;
+        return Array.from(ctx.getImageData(x, y, half * 2 + 1, half * 2 + 1).data);
+      };
+      const patchDiff = (a, b) => {
+        let sum = 0;
+        for (let i = 0; i < a.length; i += 4) {
+          sum += Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]);
+        }
+        return sum;
+      };
+      const projectPt = (u, v, z = 0) => {
+        const { ox, oy } = r.getOrigin();
+        return [ox + (u - v) * 32 * r.zoom, oy + (u + v) * 16 * r.zoom - z * 10 * r.zoom];
+      };
+
+      // Render empty scene baseline
+      r.render(eng.town, cleanAgents, eng.state, 0);
+
+      // 1) Walker directly behind Town Hall (9,6) at (8.84, 6.50)
+      dale.u = 8.84;
+      dale.v = 6.50;
+      dale.state = 'paused';
+      dale.bobPhase = 0;
+      const [bwX, bwY] = projectPt(8.84, 6.50, 0.06);
+      const sz = Math.max(1.85, 3.0 * r.zoom);
+      const behindBodyY = bwY - sz * 1.45;
+      const behindTagY = bwY - sz * 2.42 - sz * 0.58 * 1.2 - 11.5;
+      const baseBehindBody = samplePatch(bwX, behindBodyY);
+      const baseBehindTag = samplePatch(bwX, behindTagY, 6);
+
+      r.render(eng.town, { ...cleanAgents, residentWalkers: [dale] }, eng.state, 0);
+      const withBehindBody = samplePatch(bwX, behindBodyY);
+      const withBehindTag = samplePatch(bwX, behindTagY, 6);
+
+      // 2) Walker in front of Main St. shop (7,7) at (7.50, 8.16)
+      dale.u = 7.50;
+      dale.v = 8.16;
+      const [fwX, fwY] = projectPt(7.50, 8.16, 0.06);
+      const frontBodyY = fwY - sz * 1.45;
+      r.render(eng.town, cleanAgents, eng.state, 0);
+      const baseFrontBody = samplePatch(fwX, frontBodyY);
+      r.render(eng.town, { ...cleanAgents, residentWalkers: [dale] }, eng.state, 0);
+      const withFrontBody = samplePatch(fwX, frontBodyY);
+
+      // 3) Vehicle directly behind Town Hall (9,6) on Cross Ave at (8.84, 6.50)
+      const [bvX, bvY] = projectPt(8.84, 6.50, 0.25);
+      r.render(eng.town, cleanAgents, eng.state, 0);
+      const baseVehBehind = samplePatch(bvX, bvY);
+      testVeh.u = 8.84;
+      testVeh.v = 6.50;
+      r.render(eng.town, { ...cleanAgents, vehicles: [testVeh] }, eng.state, 0);
+      const withVehBehind = samplePatch(bvX, bvY);
+
+      // 4) Vehicle in front of Main St. shop (7,7) at (7.50, 8.50)
+      const [fvX, fvY] = projectPt(7.50, 8.50, 0.25);
+      r.render(eng.town, cleanAgents, eng.state, 0);
+      const baseVehFront = samplePatch(fvX, fvY);
+      testVeh.u = 7.50;
+      testVeh.v = 8.50;
+      r.render(eng.town, { ...cleanAgents, vehicles: [testVeh] }, eng.state, 0);
+      const withVehFront = samplePatch(fvX, fvY);
+
+      return {
+        walkerBehindBodyDiff: patchDiff(baseBehindBody, withBehindBody),
+        walkerBehindTagDiff: patchDiff(baseBehindTag, withBehindTag),
+        walkerFrontBodyDiff: patchDiff(baseFrontBody, withFrontBody),
+        vehBehindDiff: patchDiff(baseVehBehind, withVehBehind),
+        vehFrontDiff: patchDiff(baseVehFront, withVehFront),
+      };
+    });
+    console.log('Occlusion pixel check:', occlusionCheck);
+    assert.strictEqual(
+      occlusionCheck.walkerBehindBodyDiff,
+      0,
+      `Walker body behind Town Hall must be fully occluded (diff=${occlusionCheck.walkerBehindBodyDiff})`
+    );
+    assert(
+      occlusionCheck.walkerBehindTagDiff > 500,
+      `Zoomed-in walker name tag must stay visible above buildings (diff=${occlusionCheck.walkerBehindTagDiff})`
+    );
+    assert(
+      occlusionCheck.walkerFrontBodyDiff > 500,
+      `Walker in front of shop must be clearly visible (diff=${occlusionCheck.walkerFrontBodyDiff})`
+    );
+    assert.strictEqual(
+      occlusionCheck.vehBehindDiff,
+      0,
+      `Vehicle behind Town Hall clock tower must be fully occluded (diff=${occlusionCheck.vehBehindDiff})`
+    );
+    assert(
+      occlusionCheck.vehFrontDiff > 500,
+      `Vehicle in front of shop must be clearly visible (diff=${occlusionCheck.vehFrontDiff})`
+    );
+
     // Re-run Keystone accept_as_is to verify follow-up pin spawns 9 months later at (2,1)
     await page.evaluate(() => {
       window.__AS.startNew(202603);

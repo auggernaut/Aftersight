@@ -1,7 +1,7 @@
 import { paintValley, drawBirds } from './valley.js';
 import { hash2 } from '../sim/rng.js';
 import { FLOOR_PX, TILE_H, TILE_W, box, drawTree, line3, makeProjector, mixColor, poly, quad, screenToTile, shade } from './iso.js';
-import { drawLot } from './buildings.js';
+import { drawLot, getLotVerticalBounds } from './buildings.js';
 import { GRID_SIZE, isRoadTile } from '../sim/town.js';
 import { computeVitality, getSeason } from '../sim/state.js';
 import { LIVERIES } from '../sim/ambientDirector.js';
@@ -104,6 +104,27 @@ const PIN_HIGHLIGHT_COLORS = {
 const DRAG_THRESHOLD_PX = 8;
 const WALKER_HIT_TOUCH_PX = 24;
 const WALKER_HIT_MOUSE_PX = 16;
+const ATLAS_MAX_W = 1408;
+const ATLAS_PAD = 2;
+
+const DYN_VEHICLE = 0;
+const DYN_DELIVERY_BOT = 1;
+const DYN_WALKER = 2;
+const DYN_SITE_EFFECT = 3;
+const DYN_SITE_AGENT = 4;
+const DYN_RESIDENT = 5;
+
+function compareDepth(a, b) {
+  return a.depth - b.depth || a.kind - b.kind || a.idx - b.idx;
+}
+
+function compareSpriteDepth(a, b) {
+  return a.depth - b.depth || a.order - b.order;
+}
+
+function compareSpritePack(a, b) {
+  return b.h - a.h || b.w - a.w;
+}
 
 export class TownRenderer {
   constructor(
@@ -150,9 +171,9 @@ export class TownRenderer {
     this.pulses = [];
     this.residentScreenPos = new Map();
     this.activeResidentIds = new Set();
-    this.sortedResidentWalkers = [];
-    this.sortedSiteAgents = [];
-    this.sortedVehicles = [];
+    this.sprites = [];
+    this.dynamicPool = [];
+    this.dynamicItems = [];
     this.lastAgents = null;
     this.hoveringWalker = false;
 
@@ -671,25 +692,29 @@ export class TownRenderer {
       this.lastTown = town;
       this.land.width = Math.ceil((GRID_SIZE * TILE_W + 64) * scale);
       this.land.height = Math.ceil((GRID_SIZE * TILE_H + 160) * scale);
-      this.buildings.width = this.land.width;
-      this.buildings.height = this.land.height;
-      const foreground = this.buildings.getContext('2d');
-      foreground.scale(scale, scale);
       const terrain = this.land.getContext('2d');
       terrain.scale(scale, scale);
       const project = makeProjector((GRID_SIZE * TILE_W) / 2 + 32, 96, 1);
       const base = mixColor(pal.lush, pal.dry, (65 - vitality) / 50);
       const river = mixColor('#27b8ce', '#767d58', (70 - waterHealth) / 55);
-      this.paintTown(terrain, foreground, project, town, base, river, {
-        season,
-        dusk: light,
-        vitality,
-        waterHealth,
-        canopy,
-        corpStreets,
-        muniFiber,
-        darkSky,
-      });
+      this.paintTown(
+        terrain,
+        project,
+        town,
+        base,
+        river,
+        {
+          season,
+          dusk: light,
+          vitality,
+          waterHealth,
+          canopy,
+          corpStreets,
+          muniFiber,
+          darkSky,
+        },
+        scale,
+      );
     }
     const bounds = [
       ox - ((GRID_SIZE * TILE_W) / 2 + 32) * this.zoom,
@@ -700,34 +725,10 @@ export class TownRenderer {
     ctx.drawImage(this.land, ...bounds);
     this.drawCurrent(ctx, P, town);
     this.drawBoats(ctx, P, agents, dusk);
-    this.drawAgents(ctx, ox, oy, town, agents, dusk);
-    ctx.drawImage(this.buildings, ...bounds);
-    if (this.selectedTile) {
-      const { u, v } = this.selectedTile;
-      const z = town.get(u, v).elev + 0.04;
-      poly(
-        ctx,
-        P,
-        [
-          [u, v, z],
-          [u + 1, v, z],
-          [u + 1, v + 1, z],
-          [u, v + 1, z],
-        ],
-        '#ffe88c4a',
-        '#fff5af',
-        2,
-      );
-    }
     this.lastAgents = agents;
-    this.drawSiteActivity(ctx, ox, oy, town, agents, dusk);
+    this.drawDepthPass(ctx, ox, oy, town, agents, dusk);
     this.drawPuffs(ctx, P, agents);
     this.drawDrones(ctx, ox, oy, agents, dusk);
-    if (!this.title && agents?.residentWalkers?.length) {
-      this.drawResidentWalkers(ctx, P, town, agents);
-    } else {
-      this.activeResidentIds.clear();
-    }
 
     if (dusk > 0.05) {
       ctx.fillStyle = `rgba(18, 28, 52, ${(dusk * 0.53).toFixed(3)})`;
@@ -755,6 +756,26 @@ export class TownRenderer {
       ctx.globalAlpha = 1;
       ctx.globalCompositeOperation = 'source-over';
     }
+    if (this.selectedTile) {
+      const { u, v } = this.selectedTile;
+      const z = town.get(u, v).elev + 0.04;
+      poly(
+        ctx,
+        P,
+        [
+          [u, v, z],
+          [u + 1, v, z],
+          [u + 1, v + 1, z],
+          [u, v + 1, z],
+        ],
+        '#ffe88c4a',
+        '#fff5af',
+        2,
+      );
+    }
+    if (!this.title && agents?.residentWalkers?.length) {
+      this.drawResidentWalkerOverlays(ctx, agents);
+    }
     this.drawPulses(ctx, P, town);
     if (this.focusedPin) {
       const fp = this.focusedPin;
@@ -781,7 +802,7 @@ export class TownRenderer {
     this.onFrameProject(P, town);
   }
 
-  paintTown(ctx, foreground, P, town, grass, river, env) {
+  paintTown(ctx, P, town, grass, river, env, scale) {
     const n = GRID_SIZE;
     ctx.lineJoin = 'round';
     // Strata along the cut faces, with a narrow grass lip and a cast shadow.
@@ -831,67 +852,8 @@ export class TownRenderer {
     };
     const tiles = [...town.tiles].sort((a, b) => a.u + a.v - b.u - b.v);
     for (const tile of tiles) this.drawGroundTile(ctx, P, tile, town, grass, river);
-    // Traffic belongs behind buildings and trees, even when their roofs overhang a road.
-    ctx = foreground;
-    ctx.lineJoin = 'round';
-    for (const tile of tiles) {
-      const { u, v, seed, elev } = tile;
-      if (tile.kind === 'lot') {
-        drawLot(ctx, P, tile, env);
-        const lot = tile.lot;
-        if (
-          lot.level &&
-          lot.condition !== 'boarded' &&
-          lot.phase !== 'constructing' &&
-          ['commercial', 'residential', 'civic_square', 'school', 'clinic'].includes(lot.role)
-        ) {
-          light(u + 0.58, v + 0.76, elev + 0.65, lot.archetype === 'supper_hall' ? 24 : 15);
-        } else if (lot.archetype === 'bot_library' && lot.phase !== 'constructing') {
-          light(u + 0.5, v + 0.78, elev + 0.6, 16);
-        }
-      }
-      if (tile.kind === 'road' && (u + v) % 3 === 0) {
-        const a = u + 0.09,
-          b = v + 0.13;
-        const poleCol = env.corpStreets ? '#2a2438' : '#293e4d';
-        const lampCol = env.corpStreets
-          ? env.dusk ? '#d19eff' : '#efe3ff'
-          : env.darkSky
-            ? env.dusk ? '#ffaa3b' : '#f2c77c'
-            : env.dusk ? '#ffdb73' : '#fff8d7';
-        line3(ctx, P, [a, b, elev], [a, b, elev + 1.24], poleCol, 1.6);
-        box(ctx, P, a - 0.04, b - 0.04, a + 0.04, b + 0.04, elev + 1.18, elev + 1.48, lampCol);
-        if (env.corpStreets) {
-          box(ctx, P, a - 0.055, b - 0.055, a + 0.055, b + 0.055, elev + 0.68, elev + 0.94, '#9b52f5');
-        } else if (env.muniFiber) {
-          box(ctx, P, a - 0.045, b - 0.045, a + 0.045, b + 0.045, elev + 0.72, elev + 0.92, '#29a882');
-        }
-        light(a, b, elev + 1.33, 23);
-      } else if (tile.kind === 'road' && env.canopy && (u + v) % 3 === 1 && elev < 0.2) {
-        drawTree(ctx, P, u + 0.08, v + 0.08, elev, 0.44, env.season, false, seed);
-      }
-      if (tile.kind === 'trees' || tile.kind === 'grass') {
-        const wooded = tile.kind === 'trees';
-        const count = wooded ? 3 + Math.floor(seed * 3) : seed > 0.55 ? 1 : 0;
-        for (let i = 0; i < count; i++) {
-          const r = hash2(u + i * 24, v, 42);
-          const a = 0.18 + 0.68 * r;
-          const b = 0.14 + 0.72 * ((i + 0.5) / count);
-          drawTree(
-            ctx,
-            P,
-            u + a,
-            v + b,
-            elev,
-            (wooded ? 0.86 : 0.67) + 0.6 * hash2(v, u, i),
-            env.season,
-            elev > 0.2 || r > 0.4,
-            r,
-          );
-        }
-      }
-    }
-    // Water falls down the exposed south bank.
+
+    // Water falls down the exposed south bank (part of terrain below z = 0).
     for (const { u, v, kind } of tiles) {
       if (kind !== 'water' || v !== n - 1) continue;
       for (let i = 0; i < 12; i++) {
@@ -915,6 +877,207 @@ export class TownRenderer {
         ctx.fill();
       }
     }
+
+    // Collect per-tile vertical sprites (buildings, trees, road lamps & canopy) so they can
+    // be cached once on a single packed atlas canvas and interleaved with moving entities
+    // in true isometric back-to-front order each frame.
+    const hw = TILE_W / 2;
+    const hh = TILE_H / 2;
+    const sprites = [];
+    const lotSprites = new Map();
+    const roadSprites = new Map();
+    const treeSprites = new Map();
+    let orderSeq = 0;
+
+    const addSprite = (depth, refU, refV, refZ, minX, maxX, minY, maxY, extra = null) => {
+      const refWX = (refU - refV) * hw;
+      const refWY = (refU + refV) * hh - refZ * FLOOR_PX;
+      const worldX = Math.floor((refWX + minX) / 2) * 2;
+      const worldY = Math.floor((refWY + minY) / 2) * 2;
+      const worldR = Math.ceil((refWX + maxX) / 2) * 2;
+      const worldB = Math.ceil((refWY + maxY) / 2) * 2;
+      const sp = {
+        depth,
+        order: orderSeq++,
+        worldX,
+        worldY,
+        w: Math.max(2, worldR - worldX),
+        h: Math.max(2, worldB - worldY),
+        ax: 0,
+        ay: 0,
+        sx: 0,
+        sy: 0,
+        sw: 0,
+        sh: 0,
+        extra,
+      };
+      sprites.push(sp);
+      return sp;
+    };
+
+    for (const tile of tiles) {
+      const { u, v, seed, elev } = tile;
+      if (tile.kind === 'lot') {
+        const b = getLotVerticalBounds(tile);
+        if (b) {
+          lotSprites.set(tile, addSprite(u + v + 1, u, v, elev, b.minX, b.maxX, b.minY, b.maxY));
+        }
+        const lot = tile.lot;
+        if (
+          lot.level &&
+          lot.condition !== 'boarded' &&
+          lot.phase !== 'constructing' &&
+          ['commercial', 'residential', 'civic_square', 'school', 'clinic'].includes(lot.role)
+        ) {
+          light(u + 0.58, v + 0.76, elev + 0.65, lot.archetype === 'supper_hall' ? 24 : 15);
+        } else if (lot.archetype === 'bot_library' && lot.phase !== 'constructing') {
+          light(u + 0.5, v + 0.78, elev + 0.6, 16);
+        }
+      }
+      if (tile.kind === 'road' && (u + v) % 3 === 0) {
+        const a = u + 0.09;
+        const b = v + 0.13;
+        roadSprites.set(tile, addSprite(a + b, a, b, elev, -8, 8, -22, 6, 'lamp'));
+        light(a, b, elev + 1.33, 23);
+      } else if (tile.kind === 'road' && env.canopy && (u + v) % 3 === 1 && elev < 0.2) {
+        const a = u + 0.08;
+        const b = v + 0.08;
+        roadSprites.set(tile, addSprite(a + b, a, b, elev, -8, 10, -18, 6, 'canopy'));
+      }
+      if (tile.kind === 'trees' || tile.kind === 'grass') {
+        const wooded = tile.kind === 'trees';
+        const count = wooded ? 3 + Math.floor(seed * 3) : seed > 0.55 ? 1 : 0;
+        if (count > 0) {
+          const list = [];
+          let minX = Infinity;
+          let maxX = -Infinity;
+          let minY = Infinity;
+          let maxY = -Infinity;
+          for (let i = 0; i < count; i++) {
+            const r = hash2(u + i * 24, v, 42);
+            const a = 0.18 + 0.68 * r;
+            const b = 0.14 + 0.72 * ((i + 0.5) / count);
+            const ts = (wooded ? 0.86 : 0.67) + 0.6 * hash2(v, u, i);
+            const pine = elev > 0.2 || r > 0.4;
+            list.push({ a, b, ts, pine, r });
+            const tx = (a - b) * hw;
+            const ty = (a + b) * hh;
+            if (tx - 12 * ts - 1 < minX) minX = tx - 12 * ts - 1;
+            if (tx + 16 * ts + 1 > maxX) maxX = tx + 16 * ts + 1;
+            if (ty - 31 * ts - 1 < minY) minY = ty - 31 * ts - 1;
+            if (ty + 6 * ts + 1 > maxY) maxY = ty + 6 * ts + 1;
+          }
+          treeSprites.set(tile, addSprite(u + v + 1, u, v, elev, minX, maxX, minY, maxY, list));
+        }
+      }
+    }
+
+    // Shelf-pack all sprites onto the single offscreen sprite atlas canvas
+    const packOrder = [...sprites].sort(compareSpritePack);
+    let curX = 0;
+    let curY = 0;
+    let rowH = 0;
+    let atlasW = 2;
+    for (let i = 0; i < packOrder.length; i++) {
+      const sp = packOrder[i];
+      if (curX > 0 && curX + sp.w > ATLAS_MAX_W) {
+        curX = 0;
+        curY += rowH + ATLAS_PAD;
+        rowH = 0;
+      }
+      sp.ax = curX;
+      sp.ay = curY;
+      curX += sp.w + ATLAS_PAD;
+      if (curX - ATLAS_PAD > atlasW) atlasW = curX - ATLAS_PAD;
+      if (sp.h > rowH) rowH = sp.h;
+    }
+    const atlasH = Math.max(2, curY + rowH);
+    const atlasScale =
+      Math.ceil(atlasH * scale) > 4096
+        ? Math.max(1, Math.floor((4096 / atlasH) * 2) / 2)
+        : scale;
+
+    this.buildings.width = Math.ceil(atlasW * atlasScale);
+    this.buildings.height = Math.ceil(atlasH * atlasScale);
+    const atlasCtx = this.buildings.getContext('2d');
+    atlasCtx.scale(atlasScale, atlasScale);
+    atlasCtx.lineJoin = 'round';
+
+    for (let i = 0; i < sprites.length; i++) {
+      const sp = sprites[i];
+      sp.sx = sp.ax * atlasScale;
+      sp.sy = sp.ay * atlasScale;
+      sp.sw = sp.w * atlasScale;
+      sp.sh = sp.h * atlasScale;
+    }
+
+    const groundTarget = { ctx, P };
+    for (const tile of tiles) {
+      const { u, v, seed, elev } = tile;
+      if (tile.kind === 'lot') {
+        const sp = lotSprites.get(tile);
+        if (sp) {
+          atlasCtx.save();
+          atlasCtx.beginPath();
+          atlasCtx.rect(sp.ax, sp.ay, sp.w, sp.h);
+          atlasCtx.clip();
+          const spP = makeProjector(sp.ax - sp.worldX, sp.ay - sp.worldY, 1);
+          drawLot(atlasCtx, spP, tile, env, groundTarget);
+          atlasCtx.restore();
+        } else {
+          drawLot(null, null, tile, env, groundTarget);
+        }
+      }
+
+      const roadSp = roadSprites.get(tile);
+      if (roadSp) {
+        atlasCtx.save();
+        atlasCtx.beginPath();
+        atlasCtx.rect(roadSp.ax, roadSp.ay, roadSp.w, roadSp.h);
+        atlasCtx.clip();
+        const spP = makeProjector(roadSp.ax - roadSp.worldX, roadSp.ay - roadSp.worldY, 1);
+        if (roadSp.extra === 'lamp') {
+          const a = u + 0.09,
+            b = v + 0.13;
+          const poleCol = env.corpStreets ? '#2a2438' : '#293e4d';
+          const lampCol = env.corpStreets
+            ? env.dusk ? '#d19eff' : '#efe3ff'
+            : env.darkSky
+              ? env.dusk ? '#ffaa3b' : '#f2c77c'
+              : env.dusk ? '#ffdb73' : '#fff8d7';
+          line3(atlasCtx, spP, [a, b, elev], [a, b, elev + 1.24], poleCol, 1.6);
+          box(atlasCtx, spP, a - 0.04, b - 0.04, a + 0.04, b + 0.04, elev + 1.18, elev + 1.48, lampCol);
+          if (env.corpStreets) {
+            box(atlasCtx, spP, a - 0.055, b - 0.055, a + 0.055, b + 0.055, elev + 0.68, elev + 0.94, '#9b52f5');
+          } else if (env.muniFiber) {
+            box(atlasCtx, spP, a - 0.045, b - 0.045, a + 0.045, b + 0.045, elev + 0.72, elev + 0.92, '#29a882');
+          }
+        } else {
+          drawTree(atlasCtx, spP, u + 0.08, v + 0.08, elev, 0.44, env.season, false, seed);
+        }
+        atlasCtx.restore();
+        roadSp.extra = null;
+      }
+
+      const treeSp = treeSprites.get(tile);
+      if (treeSp) {
+        atlasCtx.save();
+        atlasCtx.beginPath();
+        atlasCtx.rect(treeSp.ax, treeSp.ay, treeSp.w, treeSp.h);
+        atlasCtx.clip();
+        const spP = makeProjector(treeSp.ax - treeSp.worldX, treeSp.ay - treeSp.worldY, 1);
+        const list = treeSp.extra;
+        for (let i = 0; i < list.length; i++) {
+          const t = list[i];
+          drawTree(atlasCtx, spP, u + t.a, v + t.b, elev, t.ts, env.season, t.pine, t.r);
+        }
+        atlasCtx.restore();
+        treeSp.extra = null;
+      }
+    }
+
+    sprites.sort(compareSpriteDepth);
+    this.sprites = sprites;
   }
 
   drawCurrent(ctx, P, town) {
@@ -1102,49 +1265,177 @@ export class TownRenderer {
     }
   }
 
-  drawAgents(ctx, ox, oy, town, agents, dusk) {
+  drawDepthPass(ctx, ox, oy, town, agents, dusk) {
     const zoom = this.zoom;
     const hw = (TILE_W / 2) * zoom;
     const hh = (TILE_H / 2) * zoom;
     const fl = FLOOR_PX * zoom;
+    const clock = this.clock;
+    const atlas = this.buildings;
+    const sprites = this.sprites;
+    const viewW = this.width;
+    const viewH = this.height;
 
-    // 1. Road vehicles (z-sorted back-to-front in a reused buffer, zero per-frame allocations)
-    const vehicles = agents.vehicles || [];
-    const sorted = this.sortedVehicles;
-    sorted.length = 0;
-    for (let i = 0; i < vehicles.length; i++) sorted.push(vehicles[i]);
-    sorted.sort((a, b) => a.u + a.v - (b.u + b.v));
+    const pool = this.dynamicPool;
+    const dyn = this.dynamicItems;
+    let dynCount = 0;
 
-    for (let i = 0; i < sorted.length; i++) {
-      const veh = sorted[i];
-      const u = veh.u;
-      const v = veh.v;
-      const tile = town?.get(Math.floor(u), Math.floor(v));
-      const elev = tile ? tile.elev : 0;
-      const px = ox + (u - v) * hw;
-      const py = oy + (u + v) * hh - (elev + 0.12) * fl;
-      const alongU = Math.abs(veh.du) >= Math.abs(veh.dv);
-      const kind = veh.kind;
+    const pushDyn = (depth, kind, ref, idx) => {
+      let item = pool[dynCount];
+      if (!item) {
+        item = { depth, kind, ref, idx };
+        pool[dynCount] = item;
+      } else {
+        item.depth = depth;
+        item.kind = kind;
+        item.ref = ref;
+        item.idx = idx;
+      }
+      dyn[dynCount++] = item;
+    };
 
-      // Ground shadow
-      const sr = (kind === 'autoTruck' || kind === 'humanTruck' || kind === 'fuelTanker' || kind === 'shuttle' ? 4.8 : 3.4) * zoom;
-      ctx.fillStyle = 'rgba(0,0,0,0.24)';
-      ctx.beginPath();
-      ctx.ellipse(px, py + 1.5 * zoom, sr * 1.18, sr * 0.62, 0, 0, Math.PI * 2);
-      ctx.fill();
+    if (agents) {
+      const vehicles = agents.vehicles;
+      if (vehicles) {
+        for (let i = 0; i < vehicles.length; i++) {
+          const veh = vehicles[i];
+          pushDyn(veh.u + veh.v, DYN_VEHICLE, veh, i);
+        }
+      }
 
-      if (kind === 'car') {
-        const len = 0.15;
-        const wid = 0.088;
-        const dx = alongU ? len : wid;
-        const dy = alongU ? wid : len;
-        const col = veh.color;
-        fastIsoBox(ctx, ox, oy, hw, hh, fl, u - dx, v - dy, u + dx, v + dy, elev + 0.06, elev + 0.34, col, '#2b3340', col);
-        fastIsoBox(
-          ctx, ox, oy, hw, hh, fl,
-          u - dx * 0.72, v - dy * 0.72, u + dx * 0.72, v + dy * 0.72,
-          elev + 0.34, elev + 0.56,
-          dusk > 0.2 ? '#ffe18c' : '#96c9e0', '#2b4a5e', '#f5efe0',
+      const dBots = agents.deliveryBots;
+      if (dBots) {
+        for (let i = 0; i < dBots.length; i++) {
+          const b = dBots[i];
+          pushDyn(b.u + b.v, DYN_DELIVERY_BOT, b, i);
+        }
+      }
+
+      const walkers = agents.walkers;
+      if (walkers) {
+        for (let i = 0; i < walkers.length; i++) {
+          const w = walkers[i];
+          pushDyn(w.u + w.v, DYN_WALKER, w, i);
+        }
+      }
+
+      const effects = agents.siteEffects;
+      if (effects) {
+        for (let i = 0; i < effects.length; i++) {
+          const ef = effects[i];
+          pushDyn(ef.u + ef.v + 1.02, DYN_SITE_EFFECT, ef, i);
+        }
+      }
+
+      const siteAgents = agents.siteAgents;
+      if (siteAgents) {
+        for (let i = 0; i < siteAgents.length; i++) {
+          const a = siteAgents[i];
+          let d = a.u + a.v;
+          if (a.kind !== 'idle' && !(a.kind === 'gather' && a.subRole === 'plaza')) {
+            const minOwnTile = a.tileU + a.tileV + 1.01;
+            if (d < minOwnTile) d = minOwnTile;
+          }
+          pushDyn(d, DYN_SITE_AGENT, a, i);
+        }
+      }
+
+      const resWalkers = !this.title ? agents.residentWalkers : null;
+      this.activeResidentIds.clear();
+      if (resWalkers && resWalkers.length) {
+        for (let i = 0; i < resWalkers.length; i++) {
+          const w = resWalkers[i];
+          pushDyn(w.u + w.v, DYN_RESIDENT, w, i);
+        }
+      }
+    } else {
+      this.activeResidentIds.clear();
+    }
+
+    dyn.length = dynCount;
+    if (dynCount > 1) dyn.sort(compareDepth);
+
+    const wsz = Math.max(1.15, 2.1 * zoom);
+    const siteSz = Math.max(1.75, 2.75 * zoom);
+    const resSz = Math.max(1.85, 3.0 * zoom);
+
+    const drawDyn = (item) => {
+      switch (item.kind) {
+        case DYN_VEHICLE:
+          this.drawVehicle(ctx, ox, oy, hw, hh, fl, zoom, town, item.ref, dusk);
+          break;
+        case DYN_DELIVERY_BOT:
+          this.drawDeliveryBot(ctx, ox, oy, hw, hh, fl, zoom, town, item.ref);
+          break;
+        case DYN_WALKER:
+          this.drawWalker(ctx, ox, oy, hw, hh, fl, town, item.ref, wsz);
+          break;
+        case DYN_SITE_EFFECT:
+          this.drawSiteEffect(ctx, ox, oy, hw, hh, fl, zoom, clock, item.ref, item.idx);
+          break;
+        case DYN_SITE_AGENT:
+          this.drawSiteAgent(ctx, ox, oy, hw, hh, fl, zoom, town, item.ref, item.idx, siteSz, dusk);
+          break;
+        case DYN_RESIDENT:
+          this.drawResidentWalkerBody(ctx, ox, oy, hw, hh, fl, zoom, town, item.ref, resSz);
+          break;
+        default:
+          break;
+      }
+    };
+
+    const drawSprite = (sp) => {
+      const dx = ox + sp.worldX * zoom;
+      const dy = oy + sp.worldY * zoom;
+      const dw = sp.w * zoom;
+      const dh = sp.h * zoom;
+      if (dx + dw < 0 || dy + dh < 0 || dx > viewW || dy > viewH) return;
+      ctx.drawImage(atlas, sp.sx, sp.sy, sp.sw, sp.sh, dx, dy, dw, dh);
+    };
+
+    const sLen = sprites.length;
+    let si = 0;
+    let di = 0;
+    while (si < sLen && di < dynCount) {
+      if (sprites[si].depth <= dyn[di].depth) {
+        drawSprite(sprites[si++]);
+      } else {
+        drawDyn(dyn[di++]);
+      }
+    }
+    while (si < sLen) drawSprite(sprites[si++]);
+    while (di < dynCount) drawDyn(dyn[di++]);
+  }
+
+  drawVehicle(ctx, ox, oy, hw, hh, fl, zoom, town, veh, dusk) {
+    const u = veh.u;
+    const v = veh.v;
+    const tile = town?.get(Math.floor(u), Math.floor(v));
+    const elev = tile ? tile.elev : 0;
+    const px = ox + (u - v) * hw;
+    const py = oy + (u + v) * hh - (elev + 0.12) * fl;
+    const alongU = Math.abs(veh.du) >= Math.abs(veh.dv);
+    const kind = veh.kind;
+
+    // Ground shadow
+    const sr = (kind === 'autoTruck' || kind === 'humanTruck' || kind === 'fuelTanker' || kind === 'shuttle' ? 4.8 : 3.4) * zoom;
+    ctx.fillStyle = 'rgba(0,0,0,0.24)';
+    ctx.beginPath();
+    ctx.ellipse(px, py + 1.5 * zoom, sr * 1.18, sr * 0.62, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    if (kind === 'car') {
+      const len = 0.15;
+      const wid = 0.088;
+      const dx = alongU ? len : wid;
+      const dy = alongU ? wid : len;
+      const col = veh.color;
+      fastIsoBox(ctx, ox, oy, hw, hh, fl, u - dx, v - dy, u + dx, v + dy, elev + 0.06, elev + 0.34, col, '#2b3340', col);
+      fastIsoBox(
+        ctx, ox, oy, hw, hh, fl,
+        u - dx * 0.72, v - dy * 0.72, u + dx * 0.72, v + dy * 0.72,
+        elev + 0.34, elev + 0.56,
+        dusk > 0.2 ? '#ffe18c' : '#96c9e0', '#2b4a5e', '#f5efe0',
         );
       } else if (kind === 'humanTruck') {
         const len = 0.23;
@@ -1289,183 +1580,154 @@ export class TownRenderer {
       if (dusk > 0.2) {
         const hx = ox + (u + veh.du * 0.16 - (v + veh.dv * 0.16)) * hw;
         const hy = oy + (u + veh.du * 0.16 + (v + veh.dv * 0.16)) * hh - (elev + 0.18) * fl;
-        ctx.fillStyle = kind === 'robotaxi' || (kind === 'autoTruck' && veh.owner === 'corp') ? '#d8b0ff' : '#fff1ae';
-        ctx.beginPath();
-        ctx.arc(hx, hy, 1.8 * zoom, 0, Math.PI * 2);
-        ctx.fill();
-      }
+      ctx.fillStyle = kind === 'robotaxi' || (kind === 'autoTruck' && veh.owner === 'corp') ? '#d8b0ff' : '#fff1ae';
+      ctx.beginPath();
+      ctx.arc(hx, hy, 1.8 * zoom, 0, Math.PI * 2);
+      ctx.fill();
     }
+  }
 
-    // 2. Small boxy 6-wheel sidewalk delivery bots (corp vs co-op livery)
-    const dBots = agents.deliveryBots || [];
-    for (let i = 0; i < dBots.length; i++) {
-      const b = dBots[i];
-      const u = b.u;
-      const v = b.v;
-      const tile = town?.get(Math.floor(u), Math.floor(v));
-      const elev = tile ? tile.elev : 0;
-      const pal = b.owner === 'corp' ? CORP_PAL : COOP_PAL;
-      const px = ox + (u - v) * hw;
-      const py = oy + (u + v) * hh - (elev + 0.08) * fl;
-      const sz = Math.max(2.6, 3.8 * zoom);
+  drawDeliveryBot(ctx, ox, oy, hw, hh, fl, zoom, town, b) {
+    const u = b.u;
+    const v = b.v;
+    const tile = town?.get(Math.floor(u), Math.floor(v));
+    const elev = tile ? tile.elev : 0;
+    const pal = b.owner === 'corp' ? CORP_PAL : COOP_PAL;
+    const px = ox + (u - v) * hw;
+    const py = oy + (u + v) * hh - (elev + 0.08) * fl;
+    const sz = Math.max(2.6, 3.8 * zoom);
 
-      // Ground shadow
-      ctx.fillStyle = 'rgba(0,0,0,0.26)';
+    // Ground shadow
+    ctx.fillStyle = 'rgba(0,0,0,0.26)';
+    ctx.beginPath();
+    ctx.ellipse(px, py + sz * 0.28, sz * 1.18, sz * 0.52, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 3 visible wheels along lower chassis edge (reads as 6-wheel rover)
+    ctx.fillStyle = '#181c24';
+    const wr = Math.max(0.85, sz * 0.25);
+    ctx.beginPath();
+    ctx.arc(px - sz * 0.68, py + sz * 0.08, wr, 0, Math.PI * 2);
+    ctx.arc(px, py + sz * 0.18, wr, 0, Math.PI * 2);
+    ctx.arc(px + sz * 0.68, py + sz * 0.08, wr, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Boxy cargo body with high-contrast livery lid/band
+    const bw = sz * 1.82;
+    const bh = sz * 1.2;
+    ctx.fillStyle = pal.south;
+    ctx.strokeStyle = b.owner === 'coop' ? 'rgba(15, 58, 46, 0.82)' : 'rgba(16, 20, 30, 0.85)';
+    ctx.lineWidth = Math.max(0.85, 0.9 * zoom);
+    ctx.fillRect(px - bw * 0.5, py - bh, bw, bh);
+    ctx.strokeRect(px - bw * 0.5, py - bh, bw, bh);
+
+    // Bold livery stripe across top half
+    ctx.fillStyle = pal.stripeSouth;
+    ctx.fillRect(px - bw * 0.5, py - bh, bw, bh * 0.48);
+
+    // Orange safety bumper/tab on co-op bots
+    if (b.owner === 'coop') {
+      ctx.fillStyle = pal.accent;
+      ctx.fillRect(px + bw * 0.16, py - bh * 0.52, bw * 0.34, bh * 0.50);
+    }
+    // Tiny mast & beacon LED
+    const mastTop = py - bh - sz * 0.72;
+    ctx.strokeStyle = '#2b3442';
+    ctx.lineWidth = Math.max(0.75, 0.85 * zoom);
+    ctx.beginPath();
+    ctx.moveTo(px - bw * 0.22, py - bh);
+    ctx.lineTo(px - bw * 0.22, mastTop);
+    ctx.stroke();
+
+    ctx.fillStyle = pal.glow;
+    ctx.beginPath();
+    ctx.arc(px - bw * 0.22, mastTop, Math.max(1.15, sz * 0.32), 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  drawWalker(ctx, ox, oy, hw, hh, fl, town, w, wsz) {
+    const tile = town?.get(Math.floor(w.u), Math.floor(w.v));
+    const elev = tile ? tile.elev : 0;
+    const bob = Math.abs(Math.sin(w.bobPhase)) * 0.08;
+    const px = ox + (w.u - w.v) * hw;
+    const py = oy + (w.u + w.v) * hh - (elev + 0.08 + bob) * fl;
+
+    ctx.fillStyle = w.color;
+    ctx.fillRect(px - wsz * 0.45, py - wsz * 1.7, wsz * 0.9, wsz * 1.4);
+    ctx.fillStyle = '#f2cfb4';
+    ctx.beginPath();
+    ctx.arc(px, py - wsz * 2.1, wsz * 0.45, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Bot Library signature: pedestrian walking alongside a tiny warm-white + emerald + orange shared bot
+    if (w.carryingBot) {
+      const bx = px + wsz * 1.35;
+      const by = py - wsz * 0.2;
+      ctx.fillStyle = COOP_PAL.south;
+      ctx.fillRect(bx - wsz * 0.55, by - wsz * 0.85, wsz * 1.1, wsz * 0.85);
+      ctx.fillStyle = COOP_PAL.stripeSouth;
+      ctx.fillRect(bx - wsz * 0.55, by - wsz * 0.85, wsz * 1.1, wsz * 0.36);
+      ctx.fillStyle = COOP_PAL.accent;
+      ctx.fillRect(bx + wsz * 0.18, by - wsz * 0.42, wsz * 0.35, wsz * 0.35);
+    }
+  }
+
+  drawSiteEffect(ctx, ox, oy, hw, hh, fl, zoom, clock, ef, i) {
+    if (ef.kind === 'river_pulse') {
+      // Pipe-side water pulse along the cooling tower base & ridge outflow
+      const t = (clock * 1.15 + i * 0.37) % 1;
+      const rx = ox + (ef.u + 0.38 - (ef.v + 0.82)) * hw;
+      const ry = oy + (ef.u + 0.38 + (ef.v + 0.82)) * hh - (ef.elev + 0.12) * fl;
+      ctx.strokeStyle = `rgba(110, 232, 255, ${(1 - t) * 0.85})`;
+      ctx.lineWidth = Math.max(1.1, 1.5 * zoom);
       ctx.beginPath();
-      ctx.ellipse(px, py + sz * 0.28, sz * 1.18, sz * 0.52, 0, 0, Math.PI * 2);
-      ctx.fill();
-
-      // 3 visible wheels along lower chassis edge (reads as 6-wheel rover)
-      ctx.fillStyle = '#181c24';
-      const wr = Math.max(0.85, sz * 0.25);
-      ctx.beginPath();
-      ctx.arc(px - sz * 0.68, py + sz * 0.08, wr, 0, Math.PI * 2);
-      ctx.arc(px, py + sz * 0.18, wr, 0, Math.PI * 2);
-      ctx.arc(px + sz * 0.68, py + sz * 0.08, wr, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Boxy cargo body with high-contrast livery lid/band
-      const bw = sz * 1.82;
-      const bh = sz * 1.2;
-      ctx.fillStyle = pal.south;
-      ctx.strokeStyle = b.owner === 'coop' ? 'rgba(15, 58, 46, 0.82)' : 'rgba(16, 20, 30, 0.85)';
-      ctx.lineWidth = Math.max(0.85, 0.9 * zoom);
-      ctx.fillRect(px - bw * 0.5, py - bh, bw, bh);
-      ctx.strokeRect(px - bw * 0.5, py - bh, bw, bh);
-
-      // Bold livery stripe across top half
-      ctx.fillStyle = pal.stripeSouth;
-      ctx.fillRect(px - bw * 0.5, py - bh, bw, bh * 0.48);
-
-      // Orange safety bumper/tab on co-op bots
-      if (b.owner === 'coop') {
-        ctx.fillStyle = pal.accent;
-        ctx.fillRect(px + bw * 0.16, py - bh * 0.52, bw * 0.34, bh * 0.50);
-      }
-      // Tiny mast & beacon LED
-      const mastTop = py - bh - sz * 0.72;
-      ctx.strokeStyle = '#2b3442';
-      ctx.lineWidth = Math.max(0.75, 0.85 * zoom);
-      ctx.beginPath();
-      ctx.moveTo(px - bw * 0.22, py - bh);
-      ctx.lineTo(px - bw * 0.22, mastTop);
+      ctx.ellipse(rx, ry, (3.2 + t * 8.5) * zoom, (1.6 + t * 4.2) * zoom, 0, 0, Math.PI * 2);
       ctx.stroke();
 
-      ctx.fillStyle = pal.glow;
+      // Secondary intake shimmer bead along cooling tower
+      const t2 = (clock * 1.6 + i * 0.5) % 1;
+      const px = ox + (ef.u + 0.52 - (ef.v + 0.68)) * hw;
+      const py = oy + (ef.u + 0.52 + (ef.v + 0.68)) * hh - (ef.elev + ef.h + 0.35 + t2 * 0.45) * fl;
+      ctx.fillStyle = `rgba(175, 244, 255, ${(1 - t2) * 0.7})`;
       ctx.beginPath();
-      ctx.arc(px - bw * 0.22, mastTop, Math.max(1.15, sz * 0.32), 0, Math.PI * 2);
+      ctx.arc(px, py, (1.8 + t2 * 2.4) * zoom, 0, Math.PI * 2);
       ctx.fill();
-    }
+    } else if (ef.kind === 'fan_shimmer') {
+      // Gentle closed-loop dry-cooler spinning fan blades & cool air shimmer on roof
+      const topZ = ef.elev + ef.h + 0.35;
+      const ang = clock * 4.8 + i * 1.4;
+      for (let f = 0; f < 2; f++) {
+        const fu = ef.u + 0.34 + f * 0.30;
+        const fv = ef.v + 0.65;
+        const fx = ox + (fu - fv) * hw;
+        const fy = oy + (fu + fv) * hh - topZ * fl;
+        const rad = Math.max(2.0, 3.2 * zoom);
+        ctx.strokeStyle = 'rgba(185, 236, 255, 0.72)';
+        ctx.lineWidth = Math.max(0.9, 1.1 * zoom);
+        ctx.beginPath();
+        ctx.ellipse(fx, fy, rad, rad * 0.52, 0, 0, Math.PI * 2);
+        ctx.stroke();
 
-    // 3. Everyday sidewalk human walkers (plus shared co-op companion bot when botLibrary active)
-    const walkers = agents.walkers || [];
-    const wsz = Math.max(1.15, 2.1 * zoom);
-    for (let i = 0; i < walkers.length; i++) {
-      const w = walkers[i];
-      const tile = town?.get(Math.floor(w.u), Math.floor(w.v));
-      const elev = tile ? tile.elev : 0;
-      const bob = Math.abs(Math.sin(w.bobPhase)) * 0.08;
-      const px = ox + (w.u - w.v) * hw;
-      const py = oy + (w.u + w.v) * hh - (elev + 0.08 + bob) * fl;
-
-      ctx.fillStyle = w.color;
-      ctx.fillRect(px - wsz * 0.45, py - wsz * 1.7, wsz * 0.9, wsz * 1.4);
-      ctx.fillStyle = '#f2cfb4';
-      ctx.beginPath();
-      ctx.arc(px, py - wsz * 2.1, wsz * 0.45, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Bot Library signature: pedestrian walking alongside a tiny warm-white + emerald + orange shared bot
-      if (w.carryingBot) {
-        const bx = px + wsz * 1.35;
-        const by = py - wsz * 0.2;
-        ctx.fillStyle = COOP_PAL.south;
-        ctx.fillRect(bx - wsz * 0.55, by - wsz * 0.85, wsz * 1.1, wsz * 0.85);
-        ctx.fillStyle = COOP_PAL.stripeSouth;
-        ctx.fillRect(bx - wsz * 0.55, by - wsz * 0.85, wsz * 1.1, wsz * 0.36);
-        ctx.fillStyle = COOP_PAL.accent;
-        ctx.fillRect(bx + wsz * 0.18, by - wsz * 0.42, wsz * 0.35, wsz * 0.35);
+        // Spinning rotor cross
+        const ca = Math.cos(ang + f) * rad * 0.85;
+        const sa = Math.sin(ang + f) * rad * 0.44;
+        ctx.strokeStyle = 'rgba(225, 248, 255, 0.85)';
+        ctx.beginPath();
+        ctx.moveTo(fx - ca, fy - sa);
+        ctx.lineTo(fx + ca, fy + sa);
+        ctx.stroke();
       }
     }
   }
 
-  drawSiteActivity(ctx, ox, oy, town, agents, dusk) {
-    const zoom = this.zoom;
-    const hw = (TILE_W / 2) * zoom;
-    const hh = (TILE_H / 2) * zoom;
-    const fl = FLOOR_PX * zoom;
-    const clock = this.clock;
+  drawSiteAgent(ctx, ox, oy, hw, hh, fl, zoom, town, a, i, sz, dusk) {
+    const tile = town?.get(Math.floor(a.tileU), Math.floor(a.tileV));
+    const elev = tile ? tile.elev : 0;
+    const baseZ = elev + (a.zOff || 0.04);
+    const px = ox + (a.u - a.v) * hw;
+    const py = oy + (a.u + a.v) * hh - baseZ * fl;
 
-    // 1. Data-center power/cooling site effects (river pipe pulse & dry-cooler fan shimmer)
-    const effects = agents.siteEffects || [];
-    for (let i = 0; i < effects.length; i++) {
-      const ef = effects[i];
-      if (ef.kind === 'river_pulse') {
-        // Pipe-side water pulse along the cooling tower base & ridge outflow
-        const t = (clock * 1.15 + i * 0.37) % 1;
-        const rx = ox + (ef.u + 0.38 - (ef.v + 0.82)) * hw;
-        const ry = oy + (ef.u + 0.38 + (ef.v + 0.82)) * hh - (ef.elev + 0.12) * fl;
-        ctx.strokeStyle = `rgba(110, 232, 255, ${(1 - t) * 0.85})`;
-        ctx.lineWidth = Math.max(1.1, 1.5 * zoom);
-        ctx.beginPath();
-        ctx.ellipse(rx, ry, (3.2 + t * 8.5) * zoom, (1.6 + t * 4.2) * zoom, 0, 0, Math.PI * 2);
-        ctx.stroke();
-
-        // Secondary intake shimmer bead along cooling tower
-        const t2 = (clock * 1.6 + i * 0.5) % 1;
-        const px = ox + (ef.u + 0.52 - (ef.v + 0.68)) * hw;
-        const py = oy + (ef.u + 0.52 + (ef.v + 0.68)) * hh - (ef.elev + ef.h + 0.35 + t2 * 0.45) * fl;
-        ctx.fillStyle = `rgba(175, 244, 255, ${(1 - t2) * 0.7})`;
-        ctx.beginPath();
-        ctx.arc(px, py, (1.8 + t2 * 2.4) * zoom, 0, Math.PI * 2);
-        ctx.fill();
-      } else if (ef.kind === 'fan_shimmer') {
-        // Gentle closed-loop dry-cooler spinning fan blades & cool air shimmer on roof
-        const topZ = ef.elev + ef.h + 0.35;
-        const ang = clock * 4.8 + i * 1.4;
-        for (let f = 0; f < 2; f++) {
-          const fu = ef.u + 0.34 + f * 0.30;
-          const fv = ef.v + 0.65;
-          const fx = ox + (fu - fv) * hw;
-          const fy = oy + (fu + fv) * hh - topZ * fl;
-          const rad = Math.max(2.0, 3.2 * zoom);
-          ctx.strokeStyle = 'rgba(185, 236, 255, 0.72)';
-          ctx.lineWidth = Math.max(0.9, 1.1 * zoom);
-          ctx.beginPath();
-          ctx.ellipse(fx, fy, rad, rad * 0.52, 0, 0, Math.PI * 2);
-          ctx.stroke();
-
-          // Spinning rotor cross
-          const ca = Math.cos(ang + f) * rad * 0.85;
-          const sa = Math.sin(ang + f) * rad * 0.44;
-          ctx.strokeStyle = 'rgba(225, 248, 255, 0.85)';
-          ctx.beginPath();
-          ctx.moveTo(fx - ca, fy - sa);
-          ctx.lineTo(fx + ca, fy + sa);
-          ctx.stroke();
-        }
-      }
-    }
-
-    // 2. Z-sorted site ambient agents (crews, solar techs, picket lines, plaza idlers, gatherings)
-    const siteAgents = agents.siteAgents || [];
-    if (!siteAgents.length) return;
-    const sorted = this.sortedSiteAgents;
-    sorted.length = 0;
-    for (let i = 0; i < siteAgents.length; i++) sorted.push(siteAgents[i]);
-    sorted.sort((a, b) => a.u + a.v - (b.u + b.v));
-
-    const sz = Math.max(1.75, 2.75 * zoom);
-
-    for (let i = 0; i < sorted.length; i++) {
-      const a = sorted[i];
-      const tile = town?.get(Math.floor(a.tileU), Math.floor(a.tileV));
-      const elev = tile ? tile.elev : 0;
-      const baseZ = elev + (a.zOff || 0.04);
-      const px = ox + (a.u - a.v) * hw;
-      const py = oy + (a.u + a.v) * hh - baseZ * fl;
-
-      if (a.kind === 'crewBot') {
+    if (a.kind === 'crewBot') {
         // Articulated utility work robot with bob + swinging arm + unmistakable livery
         const pal = a.owner === 'corp' ? CORP_PAL : COOP_PAL;
         const bob = Math.abs(Math.sin(a.phase)) * sz * 0.34;
@@ -1659,12 +1921,11 @@ export class TownRenderer {
         ctx.arc(px, pyb - sz * 2.02, sz * 0.43, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
-        if (dusk > 0.22 && a.subRole === 'supper') {
-          ctx.fillStyle = 'rgba(255, 214, 112, 0.22)';
-          ctx.beginPath();
-          ctx.arc(px, pyb - sz * 1.2, sz * 1.4, 0, Math.PI * 2);
-          ctx.fill();
-        }
+      if (dusk > 0.22 && a.subRole === 'supper') {
+        ctx.fillStyle = 'rgba(255, 214, 112, 0.22)';
+        ctx.beginPath();
+        ctx.arc(px, pyb - sz * 1.2, sz * 1.4, 0, Math.PI * 2);
+        ctx.fill();
       }
     }
   }
@@ -1849,16 +2110,215 @@ export class TownRenderer {
     return out;
   }
 
-  drawResidentWalkers(ctx, P, town, agents) {
-    const walkers = agents.residentWalkers;
-    const sorted = this.sortedResidentWalkers;
-    sorted.length = 0;
-    for (let i = 0; i < walkers.length; i++) {
-      sorted.push(walkers[i]);
-    }
-    sorted.sort((a, b) => a.u + a.v - (b.u + b.v));
+  drawResidentWalkerBody(ctx, ox, oy, hw, hh, fl, zoom, town, w, sz) {
+    const app = w.appearance;
+    const tile = town?.get(Math.floor(w.u), Math.floor(w.v));
+    const elev = tile ? tile.elev : 0;
+    const isWalking = w.state === 'walking';
+    const bob = isWalking ? Math.abs(Math.sin(w.bobPhase)) * 0.09 : 0;
+    const stride = isWalking ? Math.sin(w.bobPhase) * sz * 0.32 : 0;
+    const gx = ox + (w.u - w.v) * hw;
+    const gy = oy + (w.u + w.v) * hh - (elev + 0.02) * fl;
+    const px = gx;
+    const py = oy + (w.u + w.v) * hh - (elev + 0.06 + bob) * fl;
+    const facing = w.facingX >= 0 ? 1 : -1;
 
-    this.activeResidentIds.clear();
+    // 1. Soft status ring under the walker (occluded with the character)
+    const ringFill =
+      w.status === 'thriving'
+        ? 'rgba(63, 208, 155, 0.28)'
+        : w.status === 'struggling'
+          ? 'rgba(255, 135, 92, 0.30)'
+          : 'rgba(255, 224, 138, 0.28)';
+    const ringStroke =
+      w.status === 'thriving' ? '#3fd09b' : w.status === 'struggling' ? '#ff875c' : '#ffe08a';
+
+    ctx.fillStyle = ringFill;
+    ctx.beginPath();
+    ctx.ellipse(gx, gy, sz * 1.6, sz * 0.86, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.strokeStyle = ringStroke;
+    ctx.lineWidth = Math.max(1.2, 1.35 * zoom);
+    ctx.beginPath();
+    ctx.ellipse(gx, gy, sz * 1.28, sz * 0.68, 0, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Subtle ground foot shadow
+    ctx.fillStyle = 'rgba(13, 26, 30, 0.28)';
+    ctx.beginPath();
+    ctx.ellipse(gx, gy + sz * 0.06, sz * 0.65, sz * 0.34, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 2. Little legs with subtle walking stride
+    ctx.strokeStyle = '#24303c';
+    ctx.lineWidth = Math.max(1.1, sz * 0.28);
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(px - sz * 0.22, py - sz * 0.45);
+    ctx.lineTo(px - sz * 0.22 - stride, py + sz * 0.02);
+    ctx.moveTo(px + sz * 0.22, py - sz * 0.45);
+    ctx.lineTo(px + sz * 0.22 + stride, py + sz * 0.02);
+    ctx.stroke();
+    ctx.lineCap = 'butt';
+
+    // 3. Torso / outfit
+    const bodyW = sz * 1.16;
+    const bodyH = sz * 1.48;
+    const bodyX = px - bodyW / 2;
+    const bodyY = py - sz * 1.88;
+    ctx.fillStyle = app.outfit;
+    ctx.strokeStyle = 'rgba(16, 28, 34, 0.65)';
+    ctx.lineWidth = Math.max(0.85, 0.9 * zoom);
+    ctx.beginPath();
+    ctx.roundRect(bodyX, bodyY, bodyW, bodyH, sz * 0.28);
+    ctx.fill();
+    ctx.stroke();
+
+    // Role body accessories
+    const prop = app.prop;
+    if (prop === 'apron') {
+      // Mei: white diner apron panel across lower torso
+      ctx.fillStyle = app.accent;
+      ctx.fillRect(px - bodyW * 0.36, bodyY + bodyH * 0.22, bodyW * 0.72, bodyH * 0.72);
+    } else if (prop === 'nurse_cross') {
+      // Rosa: white chest badge with red cross
+      const bw = sz * 0.62;
+      const bh = sz * 0.56;
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(px - bw / 2, bodyY + sz * 0.28, bw, bh);
+      ctx.fillStyle = app.accent;
+      ctx.fillRect(px - sz * 0.08, bodyY + sz * 0.36, sz * 0.16, sz * 0.40);
+      ctx.fillRect(px - sz * 0.20, bodyY + sz * 0.48, sz * 0.40, sz * 0.16);
+    } else if (prop === 'book') {
+      // Jaylen: book held under arm + varsity stripe
+      ctx.fillStyle = app.accent;
+      ctx.fillRect(px + facing * sz * 0.32 - sz * 0.22, bodyY + sz * 0.34, sz * 0.46, sz * 0.58);
+      ctx.fillStyle = '#fff9ea';
+      ctx.fillRect(px + facing * sz * 0.32 - sz * 0.14, bodyY + sz * 0.40, sz * 0.30, sz * 0.12);
+    } else if (prop === 'laptop') {
+      // Priya: tiny silver laptop with glowing cyan screen
+      const lx = px + facing * sz * 0.34;
+      const ly = bodyY + sz * 0.50;
+      ctx.fillStyle = '#d7e3ec';
+      ctx.fillRect(lx - sz * 0.30, ly, sz * 0.62, sz * 0.42);
+      ctx.fillStyle = app.accent;
+      ctx.fillRect(lx - sz * 0.22, ly + sz * 0.06, sz * 0.46, sz * 0.26);
+    }
+
+    // 4. Head
+    const headY = py - sz * 2.42;
+    const headR = sz * 0.58;
+    ctx.fillStyle = app.skin;
+    ctx.strokeStyle = 'rgba(20, 26, 30, 0.45)';
+    ctx.lineWidth = Math.max(0.75, 0.8 * zoom);
+    ctx.beginPath();
+    ctx.arc(px, headY, headR, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // 5. Hat / hair silhouette
+    let hatTopY = headY - headR;
+    if (prop === 'trucker_cap') {
+      // Dale: rounded cap crown + forward visor
+      ctx.fillStyle = app.accent;
+      ctx.beginPath();
+      ctx.arc(px, headY - headR * 0.12, headR * 1.04, Math.PI, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#203c58';
+      ctx.fillRect(px - headR * 0.15 + facing * headR * 0.25, headY - headR * 0.24, headR * 1.15 * facing, headR * 0.28);
+      hatTopY = headY - headR * 1.2;
+    } else if (prop === 'straw_hat') {
+      // Tessa: wide golden straw sun hat with dark ribbon band
+      ctx.fillStyle = app.accent;
+      ctx.strokeStyle = '#8f6324';
+      ctx.lineWidth = Math.max(0.7, 0.75 * zoom);
+      ctx.beginPath();
+      ctx.ellipse(px, headY - headR * 0.42, headR * 1.65, headR * 0.44, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(px, headY - headR * 0.48, headR * 0.84, Math.PI, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#8a5024';
+      ctx.fillRect(px - headR * 0.82, headY - headR * 0.62, headR * 1.64, headR * 0.22);
+      hatTopY = headY - headR * 1.38;
+    } else if (prop === 'nurse_cross') {
+      // Rosa: dark hair + crisp white nurse cap with tiny red cross
+      ctx.fillStyle = app.hair;
+      ctx.beginPath();
+      ctx.arc(px, headY - headR * 0.1, headR * 1.0, Math.PI * 0.95, Math.PI * 0.05);
+      ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.strokeStyle = 'rgba(20, 42, 48, 0.45)';
+      ctx.lineWidth = 0.7;
+      ctx.beginPath();
+      ctx.roundRect(px - headR * 0.72, headY - headR * 1.38, headR * 1.44, headR * 0.66, sz * 0.12);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = app.accent;
+      ctx.fillRect(px - sz * 0.07, headY - headR * 1.24, sz * 0.14, sz * 0.28);
+      ctx.fillRect(px - sz * 0.15, headY - headR * 1.14, sz * 0.30, sz * 0.12);
+      hatTopY = headY - headR * 1.45;
+    } else {
+      // Hair crown for Jaylen, Mei, Priya & others
+      ctx.fillStyle = app.hair;
+      ctx.beginPath();
+      ctx.arc(px, headY - headR * 0.15, headR * 1.02, Math.PI * 0.95, Math.PI * 0.05);
+      ctx.closePath();
+      ctx.fill();
+      if (prop === 'apron') {
+        // Mei: headband accent
+        ctx.fillStyle = '#fff5df';
+        ctx.fillRect(px - headR * 0.82, headY - headR * 0.56, headR * 1.64, headR * 0.2);
+      }
+      hatTopY = headY - headR * 1.18;
+    }
+
+    // Update cached screen position in place (no per-frame allocation)
+    const hasNews = Boolean(this.hasResidentNews(w.id));
+    const cx = px;
+    const cy = py - sz * 1.45;
+    let rec = this.residentScreenPos.get(w.id);
+    if (!rec) {
+      rec = {
+        id: w.id,
+        name: w.name,
+        x: cx,
+        y: cy,
+        gx,
+        gy,
+        px,
+        hatTopY,
+        topY: hatTopY,
+        u: w.u,
+        v: w.v,
+        status: w.status,
+        hasNews,
+      };
+      this.residentScreenPos.set(w.id, rec);
+    } else {
+      rec.name = w.name;
+      rec.x = cx;
+      rec.y = cy;
+      rec.gx = gx;
+      rec.gy = gy;
+      rec.px = px;
+      rec.hatTopY = hatTopY;
+      rec.topY = hatTopY;
+      rec.u = w.u;
+      rec.v = w.v;
+      rec.status = w.status;
+      rec.hasNews = hasNews;
+    }
+    this.activeResidentIds.add(w.id);
+  }
+
+  drawResidentWalkerOverlays(ctx, agents) {
+    const walkers = agents.residentWalkers;
+    if (!walkers || !walkers.length) return;
     const sz = Math.max(1.85, 3.0 * this.zoom);
     const showNameTag = this.zoom >= 1.1 && (this.width >= 840 || this.zoom >= this.getFitZoom() * 1.4);
 
@@ -1869,175 +2329,16 @@ export class TownRenderer {
       ctx.textBaseline = 'middle';
     }
 
-    for (let i = 0; i < sorted.length; i++) {
-      const w = sorted[i];
-      const app = w.appearance;
-      const tile = town?.get(Math.floor(w.u), Math.floor(w.v));
-      const elev = tile ? tile.elev : 0;
-      const isWalking = w.state === 'walking';
-      const bob = isWalking ? Math.abs(Math.sin(w.bobPhase)) * 0.09 : 0;
-      const stride = isWalking ? Math.sin(w.bobPhase) * sz * 0.32 : 0;
-      const [gx, gy] = P(w.u, w.v, elev + 0.02);
-      const [px, py] = P(w.u, w.v, elev + 0.06 + bob);
-      const facing = w.facingX >= 0 ? 1 : -1;
-
-      // 1. Soft status ring under the walker (replaces static home dots)
-      const ringFill =
-        w.status === 'thriving'
-          ? 'rgba(63, 208, 155, 0.28)'
-          : w.status === 'struggling'
-            ? 'rgba(255, 135, 92, 0.30)'
-            : 'rgba(255, 224, 138, 0.28)';
-      const ringStroke =
-        w.status === 'thriving' ? '#3fd09b' : w.status === 'struggling' ? '#ff875c' : '#ffe08a';
-
-      ctx.fillStyle = ringFill;
-      ctx.beginPath();
-      ctx.ellipse(gx, gy, sz * 1.6, sz * 0.86, 0, 0, Math.PI * 2);
-      ctx.fill();
-
-      ctx.strokeStyle = ringStroke;
-      ctx.lineWidth = Math.max(1.2, 1.35 * this.zoom);
-      ctx.beginPath();
-      ctx.ellipse(gx, gy, sz * 1.28, sz * 0.68, 0, 0, Math.PI * 2);
-      ctx.stroke();
-
-      // Subtle ground foot shadow
-      ctx.fillStyle = 'rgba(13, 26, 30, 0.28)';
-      ctx.beginPath();
-      ctx.ellipse(gx, gy + sz * 0.06, sz * 0.65, sz * 0.34, 0, 0, Math.PI * 2);
-      ctx.fill();
-
-      // 2. Little legs with subtle walking stride
-      ctx.strokeStyle = '#24303c';
-      ctx.lineWidth = Math.max(1.1, sz * 0.28);
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      ctx.moveTo(px - sz * 0.22, py - sz * 0.45);
-      ctx.lineTo(px - sz * 0.22 - stride, py + sz * 0.02);
-      ctx.moveTo(px + sz * 0.22, py - sz * 0.45);
-      ctx.lineTo(px + sz * 0.22 + stride, py + sz * 0.02);
-      ctx.stroke();
-
-      // 3. Torso / outfit
-      const bodyW = sz * 1.16;
-      const bodyH = sz * 1.48;
-      const bodyX = px - bodyW / 2;
-      const bodyY = py - sz * 1.88;
-      ctx.fillStyle = app.outfit;
-      ctx.strokeStyle = 'rgba(16, 28, 34, 0.65)';
-      ctx.lineWidth = Math.max(0.85, 0.9 * this.zoom);
-      ctx.beginPath();
-      ctx.roundRect(bodyX, bodyY, bodyW, bodyH, sz * 0.28);
-      ctx.fill();
-      ctx.stroke();
-
-      // Role body accessories
-      const prop = app.prop;
-      if (prop === 'apron') {
-        // Mei: white diner apron panel across lower torso
-        ctx.fillStyle = app.accent;
-        ctx.fillRect(px - bodyW * 0.36, bodyY + bodyH * 0.22, bodyW * 0.72, bodyH * 0.72);
-      } else if (prop === 'nurse_cross') {
-        // Rosa: white chest badge with red cross
-        const bw = sz * 0.62;
-        const bh = sz * 0.56;
-        ctx.fillStyle = '#ffffff';
-        ctx.fillRect(px - bw / 2, bodyY + sz * 0.28, bw, bh);
-        ctx.fillStyle = app.accent;
-        ctx.fillRect(px - sz * 0.08, bodyY + sz * 0.36, sz * 0.16, sz * 0.40);
-        ctx.fillRect(px - sz * 0.20, bodyY + sz * 0.48, sz * 0.40, sz * 0.16);
-      } else if (prop === 'book') {
-        // Jaylen: book held under arm + varsity stripe
-        ctx.fillStyle = app.accent;
-        ctx.fillRect(px + facing * sz * 0.32 - sz * 0.22, bodyY + sz * 0.34, sz * 0.46, sz * 0.58);
-        ctx.fillStyle = '#fff9ea';
-        ctx.fillRect(px + facing * sz * 0.32 - sz * 0.14, bodyY + sz * 0.40, sz * 0.30, sz * 0.12);
-      } else if (prop === 'laptop') {
-        // Priya: tiny silver laptop with glowing cyan screen
-        const lx = px + facing * sz * 0.34;
-        const ly = bodyY + sz * 0.50;
-        ctx.fillStyle = '#d7e3ec';
-        ctx.fillRect(lx - sz * 0.30, ly, sz * 0.62, sz * 0.42);
-        ctx.fillStyle = app.accent;
-        ctx.fillRect(lx - sz * 0.22, ly + sz * 0.06, sz * 0.46, sz * 0.26);
-      }
-
-      // 4. Head
-      const headY = py - sz * 2.42;
-      const headR = sz * 0.58;
-      ctx.fillStyle = app.skin;
-      ctx.strokeStyle = 'rgba(20, 26, 30, 0.45)';
-      ctx.lineWidth = Math.max(0.75, 0.8 * this.zoom);
-      ctx.beginPath();
-      ctx.arc(px, headY, headR, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-
-      // 5. Hat / hair silhouette
-      let hatTopY = headY - headR;
-      if (prop === 'trucker_cap') {
-        // Dale: rounded cap crown + forward visor
-        ctx.fillStyle = app.accent;
-        ctx.beginPath();
-        ctx.arc(px, headY - headR * 0.12, headR * 1.04, Math.PI, 0);
-        ctx.closePath();
-        ctx.fill();
-        ctx.fillStyle = '#203c58';
-        ctx.fillRect(px - headR * 0.15 + facing * headR * 0.25, headY - headR * 0.24, headR * 1.15 * facing, headR * 0.28);
-        hatTopY = headY - headR * 1.2;
-      } else if (prop === 'straw_hat') {
-        // Tessa: wide golden straw sun hat with dark ribbon band
-        ctx.fillStyle = app.accent;
-        ctx.strokeStyle = '#8f6324';
-        ctx.lineWidth = Math.max(0.7, 0.75 * this.zoom);
-        ctx.beginPath();
-        ctx.ellipse(px, headY - headR * 0.42, headR * 1.65, headR * 0.44, 0, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-        ctx.beginPath();
-        ctx.arc(px, headY - headR * 0.48, headR * 0.84, Math.PI, 0);
-        ctx.closePath();
-        ctx.fill();
-        ctx.fillStyle = '#8a5024';
-        ctx.fillRect(px - headR * 0.82, headY - headR * 0.62, headR * 1.64, headR * 0.22);
-        hatTopY = headY - headR * 1.38;
-      } else if (prop === 'nurse_cross') {
-        // Rosa: dark hair + crisp white nurse cap with tiny red cross
-        ctx.fillStyle = app.hair;
-        ctx.beginPath();
-        ctx.arc(px, headY - headR * 0.1, headR * 1.0, Math.PI * 0.95, Math.PI * 0.05);
-        ctx.fill();
-        ctx.fillStyle = '#ffffff';
-        ctx.strokeStyle = 'rgba(20, 42, 48, 0.45)';
-        ctx.lineWidth = 0.7;
-        ctx.beginPath();
-        ctx.roundRect(px - headR * 0.72, headY - headR * 1.38, headR * 1.44, headR * 0.66, sz * 0.12);
-        ctx.fill();
-        ctx.stroke();
-        ctx.fillStyle = app.accent;
-        ctx.fillRect(px - sz * 0.07, headY - headR * 1.24, sz * 0.14, sz * 0.28);
-        ctx.fillRect(px - sz * 0.15, headY - headR * 1.14, sz * 0.30, sz * 0.12);
-        hatTopY = headY - headR * 1.45;
-      } else {
-        // Hair crown for Jaylen, Mei, Priya & others
-        ctx.fillStyle = app.hair;
-        ctx.beginPath();
-        ctx.arc(px, headY - headR * 0.15, headR * 1.02, Math.PI * 0.95, Math.PI * 0.05);
-        ctx.closePath();
-        ctx.fill();
-        if (prop === 'apron') {
-          // Mei: headband accent
-          ctx.fillStyle = '#fff5df';
-          ctx.fillRect(px - headR * 0.82, headY - headR * 0.56, headR * 1.64, headR * 0.2);
-        }
-        hatTopY = headY - headR * 1.18;
-      }
-
-      const hasNews = Boolean(this.hasResidentNews(w.id));
+    for (let i = 0; i < walkers.length; i++) {
+      const w = walkers[i];
+      const rec = this.residentScreenPos.get(w.id);
+      if (!rec) continue;
+      const px = rec.px;
+      const hatTopY = rec.hatTopY;
+      const hasNews = rec.hasNews;
       let topY = hatTopY;
 
-      // 6. Small name tag only when zoomed in enough to read cleanly
+      // Small name tag above buildings when zoomed in enough to read cleanly
       let tagRight = px;
       let tagTop = hatTopY;
       if (showNameTag) {
@@ -2061,7 +2362,7 @@ export class TownRenderer {
         tagTop = by + 1.5;
       }
 
-      // 7. "Has news" badge above head (or corner of name tag) until card is opened
+      // "Has news" badge above head (or corner of name tag) until card is opened
       if (hasNews) {
         const pulse = (Math.sin(this.clock * 4.5 + i) + 1) * 0.5;
         const nx = showNameTag ? tagRight : px;
@@ -2086,26 +2387,7 @@ export class TownRenderer {
         }
       }
 
-      // Update cached screen position in place (no per-frame allocation)
-      const cx = px;
-      const cy = py - sz * 1.45;
-      let rec = this.residentScreenPos.get(w.id);
-      if (!rec) {
-        rec = { id: w.id, name: w.name, x: cx, y: cy, gx, gy, topY, u: w.u, v: w.v, status: w.status, hasNews };
-        this.residentScreenPos.set(w.id, rec);
-      } else {
-        rec.name = w.name;
-        rec.x = cx;
-        rec.y = cy;
-        rec.gx = gx;
-        rec.gy = gy;
-        rec.topY = topY;
-        rec.u = w.u;
-        rec.v = w.v;
-        rec.status = w.status;
-        rec.hasNews = hasNews;
-      }
-      this.activeResidentIds.add(w.id);
+      rec.topY = topY;
     }
     ctx.restore();
   }

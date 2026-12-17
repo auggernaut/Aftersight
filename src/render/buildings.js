@@ -16,10 +16,107 @@ const HOUSE_WALLS = ['#efe4cf', '#f4efe2', '#e4d0b5', '#d5dde3', '#ead4bf', '#df
 const HOUSE_ROOFS = ['#cf4f37', '#37637b', '#e47c39', '#225b62', '#ab4536', '#8f4751'];
 const AWNING_COLS = ['#cf543e', '#2f8c7a', '#d89b32', '#3c77b4'];
 
-export function drawLot(ctx, P, tile, env) {
+export function getLotVerticalBounds(tile) {
+  const lot = tile?.lot;
+  if (!lot) return null;
+
+  if (lot.phase === 'constructing' && lot.level > 0) {
+    const isBig =
+      lot.level >= 3 ||
+      ['tech_plateau', 'coop_site', 'depot', 'energy_site', 'civic_square', 'clinic'].includes(lot.role) ||
+      ['luxury_lofts', 'enterprise_tower', 'coop_market'].includes(lot.archetype);
+    return isBig
+      ? { minX: -40, maxX: 40, minY: -58, maxY: 38 }
+      : { minX: -38, maxX: 38, minY: -38, maxY: 38 };
+  }
+
+  if (lot.condition === 'ruin' || lot.condition === 'vacant_weeds' || lot.phase === 'teardown') {
+    return { minX: -36, maxX: 36, minY: -22, maxY: 36 };
+  }
+
+  if (lot.condition === 'empty' || lot.archetype === 'meadow') {
+    if (lot.label && lot.label.includes('Platted')) {
+      return { minX: -34, maxX: 34, minY: -12, maxY: 34 };
+    }
+    if (lot.seed > 0.64) {
+      return { minX: -20, maxX: 20, minY: -24, maxY: 28 };
+    }
+    return null;
+  }
+
+  switch (lot.role) {
+    case 'residential':
+      if ((lot.level >= 3 || lot.archetype === 'eco_apt') && lot.condition !== 'boarded') {
+        return { minX: -38, maxX: 38, minY: -44, maxY: 36 };
+      }
+      return { minX: -38, maxX: 38, minY: -42, maxY: 36 };
+    case 'commercial':
+      if (lot.archetype === 'enterprise_tower' || lot.archetype === 'luxury_lofts' || lot.level >= 4) {
+        return { minX: -38, maxX: 38, minY: -70, maxY: 38 };
+      }
+      if (lot.level === 3) {
+        return { minX: -38, maxX: 38, minY: -50, maxY: 38 };
+      }
+      return { minX: -38, maxX: 38, minY: -38, maxY: 38 };
+    case 'tech_plateau':
+      if (lot.level === 0) {
+        return { minX: -26, maxX: 28, minY: -34, maxY: 34 };
+      }
+      return { minX: -40, maxX: 40, minY: -46, maxY: 40 };
+    case 'energy_site':
+      return { minX: -38, maxX: 38, minY: -36, maxY: 36 };
+    case 'coop_site':
+      return { minX: -38, maxX: 38, minY: -42, maxY: 38 };
+    case 'depot':
+      return { minX: -38, maxX: 38, minY: -36, maxY: 38 };
+    case 'civic_square':
+      if (lot.archetype === 'storage_units' || lot.archetype === 'corp_conference') {
+        return { minX: -38, maxX: 38, minY: -38, maxY: 38 };
+      }
+      if (lot.slotIndex === 0) {
+        return { minX: -38, maxX: 38, minY: -78, maxY: 38 };
+      }
+      if (lot.slotIndex === 3) {
+        return lot.festival && lot.condition !== 'worn'
+          ? { minX: -34, maxX: 34, minY: -18, maxY: 36 }
+          : null;
+      }
+      return { minX: -34, maxX: 34, minY: -28, maxY: 36 };
+    case 'school':
+      return { minX: -38, maxX: 38, minY: -38, maxY: 38 };
+    case 'clinic':
+      if (lot.archetype === 'soccer_park') {
+        return { minX: -12, maxX: 12, minY: -22, maxY: 36 };
+      }
+      return { minX: -38, maxX: 38, minY: -36, maxY: 38 };
+    case 'wetland_bank':
+      if (lot.archetype === 'wetland_park') {
+        return { minX: -32, maxX: 30, minY: -26, maxY: 34 };
+      }
+      if (lot.archetype === 'bank') {
+        return lot.seed > 0.5 ? { minX: -20, maxX: 20, minY: -24, maxY: 28 } : null;
+      }
+      return { minX: -38, maxX: 38, minY: -36, maxY: 38 };
+    case 'farm_barn':
+    case 'farm_field':
+      if (lot.archetype === 'agritech_silo' || lot.role === 'farm_barn' || (lot.archetype === 'greenhouse' && lot.condition !== 'parched')) {
+        return { minX: -38, maxX: 38, minY: -34, maxY: 38 };
+      }
+      if ((lot.agrivoltaics && lot.condition !== 'parched') || tile.v === 2 || tile.v === 14 || tile.v === 16) {
+        return { minX: -38, maxX: 38, minY: -12, maxY: 38 };
+      }
+      return null;
+    default:
+      return null;
+  }
+}
+
+export function drawLot(ctx, P, tile, env, ground = null) {
   const lot = tile.lot;
   if (!lot) return;
 
+  const gCtx = ground ? ground.ctx : ctx;
+  const gP = ground ? ground.P : P;
   const { u, v, elev: z } = tile;
   const { season, dusk, vitality } = env;
 
@@ -29,79 +126,85 @@ export function drawLot(ctx, P, tile, env) {
       lot.level >= 3 ||
       ['tech_plateau', 'coop_site', 'depot', 'energy_site', 'civic_square', 'clinic'].includes(lot.role) ||
       ['luxury_lofts', 'enterprise_tower', 'coop_market'].includes(lot.archetype);
-    drawConstructionSite(ctx, P, u, v, z, lot.buildProgress || 0.4, isBig, lot.owner);
+    drawConstructionSite(ctx, P, gCtx, gP, u, v, z, lot.buildProgress || 0.4, isBig, lot.owner);
     return;
   }
 
   // Teardown / demolished shell / overgrown vacant lot
   if (lot.condition === 'ruin' || lot.condition === 'vacant_weeds' || lot.phase === 'teardown') {
-    drawDemolishedLot(ctx, P, u, v, z, lot.condition, lot.seed);
+    drawDemolishedLot(ctx, P, gCtx, gP, u, v, z, lot.condition, lot.seed);
     return;
   }
 
   // Empty unbuilt meadow or surveyed platted lot
   if (lot.condition === 'empty' || lot.archetype === 'meadow') {
-    drawEmptyMeadowLot(ctx, P, u, v, z, lot, season);
+    drawEmptyMeadowLot(ctx, P, gCtx, gP, u, v, z, lot, season);
     return;
   }
 
   switch (lot.role) {
     case 'residential':
-      drawHouseLot(ctx, P, u, v, z, lot, season, dusk);
+      drawHouseLot(ctx, P, gCtx, gP, u, v, z, lot, season, dusk);
       break;
     case 'commercial':
-      drawShopLot(ctx, P, u, v, z, lot, season, dusk);
+      drawShopLot(ctx, P, gCtx, gP, u, v, z, lot, season, dusk);
       break;
     case 'tech_plateau':
-      drawTechPlateauLot(ctx, P, u, v, z, lot, season, dusk);
+      drawTechPlateauLot(ctx, P, gCtx, gP, u, v, z, lot, season, dusk);
       break;
     case 'energy_site':
-      drawEnergySiteLot(ctx, P, u, v, z, lot, season, dusk);
+      drawEnergySiteLot(ctx, P, gCtx, gP, u, v, z, lot, season, dusk);
       break;
     case 'coop_site':
-      drawCoopSiteLot(ctx, P, u, v, z, lot, season, dusk);
+      drawCoopSiteLot(ctx, P, gCtx, gP, u, v, z, lot, season, dusk);
       break;
     case 'depot':
-      drawDepotLot(ctx, P, u, v, z, lot, season, dusk);
+      drawDepotLot(ctx, P, gCtx, gP, u, v, z, lot, season, dusk);
       break;
     case 'civic_square':
-      drawCivicSquareLot(ctx, P, u, v, z, lot, season, dusk, vitality);
+      drawCivicSquareLot(ctx, P, gCtx, gP, u, v, z, lot, season, dusk, vitality);
       break;
     case 'school':
-      drawSchoolLot(ctx, P, u, v, z, lot, season, dusk);
+      drawSchoolLot(ctx, P, gCtx, gP, u, v, z, lot, season, dusk);
       break;
     case 'clinic':
-      drawClinicLot(ctx, P, u, v, z, lot, season, dusk);
+      drawClinicLot(ctx, P, gCtx, gP, u, v, z, lot, season, dusk);
       break;
     case 'wetland_bank':
-      drawWetlandBankLot(ctx, P, u, v, z, lot, season);
+      drawWetlandBankLot(ctx, P, gCtx, gP, u, v, z, lot, season);
       break;
     case 'farm_barn':
     case 'farm_field':
-      drawFarmLot(ctx, P, u, v, z, lot, season);
+      drawFarmLot(ctx, P, gCtx, gP, u, v, z, lot, season);
       break;
     default:
       break;
   }
 }
 
-function drawEmptyMeadowLot(ctx, P, u, v, z, lot, season) {
+function drawEmptyMeadowLot(ctx, P, gCtx, gP, u, v, z, lot, season) {
   // Subtle survey stakes if platted along an unlocked road, otherwise natural wildflowers / tree
   if (lot.label && lot.label.includes('Platted')) {
-    quad(ctx, P, u + 0.14, v + 0.14, u + 0.86, v + 0.86, 'rgba(182, 152, 108, 0.35)', z + 0.01, 'rgba(145, 118, 78, 0.45)');
+    if (gCtx) {
+      quad(gCtx, gP, u + 0.14, v + 0.14, u + 0.86, v + 0.86, 'rgba(182, 152, 108, 0.35)', z + 0.01, 'rgba(145, 118, 78, 0.45)');
+    }
+    if (!ctx) return;
     const corners = [[0.18, 0.18], [0.82, 0.18], [0.82, 0.82], [0.18, 0.82]];
     for (const [cu, cv] of corners) {
       line3(ctx, P, [u + cu, v + cv, z], [u + cu, v + cv, z + 0.25], '#d97828', 1.5);
     }
-  } else if (lot.seed > 0.64) {
+  } else if (lot.seed > 0.64 && ctx) {
     drawTree(ctx, P, u + 0.5, v + 0.5, z, 0.64, season, lot.seed > 0.82, lot.seed);
   }
 }
 
-function drawConstructionSite(ctx, P, u, v, z, progress, isBig, owner) {
+function drawConstructionSite(ctx, P, gCtx, gP, u, v, z, progress, isBig, owner) {
   // Graded dirt & gravel excavation pad
-  quad(ctx, P, u + 0.04, v + 0.04, u + 0.96, v + 0.96, '#a88f6c', z + 0.01, '#7d684c');
-  quad(ctx, P, u + 0.12, v + 0.12, u + 0.88, v + 0.88, '#8d8b84', z + 0.02);
+  if (gCtx) {
+    quad(gCtx, gP, u + 0.04, v + 0.04, u + 0.96, v + 0.96, '#a88f6c', z + 0.01, '#7d684c');
+    quad(gCtx, gP, u + 0.12, v + 0.12, u + 0.88, v + 0.88, '#8d8b84', z + 0.02);
+  }
+  if (!ctx) return;
 
   // Partial rising frame
   const targetH = isBig ? 2.3 : 1.45;
@@ -148,10 +251,13 @@ function drawConstructionSite(ctx, P, u, v, z, progress, isBig, owner) {
   ctx.fill();
 }
 
-function drawDemolishedLot(ctx, P, u, v, z, condition, seed) {
+function drawDemolishedLot(ctx, P, gCtx, gP, u, v, z, condition, seed) {
   // Cracked concrete foundation pad
-  quad(ctx, P, u + 0.08, v + 0.08, u + 0.92, v + 0.92, '#8d887b', z + 0.01, '#686357');
-  line3(ctx, P, [u + 0.18, v + 0.3, z + 0.02], [u + 0.78, v + 0.74, z + 0.02], '#575248', 1);
+  if (gCtx) {
+    quad(gCtx, gP, u + 0.08, v + 0.08, u + 0.92, v + 0.92, '#8d887b', z + 0.01, '#686357');
+    line3(gCtx, gP, [u + 0.18, v + 0.3, z + 0.02], [u + 0.78, v + 0.74, z + 0.02], '#575248', 1);
+  }
+  if (!ctx) return;
 
   if (condition === 'ruin') {
     // Half-collapsed brick wall corner & scattered rubble blocks
@@ -177,7 +283,7 @@ function drawDemolishedLot(ctx, P, u, v, z, condition, seed) {
   }
 }
 
-function drawHouseLot(ctx, P, u, v, z, lot, season, dusk) {
+function drawHouseLot(ctx, P, gCtx, gP, u, v, z, lot, season, dusk) {
   const boarded = lot.condition === 'boarded';
   const worn = lot.condition === 'worn';
   const vibrant = lot.condition === 'vibrant';
@@ -191,13 +297,20 @@ function drawHouseLot(ctx, P, u, v, z, lot, season, dusk) {
         : vibrant
           ? '#7ab65c'
           : '#84ad64';
-  quad(ctx, P, u + 0.06, v + 0.06, u + 0.94, v + 0.94, yardCol, z + 0.01);
-  quad(ctx, P, u + 0.43, v + 0.74, u + 0.57, v + 0.96, boarded ? '#8f8878' : '#d2cbb9', z + 0.02);
+  if (gCtx) {
+    quad(gCtx, gP, u + 0.06, v + 0.06, u + 0.94, v + 0.94, yardCol, z + 0.01);
+    quad(gCtx, gP, u + 0.43, v + 0.74, u + 0.57, v + 0.96, boarded ? '#8f8878' : '#d2cbb9', z + 0.02);
+  }
 
   // Gated Luxury Subdivision McMansion
   if (lot.archetype === 'mcmansion') {
-    quad(ctx, P, u + 0.05, v + 0.05, u + 0.95, v + 0.95, '#b8b3a8', z + 0.01, '#6f6c66');
-    groundShadow(ctx, P, u + 0.12, v + 0.14, u + 0.86, v + 0.72, z, 2.1);
+    if (gCtx) {
+      quad(gCtx, gP, u + 0.05, v + 0.05, u + 0.95, v + 0.95, '#b8b3a8', z + 0.01, '#6f6c66');
+      groundShadow(gCtx, gP, u + 0.12, v + 0.14, u + 0.86, v + 0.72, z, 2.1);
+      // Backyard blue swimming pool
+      quad(gCtx, gP, u + 0.18, v + 0.76, u + 0.52, v + 0.91, '#59b9e3', z + 0.03, '#e8e3d8');
+    }
+    if (!ctx) return;
     box(ctx, P, u + 0.12, v + 0.14, u + 0.86, v + 0.72, z, z + 1.85, '#eee5d4', { noTop: true });
     gable(ctx, P, u + 0.08, v + 0.1, u + 0.9, v + 0.76, z + 1.85, 0.7, '#585c66', '#eee5d4', 'u');
     drawWindowGrid(ctx, P, u + 0.12, v + 0.14, u + 0.86, v + 0.72, z + 0.2, z + 1.75, {
@@ -208,8 +321,6 @@ function drawHouseLot(ctx, P, u, v, z, lot, season, dusk) {
       dusk,
       seed: lot.seed,
     });
-    // Backyard blue swimming pool
-    quad(ctx, P, u + 0.18, v + 0.76, u + 0.52, v + 0.91, '#59b9e3', z + 0.03, '#e8e3d8');
     return;
   }
 
@@ -225,7 +336,8 @@ function drawHouseLot(ctx, P, u, v, z, lot, season, dusk) {
   // Level 3 eco-townhouse / neighborhood mid-rise
   if ((lot.level >= 3 || lot.archetype === 'eco_apt') && !boarded) {
     const h = 2.85;
-    groundShadow(ctx, P, u + 0.15, v + 0.15, u + 0.85, v + 0.82, z, h);
+    if (gCtx) groundShadow(gCtx, gP, u + 0.15, v + 0.15, u + 0.85, v + 0.82, z, h);
+    if (!ctx) return;
     box(ctx, P, u + 0.15, v + 0.15, u + 0.85, v + 0.82, z, z + h, lot.owner === 'coop' ? '#e7efe6' : wall);
     box(ctx, P, u + 0.14, v + 0.14, u + 0.86, v + 0.83, z + h, z + h + 0.22, lot.owner === 'coop' ? '#2f9674' : '#7b634e');
     drawWindowGrid(ctx, P, u + 0.15, v + 0.15, u + 0.85, v + 0.82, z + 0.15, z + h - 0.1, {
@@ -251,7 +363,13 @@ function drawHouseLot(ctx, P, u, v, z, lot, season, dusk) {
   const v0 = lot.level >= 2 ? v + 0.18 : v + 0.24;
   const v1 = lot.level >= 2 ? v + 0.76 : v + 0.72;
 
-  groundShadow(ctx, P, u0, v0, u1, v1, z, h + 0.6);
+  if (gCtx) {
+    groundShadow(gCtx, gP, u0, v0, u1, v1, z, h + 0.6);
+    if (lot.owner === 'coop' && !boarded) {
+      quad(gCtx, gP, u + 0.22, v + 0.77, u + 0.42, v + 0.89, '#3da67a', z + 0.03);
+    }
+  }
+  if (!ctx) return;
   box(ctx, P, u0, v0, u1, v1, z, z + h, wall, { noTop: true });
 
   poly(
@@ -298,23 +416,23 @@ function drawHouseLot(ctx, P, u, v, z, lot, season, dusk) {
   if (lot.garden && !boarded) {
     drawTree(ctx, P, u + 0.86, v + 0.28, z, 0.56, season, false, lot.seed);
   }
-  if (lot.owner === 'coop' && !boarded) {
-    quad(ctx, P, u + 0.22, v + 0.77, u + 0.42, v + 0.89, '#3da67a', z + 0.03);
-  }
 }
 
-function drawShopLot(ctx, P, u, v, z, lot, season, dusk) {
+function drawShopLot(ctx, P, gCtx, gP, u, v, z, lot, season, dusk) {
   const boarded = lot.condition === 'boarded';
   const vibrant = lot.condition === 'vibrant';
   const worn = lot.condition === 'worn';
 
-  quad(ctx, P, u + 0.02, v + 0.02, u + 0.98, v + 0.98, boarded ? '#99948b' : '#c9c3b6', z + 0.01);
+  if (gCtx) {
+    quad(gCtx, gP, u + 0.02, v + 0.02, u + 0.98, v + 0.98, boarded ? '#99948b' : '#c9c3b6', z + 0.01);
+  }
 
   // Decision Landmark: Investor Luxury Lofts or Enterprise Zone Tower
   if (lot.archetype === 'luxury_lofts' || lot.archetype === 'enterprise_tower') {
     const h = lot.archetype === 'enterprise_tower' ? 5.6 : 4.8;
     const col = lot.archetype === 'enterprise_tower' ? '#3d4c63' : '#536273';
-    groundShadow(ctx, P, u + 0.12, v + 0.12, u + 0.88, v + 0.86, z, h);
+    if (gCtx) groundShadow(gCtx, gP, u + 0.12, v + 0.12, u + 0.88, v + 0.86, z, h);
+    if (!ctx) return;
     box(ctx, P, u + 0.12, v + 0.12, u + 0.88, v + 0.86, z, z + h, col);
     box(ctx, P, u + 0.16, v + 0.16, u + 0.84, v + 0.82, z + h, z + h + 0.35, '#2b3442');
     // Glowing corporate crown trim
@@ -337,9 +455,12 @@ function drawShopLot(ctx, P, u, v, z, lot, season, dusk) {
 
   // Decision Landmark: Main St. Neighborhood Supper Hall with warm outdoor tables & string lights
   if (lot.archetype === 'supper_hall') {
-    quad(ctx, P, u + 0.03, v + 0.03, u + 0.97, v + 0.97, '#d9cdb8', z + 0.01);
-    quad(ctx, P, u + 0.08, v + 0.56, u + 0.92, v + 0.94, '#e6d8be', z + 0.02);
-    groundShadow(ctx, P, u + 0.1, v + 0.1, u + 0.9, v + 0.58, z, 2.0);
+    if (gCtx) {
+      quad(gCtx, gP, u + 0.03, v + 0.03, u + 0.97, v + 0.97, '#d9cdb8', z + 0.01);
+      quad(gCtx, gP, u + 0.08, v + 0.56, u + 0.92, v + 0.94, '#e6d8be', z + 0.02);
+      groundShadow(gCtx, gP, u + 0.1, v + 0.1, u + 0.9, v + 0.58, z, 2.0);
+    }
+    if (!ctx) return;
     box(ctx, P, u + 0.1, v + 0.1, u + 0.9, v + 0.58, z, z + 1.45, '#f2e4cc', { noTop: true });
     gable(ctx, P, u + 0.06, v + 0.06, u + 0.94, v + 0.62, z + 1.45, 0.72, '#c85a3a', '#f2e4cc', 'u');
     if (lot.solar) {
@@ -371,8 +492,11 @@ function drawShopLot(ctx, P, u, v, z, lot, season, dusk) {
 
   // Decision Landmark: Main St. Co-op Market Pavilion
   if (lot.archetype === 'coop_market') {
-    quad(ctx, P, u + 0.04, v + 0.04, u + 0.96, v + 0.96, '#d9d1c1', z + 0.01);
-    groundShadow(ctx, P, u + 0.1, v + 0.14, u + 0.9, v + 0.78, z, 2.2);
+    if (gCtx) {
+      quad(gCtx, gP, u + 0.04, v + 0.04, u + 0.96, v + 0.96, '#d9d1c1', z + 0.01);
+      groundShadow(gCtx, gP, u + 0.1, v + 0.14, u + 0.9, v + 0.78, z, 2.2);
+    }
+    if (!ctx) return;
     box(ctx, P, u + 0.12, v + 0.16, u + 0.88, v + 0.74, z, z + 1.55, '#eadcc7', { noTop: true });
     gable(ctx, P, u + 0.08, v + 0.12, u + 0.92, v + 0.78, z + 1.55, 0.78, '#289473', '#eadcc7', 'u');
     drawSlopedSolarPanel(ctx, P, u + 0.1, v + 0.14, u + 0.9, v + 0.76, z + 1.55, 0.78, 'u');
@@ -387,8 +511,11 @@ function drawShopLot(ctx, P, u, v, z, lot, season, dusk) {
 
   // Decision Landmark: National Franchise Chain Strip
   if (lot.archetype === 'chain_strip') {
-    quad(ctx, P, u + 0.04, v + 0.56, u + 0.96, v + 0.96, '#5c6068', z + 0.01); // asphalt parking lot
-    groundShadow(ctx, P, u + 0.08, v + 0.1, u + 0.92, v + 0.58, z, 1.8);
+    if (gCtx) {
+      quad(gCtx, gP, u + 0.04, v + 0.56, u + 0.96, v + 0.96, '#5c6068', z + 0.01); // asphalt parking lot
+      groundShadow(gCtx, gP, u + 0.08, v + 0.1, u + 0.92, v + 0.58, z, 1.8);
+    }
+    if (!ctx) return;
     box(ctx, P, u + 0.08, v + 0.1, u + 0.92, v + 0.58, z, z + 1.65, '#dcd9d2');
     // Loud red/blue corporate fascia sign
     box(ctx, P, u + 0.06, v + 0.08, u + 0.94, v + 0.6, z + 1.35, z + 1.78, lot.slotIndex % 2 === 0 ? '#c93838' : '#2d5ea8');
@@ -414,7 +541,8 @@ function drawShopLot(ctx, P, u, v, z, lot, season, dusk) {
   const hasNewsroom = Boolean(lot.newsroom && !boarded);
   const roofMaxV = hasNewsroom ? v1 - 0.21 : v1 - 0.12;
 
-  groundShadow(ctx, P, u0, v0, u1, v1, z, h);
+  if (gCtx) groundShadow(gCtx, gP, u0, v0, u1, v1, z, h);
+  if (!ctx) return;
   box(ctx, P, u0, v0, u1, v1, z, z + h, brick);
   box(ctx, P, u0 - 0.02, v0 - 0.02, u1 + 0.02, v1 + 0.02, z + h, z + h + 0.2, '#f5d6a5');
   quad(ctx,P,u0+0.04,v0+0.04,u1-0.04,v1-0.04,'#78675a',z+h+0.21);
@@ -483,21 +611,24 @@ function drawShopLot(ctx, P, u, v, z, lot, season, dusk) {
   }
 }
 
-function drawTechPlateauLot(ctx, P, u, v, z, lot, season, dusk) {
+function drawTechPlateauLot(ctx, P, gCtx, gP, u, v, z, lot, season, dusk) {
   if (lot.level === 0) {
+    if (!ctx) return;
     drawTree(ctx, P, u + 0.35, v + 0.35, z, 0.78, season, true, lot.seed);
     drawTree(ctx, P, u + 0.72, v + 0.68, z, 0.72, season, true, lot.seed + 0.2);
     return;
   }
-
-  quad(ctx, P, u + 0.02, v + 0.02, u + 0.98, v + 0.98, '#8a8d94', z + 0.01, '#585c63');
 
   const isShared = lot.owner === 'shared';
   const bodyCol = '#3b4250';
   const accentCol = isShared ? '#2fd19b' : '#b25cff';
   const h = lot.level >= 3 ? 2.45 : 1.85;
 
-  groundShadow(ctx, P, u + 0.08, v + 0.1, u + 0.92, v + 0.88, z, h);
+  if (gCtx) {
+    quad(gCtx, gP, u + 0.02, v + 0.02, u + 0.98, v + 0.98, '#8a8d94', z + 0.01, '#585c63');
+    groundShadow(gCtx, gP, u + 0.08, v + 0.1, u + 0.92, v + 0.88, z, h);
+  }
+  if (!ctx) return;
   box(ctx, P, u + 0.08, v + 0.1, u + 0.92, v + 0.88, z, z + h, bodyCol);
 
   poly(
@@ -548,13 +679,18 @@ function drawTechPlateauLot(ctx, P, u, v, z, lot, season, dusk) {
   }
 }
 
-function drawEnergySiteLot(ctx, P, u, v, z, lot) {
+function drawEnergySiteLot(ctx, P, gCtx, gP, u, v, z, lot) {
   if (lot.archetype === 'solar_field') {
     // Municipal Solar Microgrid Field + Megapack Battery Containers!
-    quad(ctx, P, u + 0.04, v + 0.04, u + 0.96, v + 0.96, '#87b36a', z + 0.01);
+    if (gCtx) {
+      quad(gCtx, gP, u + 0.04, v + 0.04, u + 0.96, v + 0.96, '#87b36a', z + 0.01);
+      if (lot.slotIndex === 2) {
+        quad(gCtx, gP, u + 0.08, v + 0.08, u + 0.92, v + 0.92, '#c5c9cc', z + 0.02);
+      }
+    }
+    if (!ctx) return;
     if (lot.slotIndex === 2) {
       // Megapack battery bank (back container + bar before front container + bar)
-      quad(ctx, P, u + 0.08, v + 0.08, u + 0.92, v + 0.92, '#c5c9cc', z + 0.02);
       box(ctx, P, u + 0.14, v + 0.18, u + 0.86, v + 0.44, z + 0.02, z + 0.95, '#eef3f5');
       poly(ctx, P, [[u + 0.2, v + 0.45, z + 0.6], [u + 0.78, v + 0.45, z + 0.6], [u + 0.78, v + 0.45, z + 0.75], [u + 0.2, v + 0.45, z + 0.75]], '#2cc98d');
       box(ctx, P, u + 0.14, v + 0.54, u + 0.86, v + 0.8, z + 0.02, z + 0.95, '#eef3f5');
@@ -569,7 +705,8 @@ function drawEnergySiteLot(ctx, P, u, v, z, lot) {
 
   if (lot.archetype === 'diesel_yard') {
     // Emergency Diesel Generator Containers!
-    quad(ctx, P, u + 0.04, v + 0.04, u + 0.96, v + 0.96, '#757578', z + 0.01);
+    if (gCtx) quad(gCtx, gP, u + 0.04, v + 0.04, u + 0.96, v + 0.96, '#757578', z + 0.01);
+    if (!ctx) return;
     box(ctx, P, u + 0.12, v + 0.16, u + 0.86, v + 0.46, z, z + 0.95, '#d9a42b');
     box(ctx, P, u + 0.65, v + 0.22, u + 0.77, v + 0.34, z + 0.95, z + 1.85, '#3b3c40');
     box(ctx, P, u + 0.12, v + 0.54, u + 0.86, v + 0.84, z, z + 0.95, '#c79222');
@@ -578,18 +715,26 @@ function drawEnergySiteLot(ctx, P, u, v, z, lot) {
   }
 
   if (lot.archetype === 'gas_peaker') {
-    quad(ctx, P, u + 0.04, v + 0.04, u + 0.96, v + 0.96, '#87888c', z + 0.01);
+    if (gCtx) quad(gCtx, gP, u + 0.04, v + 0.04, u + 0.96, v + 0.96, '#87888c', z + 0.01);
+    if (!ctx) return;
     box(ctx, P, u + 0.14, v + 0.16, u + 0.86, v + 0.8, z, z + 1.35, '#7c818a');
     box(ctx, P, u + 0.58, v + 0.24, u + 0.76, v + 0.42, z + 1.35, z + 2.5, '#b84c3e');
   }
 }
 
-function drawCoopSiteLot(ctx, P, u, v, z, lot, season, dusk) {
+function drawCoopSiteLot(ctx, P, gCtx, gP, u, v, z, lot, season, dusk) {
   if (lot.archetype === 'bot_library') {
     // Town Bot Lending Shed: warm timber shed, emerald solar roof & shared bots charging out front
-    quad(ctx, P, u + 0.03, v + 0.03, u + 0.97, v + 0.97, '#d4d0c2', z + 0.01);
-    quad(ctx, P, u + 0.1, v + 0.64, u + 0.9, v + 0.93, '#b8c4bc', z + 0.02);
-    groundShadow(ctx, P, u + 0.1, v + 0.12, u + 0.9, v + 0.66, z, 1.85);
+    if (gCtx) {
+      quad(gCtx, gP, u + 0.03, v + 0.03, u + 0.97, v + 0.97, '#d4d0c2', z + 0.01);
+      quad(gCtx, gP, u + 0.1, v + 0.64, u + 0.9, v + 0.93, '#b8c4bc', z + 0.02);
+      groundShadow(gCtx, gP, u + 0.1, v + 0.12, u + 0.9, v + 0.66, z, 1.85);
+      for (let i = 0; i < 3; i++) {
+        const bu = u + 0.19 + i * 0.25;
+        quad(gCtx, gP, bu - 0.02, v + 0.72, bu + 0.14, v + 0.88, '#2cc98d', z + 0.03);
+      }
+    }
+    if (!ctx) return;
     box(ctx, P, u + 0.1, v + 0.12, u + 0.9, v + 0.64, z, z + 1.38, '#e8dcc7', { noTop: true });
     gable(ctx, P, u + 0.06, v + 0.08, u + 0.94, v + 0.68, z + 1.38, 0.62, '#249470', '#e8dcc7', 'u');
     drawSlopedSolarPanel(ctx, P, u + 0.09, v + 0.1, u + 0.91, v + 0.66, z + 1.38, 0.62, 'u');
@@ -607,16 +752,18 @@ function drawCoopSiteLot(ctx, P, u, v, z, lot, season, dusk) {
     const botCols = ['#29b885', '#e3a030', '#3d99c7'];
     for (let i = 0; i < 3; i++) {
       const bu = u + 0.19 + i * 0.25;
-      quad(ctx, P, bu - 0.02, v + 0.72, bu + 0.14, v + 0.88, '#2cc98d', z + 0.03);
       box(ctx, P, bu, v + 0.74, bu + 0.12, v + 0.86, z + 0.03, z + 0.36, botCols[i]);
     }
     return;
   }
 
   if (lot.archetype === 'coop_commons' || lot.archetype === 'coop_annex') {
-    quad(ctx, P, u + 0.02, v + 0.02, u + 0.98, v + 0.98, '#d4d0c2', z + 0.01);
     const h = lot.archetype === 'coop_commons' ? (lot.level >= 3 ? 2.7 : 2.05) : 1.55;
-    groundShadow(ctx, P, u + 0.1, v + 0.12, u + 0.9, v + 0.86, z, h);
+    if (gCtx) {
+      quad(gCtx, gP, u + 0.02, v + 0.02, u + 0.98, v + 0.98, '#d4d0c2', z + 0.01);
+      groundShadow(gCtx, gP, u + 0.1, v + 0.12, u + 0.9, v + 0.86, z, h);
+    }
+    if (!ctx) return;
     box(ctx, P, u + 0.1, v + 0.12, u + 0.9, v + 0.86, z, z + h, lot.archetype === 'coop_commons' ? '#ede6d8' : '#d6c4b0');
     box(ctx, P, u + 0.08, v + 0.1, u + 0.92, v + 0.88, z + h, z + h + 0.26, '#269e78');
     drawWindowGrid(ctx, P, u + 0.1, v + 0.12, u + 0.9, v + 0.86, z + 0.2, z + h - 0.15, {
@@ -634,8 +781,11 @@ function drawCoopSiteLot(ctx, P, u, v, z, lot, season, dusk) {
   }
 
   const boarded = lot.condition === 'boarded';
-  quad(ctx, P, u + 0.05, v + 0.05, u + 0.95, v + 0.95, boarded ? '#8f8876' : '#aba495', z + 0.01);
-  groundShadow(ctx, P, u + 0.16, v + 0.2, u + 0.84, v + 0.8, z, 1.5);
+  if (gCtx) {
+    quad(gCtx, gP, u + 0.05, v + 0.05, u + 0.95, v + 0.95, boarded ? '#8f8876' : '#aba495', z + 0.01);
+    groundShadow(gCtx, gP, u + 0.16, v + 0.2, u + 0.84, v + 0.8, z, 1.5);
+  }
+  if (!ctx) return;
   box(ctx, P, u + 0.16, v + 0.2, u + 0.84, v + 0.8, z, z + 1.15, boarded ? '#7e6c63' : '#9c5b48', { noTop: true });
   gable(ctx, P, u + 0.14, v + 0.18, u + 0.86, v + 0.82, z + 1.15, 0.55, '#595550', '#9c5b48', 'u');
   if (boarded) {
@@ -644,12 +794,13 @@ function drawCoopSiteLot(ctx, P, u, v, z, lot, season, dusk) {
   }
 }
 
-function drawDepotLot(ctx, P, u, v, z, lot) {
+function drawDepotLot(ctx, P, gCtx, gP, u, v, z, lot) {
   const boarded = lot.condition === 'boarded';
-  quad(ctx, P, u + 0.04, v + 0.04, u + 0.96, v + 0.96, '#9c9a92', z + 0.01);
+  if (gCtx) quad(gCtx, gP, u + 0.04, v + 0.04, u + 0.96, v + 0.96, '#9c9a92', z + 0.01);
 
   if (lot.archetype === 'robot_coop') {
-    groundShadow(ctx, P, u + 0.1, v + 0.12, u + 0.9, v + 0.76, z, 1.9);
+    if (gCtx) groundShadow(gCtx, gP, u + 0.1, v + 0.12, u + 0.9, v + 0.76, z, 1.9);
+    if (!ctx) return;
     box(ctx, P, u + 0.1, v + 0.12, u + 0.9, v + 0.74, z, z + 1.65, '#dfd9cb');
     box(ctx, P, u + 0.08, v + 0.1, u + 0.92, v + 0.76, z + 1.65, z + 1.9, '#289c78');
     poly(ctx, P, [[u + 0.2, v + 0.75, z], [u + 0.45, v + 0.75, z], [u + 0.45, v + 0.75, z + 0.92], [u + 0.2, v + 0.75, z + 0.92]], '#313f47');
@@ -661,7 +812,8 @@ function drawDepotLot(ctx, P, u, v, z, lot) {
 
   if (lot.archetype === 'makers_guild') {
     // Warm sunlit brick workshop with clerestory sawtooth roof
-    groundShadow(ctx, P, u + 0.12, v + 0.14, u + 0.88, v + 0.8, z, 1.8);
+    if (gCtx) groundShadow(gCtx, gP, u + 0.12, v + 0.14, u + 0.88, v + 0.8, z, 1.8);
+    if (!ctx) return;
     box(ctx, P, u + 0.12, v + 0.14, u + 0.88, v + 0.8, z, z + 1.4, '#c27150', { noTop: true });
     gable(ctx, P, u + 0.1, v + 0.12, u + 0.9, v + 0.82, z + 1.4, 0.65, '#467a69', '#c27150', 'u');
     drawSlopedSolarPanel(ctx, P, u + 0.12, v + 0.14, u + 0.88, v + 0.8, z + 1.4, 0.65, 'u');
@@ -670,8 +822,11 @@ function drawDepotLot(ctx, P, u, v, z, lot) {
 
   if (lot.archetype === 'lights_out_factory') {
     // Sealed windowless robotic contract factory behind a keycard fence
-    quad(ctx, P, u + 0.05, v + 0.05, u + 0.95, v + 0.95, '#686d76', z + 0.01, '#464a52');
-    groundShadow(ctx, P, u + 0.1, v + 0.12, u + 0.9, v + 0.8, z, 1.9);
+    if (gCtx) {
+      quad(gCtx, gP, u + 0.05, v + 0.05, u + 0.95, v + 0.95, '#686d76', z + 0.01, '#464a52');
+      groundShadow(gCtx, gP, u + 0.1, v + 0.12, u + 0.9, v + 0.8, z, 1.9);
+    }
+    if (!ctx) return;
     box(ctx, P, u + 0.1, v + 0.12, u + 0.9, v + 0.8, z, z + 1.8, '#4e5563');
     box(ctx, P, u + 0.16, v + 0.22, u + 0.44, v + 0.46, z + 1.8, z + 2.15, '#6c7482');
     poly(ctx, P, [[u + 0.14, v + 0.81, z + 1.38], [u + 0.86, v + 0.81, z + 1.38], [u + 0.86, v + 0.81, z + 1.5], [u + 0.14, v + 0.81, z + 1.5]], '#58b8e6');
@@ -681,7 +836,8 @@ function drawDepotLot(ctx, P, u, v, z, lot) {
 
   if (lot.archetype === 'corp_warehouse') {
     // Windowless grey automated logistics warehouse
-    groundShadow(ctx, P, u + 0.06, v + 0.08, u + 0.94, v + 0.86, z, 1.9);
+    if (gCtx) groundShadow(gCtx, gP, u + 0.06, v + 0.08, u + 0.94, v + 0.86, z, 1.9);
+    if (!ctx) return;
     box(ctx, P, u + 0.06, v + 0.08, u + 0.94, v + 0.86, z, z + 1.75, '#737882');
     poly(ctx, P, [[u + 0.14, v + 0.87, z], [u + 0.36, v + 0.87, z], [u + 0.36, v + 0.87, z + 0.72], [u + 0.14, v + 0.87, z + 0.72]], '#383c42');
     poly(ctx, P, [[u + 0.62, v + 0.87, z], [u + 0.84, v + 0.87, z], [u + 0.84, v + 0.87, z + 0.72], [u + 0.62, v + 0.87, z + 0.72]], '#383c42');
@@ -689,13 +845,15 @@ function drawDepotLot(ctx, P, u, v, z, lot) {
   }
 
   if (lot.archetype === 'robot_corp') {
-    groundShadow(ctx, P, u + 0.1, v + 0.12, u + 0.9, v + 0.76, z, 1.8);
+    if (gCtx) groundShadow(gCtx, gP, u + 0.1, v + 0.12, u + 0.9, v + 0.76, z, 1.8);
+    if (!ctx) return;
     box(ctx, P, u + 0.1, v + 0.12, u + 0.9, v + 0.76, z, z + 1.7, '#454a57');
     poly(ctx, P, [[u + 0.14, v + 0.77, z + 1.3], [u + 0.86, v + 0.77, z + 1.3], [u + 0.86, v + 0.77, z + 1.48], [u + 0.14, v + 0.77, z + 1.48]], '#a653f5');
     box(ctx, P, u + 0.58, v + 0.8, u + 0.74, v + 0.92, z, z + 0.36, '#8b4be0');
     return;
   }
 
+  if (!ctx) return;
   box(ctx, P, u + 0.14, v + 0.18, u + 0.86, v + 0.78, z, z + 1.25, boarded ? '#7b756d' : '#a88f76');
   gable(ctx, P, u + 0.1, v + 0.14, u + 0.9, v + 0.82, z + 1.25, 0.65, '#416076', '#dba56a');
   for (const a of [u + 0.22, u + 0.56]) {
@@ -706,13 +864,14 @@ function drawDepotLot(ctx, P, u, v, z, lot) {
   }
 }
 
-function drawCivicSquareLot(ctx, P, u, v, z, lot, season, dusk, vitality) {
+function drawCivicSquareLot(ctx, P, gCtx, gP, u, v, z, lot, season, dusk, vitality) {
   const vibrant = lot.condition === 'vibrant';
   const worn = lot.condition === 'worn';
 
   // Decision Landmark: Ugly Self-Storage Units right on the square!
   if (lot.archetype === 'storage_units') {
-    quad(ctx, P, u + 0.03, v + 0.03, u + 0.97, v + 0.97, '#8d8c87', z + 0.01);
+    if (gCtx) quad(gCtx, gP, u + 0.03, v + 0.03, u + 0.97, v + 0.97, '#8d8c87', z + 0.01);
+    if (!ctx) return;
     box(ctx, P, u + 0.08, v + 0.12, u + 0.92, v + 0.48, z, z + 1.05, '#d6ccb8');
     // Back row orange roll-up garage doors (drawn before front building)
     for (let i = 0; i < 3; i++) {
@@ -729,8 +888,11 @@ function drawCivicSquareLot(ctx, P, u, v, z, lot, season, dusk, vitality) {
 
   // Decision Landmark: Corporate Glass Conference Center
   if (lot.archetype === 'corp_conference') {
-    quad(ctx, P, u + 0.02, v + 0.02, u + 0.98, v + 0.98, '#b8bdc4', z + 0.01);
-    groundShadow(ctx, P, u + 0.1, v + 0.1, u + 0.9, v + 0.88, z, 2.7);
+    if (gCtx) {
+      quad(gCtx, gP, u + 0.02, v + 0.02, u + 0.98, v + 0.98, '#b8bdc4', z + 0.01);
+      groundShadow(gCtx, gP, u + 0.1, v + 0.1, u + 0.9, v + 0.88, z, 2.7);
+    }
+    if (!ctx) return;
     box(ctx, P, u + 0.1, v + 0.1, u + 0.9, v + 0.88, z, z + 2.6, '#62839e');
     drawWindowGrid(ctx, P, u + 0.1, v + 0.1, u + 0.9, v + 0.88, z + 0.2, z + 2.4, {
       floors: 3,
@@ -744,9 +906,12 @@ function drawCivicSquareLot(ctx, P, u, v, z, lot, season, dusk, vitality) {
   }
 
   if (lot.slotIndex === 0) {
-    quad(ctx, P, u + 0.02, v + 0.02, u + 0.98, v + 0.98, '#d4cec0', z + 0.01);
     const h = lot.archetype === 'commons_hall' ? 2.65 : vibrant ? 2.3 : 1.75;
-    groundShadow(ctx, P, u + 0.12, v + 0.14, u + 0.88, v + 0.84, z, h);
+    if (gCtx) {
+      quad(gCtx, gP, u + 0.02, v + 0.02, u + 0.98, v + 0.98, '#d4cec0', z + 0.01);
+      groundShadow(gCtx, gP, u + 0.12, v + 0.14, u + 0.88, v + 0.84, z, h);
+    }
+    if (!ctx) return;
     box(ctx, P, u + 0.12, v + 0.14, u + 0.88, v + 0.84, z, z + h, lot.archetype === 'commons_hall' ? '#f5efe2' : '#dad2c2');
     // The square's copper clock tower is visible above the shop roofs.
     const roof = lot.archetype === 'commons_hall' ? '#178168' : '#235667';
@@ -793,17 +958,23 @@ function drawCivicSquareLot(ctx, P, u, v, z, lot, season, dusk, vitality) {
     return;
   }
 
-  quad(ctx, P, u + 0.02, v + 0.02, u + 0.98, v + 0.98, worn ? '#9aa07d' : '#7eb862', z + 0.01);
-  quad(ctx, P, u + 0.18, v + 0.18, u + 0.82, v + 0.82, '#d8d2c3', z + 0.02);
+  if (gCtx) {
+    quad(gCtx, gP, u + 0.02, v + 0.02, u + 0.98, v + 0.98, worn ? '#9aa07d' : '#7eb862', z + 0.01);
+    quad(gCtx, gP, u + 0.18, v + 0.18, u + 0.82, v + 0.82, '#d8d2c3', z + 0.02);
+    if (lot.slotIndex === 3) {
+      quad(gCtx, gP, u + 0.32, v + 0.32, u + 0.68, v + 0.68, worn ? '#8e8a80' : '#58b3d6', z + 0.08, '#ece6d8');
+    }
+  }
+  if (!ctx) return;
 
-  if (lot.slotIndex === 3) {
-    quad(ctx, P, u + 0.32, v + 0.32, u + 0.68, v + 0.68, worn ? '#8e8a80' : '#58b3d6', z + 0.08, '#ece6d8');
-  } else if ((vibrant && vitality >= 62) || lot.archetype === 'commons_hall') {
-    const tentCol = lot.slotIndex === 1 ? '#d95d43' : '#e0a534';
-    box(ctx, P, u + 0.25, v + 0.28, u + 0.72, v + 0.68, z + 0.02, z + 0.65, '#f2ede2', { noTop: true });
-    gable(ctx, P, u + 0.22, v + 0.25, u + 0.75, v + 0.71, z + 0.65, 0.45, tentCol, '#f2ede2', 'u');
-  } else {
-    drawTree(ctx, P, u + 0.5, v + 0.5, z, 0.82, season, false, lot.seed);
+  if (lot.slotIndex !== 3) {
+    if ((vibrant && vitality >= 62) || lot.archetype === 'commons_hall') {
+      const tentCol = lot.slotIndex === 1 ? '#d95d43' : '#e0a534';
+      box(ctx, P, u + 0.25, v + 0.28, u + 0.72, v + 0.68, z + 0.02, z + 0.65, '#f2ede2', { noTop: true });
+      gable(ctx, P, u + 0.22, v + 0.25, u + 0.75, v + 0.71, z + 0.65, 0.45, tentCol, '#f2ede2', 'u');
+    } else {
+      drawTree(ctx, P, u + 0.5, v + 0.5, z, 0.82, season, false, lot.seed);
+    }
   }
 
   if (lot.festival && !worn) {
@@ -823,12 +994,15 @@ function drawCivicSquareLot(ctx, P, u, v, z, lot, season, dusk, vitality) {
   }
 }
 
-function drawSchoolLot(ctx, P, u, v, z, lot, season, dusk) {
+function drawSchoolLot(ctx, P, gCtx, gP, u, v, z, lot, season, dusk) {
   if (lot.archetype === 'youth_guild') {
     // Warm cedar & brick Youth Craft & Robotics Wing with solar roof and courtyard
-    quad(ctx, P, u + 0.03, v + 0.03, u + 0.97, v + 0.97, '#89b86c', z + 0.01);
-    quad(ctx, P, u + 0.1, v + 0.62, u + 0.9, v + 0.94, '#d9cfbc', z + 0.02);
-    groundShadow(ctx, P, u + 0.12, v + 0.12, u + 0.88, v + 0.72, z, 2.1);
+    if (gCtx) {
+      quad(gCtx, gP, u + 0.03, v + 0.03, u + 0.97, v + 0.97, '#89b86c', z + 0.01);
+      quad(gCtx, gP, u + 0.1, v + 0.62, u + 0.9, v + 0.94, '#d9cfbc', z + 0.02);
+      groundShadow(gCtx, gP, u + 0.12, v + 0.12, u + 0.88, v + 0.72, z, 2.1);
+    }
+    if (!ctx) return;
     box(ctx, P, u + 0.12, v + 0.12, u + 0.88, v + 0.72, z, z + 1.45, '#e6d3b8', { noTop: true });
     gable(ctx, P, u + 0.08, v + 0.08, u + 0.92, v + 0.76, z + 1.45, 0.7, '#2c8a72', '#e6d3b8', 'u');
     drawSlopedSolarPanel(ctx, P, u + 0.1, v + 0.1, u + 0.9, v + 0.74, z + 1.45, 0.7, 'u');
@@ -843,9 +1017,12 @@ function drawSchoolLot(ctx, P, u, v, z, lot, season, dusk) {
     return;
   }
 
-  quad(ctx, P, u + 0.03, v + 0.03, u + 0.97, v + 0.97, '#c7c2b3', z + 0.01);
   const h = lot.level >= 3 ? 2.3 : 1.75;
-  groundShadow(ctx, P, u + 0.1, v + 0.14, u + 0.9, v + 0.84, z, h);
+  if (gCtx) {
+    quad(gCtx, gP, u + 0.03, v + 0.03, u + 0.97, v + 0.97, '#c7c2b3', z + 0.01);
+    groundShadow(gCtx, gP, u + 0.1, v + 0.14, u + 0.9, v + 0.84, z, h);
+  }
+  if (!ctx) return;
   box(ctx, P, u + 0.1, v + 0.14, u + 0.9, v + 0.84, z, z + h, lot.archetype === 'school_open_ai' ? '#cf7355' : '#b86850');
   drawWindowGrid(ctx, P, u + 0.1, v + 0.14, u + 0.9, v + 0.84, z + 0.2, z + h - 0.15, {
     floors: 2,
@@ -866,13 +1043,16 @@ function drawSchoolLot(ctx, P, u, v, z, lot, season, dusk) {
   }
 }
 
-function drawClinicLot(ctx, P, u, v, z, lot, season, dusk) {
+function drawClinicLot(ctx, P, gCtx, gP, u, v, z, lot, season, dusk) {
   const boarded = lot.condition === 'boarded';
 
   if (lot.archetype === 'soccer_park') {
     // Floodlit Youth Soccer Pitch & Park!
-    quad(ctx, P, u + 0.04, v + 0.04, u + 0.96, v + 0.96, '#4da852', z + 0.01, '#eef5ee');
-    line3(ctx, P, [u + 0.5, v + 0.08, z + 0.03], [u + 0.5, v + 0.92, z + 0.03], 'rgba(255,255,255,0.85)', 1.2);
+    if (gCtx) {
+      quad(gCtx, gP, u + 0.04, v + 0.04, u + 0.96, v + 0.96, '#4da852', z + 0.01, '#eef5ee');
+      line3(gCtx, gP, [u + 0.5, v + 0.08, z + 0.03], [u + 0.5, v + 0.92, z + 0.03], 'rgba(255,255,255,0.85)', 1.2);
+    }
+    if (!ctx) return;
     // Floodlight poles
     line3(ctx, P, [u + 0.1, v + 0.1, z], [u + 0.1, v + 0.1, z + 1.5], '#47505c', 1.4);
     line3(ctx, P, [u + 0.9, v + 0.9, z], [u + 0.9, v + 0.9, z + 1.5], '#47505c', 1.4);
@@ -881,9 +1061,12 @@ function drawClinicLot(ctx, P, u, v, z, lot, season, dusk) {
 
   if (lot.archetype === 'pharmacy_coop') {
     // Open Compounding Pharmacy Co-op: crisp white-and-teal apothecary hall with rooftop green cross & herb planters
-    quad(ctx, P, u + 0.04, v + 0.04, u + 0.96, v + 0.96, '#84b96c', z + 0.01);
-    quad(ctx, P, u + 0.09, v + 0.09, u + 0.91, v + 0.91, '#dfd9cb', z + 0.02);
-    groundShadow(ctx, P, u + 0.14, v + 0.14, u + 0.86, v + 0.76, z, 1.9);
+    if (gCtx) {
+      quad(gCtx, gP, u + 0.04, v + 0.04, u + 0.96, v + 0.96, '#84b96c', z + 0.01);
+      quad(gCtx, gP, u + 0.09, v + 0.09, u + 0.91, v + 0.91, '#dfd9cb', z + 0.02);
+      groundShadow(gCtx, gP, u + 0.14, v + 0.14, u + 0.86, v + 0.76, z, 1.9);
+    }
+    if (!ctx) return;
     box(ctx, P, u + 0.14, v + 0.14, u + 0.86, v + 0.76, z, z + 1.65, '#f5f7f3');
     box(ctx, P, u + 0.11, v + 0.11, u + 0.89, v + 0.79, z + 1.65, z + 1.88, '#239472');
     // Rooftop emerald apothecary cross on cream medallion
@@ -905,9 +1088,12 @@ function drawClinicLot(ctx, P, u, v, z, lot, season, dusk) {
 
   if (lot.archetype === 'care_pavilion') {
     // Sunlit Preventive Care & Rehab Pavilion with garden terrace and glass atrium
-    quad(ctx, P, u + 0.04, v + 0.04, u + 0.96, v + 0.96, '#84b96c', z + 0.01);
-    quad(ctx, P, u + 0.1, v + 0.1, u + 0.9, v + 0.9, '#dfd8c8', z + 0.02);
-    groundShadow(ctx, P, u + 0.14, v + 0.14, u + 0.86, v + 0.8, z, 2.2);
+    if (gCtx) {
+      quad(gCtx, gP, u + 0.04, v + 0.04, u + 0.96, v + 0.96, '#84b96c', z + 0.01);
+      quad(gCtx, gP, u + 0.1, v + 0.1, u + 0.9, v + 0.9, '#dfd8c8', z + 0.02);
+      groundShadow(gCtx, gP, u + 0.14, v + 0.14, u + 0.86, v + 0.8, z, 2.2);
+    }
+    if (!ctx) return;
     box(ctx, P, u + 0.14, v + 0.14, u + 0.86, v + 0.8, z, z + 1.85, '#f3f5ef');
     box(ctx, P, u + 0.12, v + 0.12, u + 0.88, v + 0.82, z + 1.85, z + 2.08, '#28997c');
     quad(ctx, P, u + 0.2, v + 0.2, u + 0.8, v + 0.74, '#62b368', z + 2.1);
@@ -927,10 +1113,11 @@ function drawClinicLot(ctx, P, u, v, z, lot, season, dusk) {
     return;
   }
 
-  quad(ctx, P, u + 0.04, v + 0.04, u + 0.96, v + 0.96, '#cbc6b8', z + 0.01);
+  if (gCtx) quad(gCtx, gP, u + 0.04, v + 0.04, u + 0.96, v + 0.96, '#cbc6b8', z + 0.01);
 
   if (lot.archetype === 'hybrid_clinic') {
-    groundShadow(ctx, P, u + 0.12, v + 0.14, u + 0.88, v + 0.84, z, 2.3);
+    if (gCtx) groundShadow(gCtx, gP, u + 0.12, v + 0.14, u + 0.88, v + 0.84, z, 2.3);
+    if (!ctx) return;
     box(ctx, P, u + 0.12, v + 0.14, u + 0.88, v + 0.84, z, z + 2.1, '#f4f6f4');
     box(ctx, P, u + 0.1, v + 0.12, u + 0.9, v + 0.86, z + 2.1, z + 2.32, '#2d9e7b');
     quad(ctx, P, u + 0.44, v + 0.3, u + 0.56, v + 0.7, '#d9534f', z + 2.35);
@@ -945,6 +1132,8 @@ function drawClinicLot(ctx, P, u, v, z, lot, season, dusk) {
     });
     return;
   }
+
+  if (!ctx) return;
 
   if (lot.archetype === 'ai_kiosk') {
     box(ctx, P, u + 0.18, v + 0.18, u + 0.82, v + 0.82, z, z + 1.55, '#dde3ec');
@@ -964,12 +1153,15 @@ function drawClinicLot(ctx, P, u, v, z, lot, season, dusk) {
   }
 }
 
-function drawWetlandBankLot(ctx, P, u, v, z, lot, season) {
+function drawWetlandBankLot(ctx, P, gCtx, gP, u, v, z, lot, season) {
   if (lot.archetype === 'music_theater') {
     // Human-Stage Music & Theater Loft by the Cedar River
-    quad(ctx, P, u + 0.04, v + 0.04, u + 0.96, v + 0.96, '#7cb86c', z + 0.01);
-    quad(ctx, P, u + 0.1, v + 0.1, u + 0.9, v + 0.9, '#e0d3be', z + 0.02);
-    groundShadow(ctx, P, u + 0.14, v + 0.16, u + 0.86, v + 0.8, z, 2.3);
+    if (gCtx) {
+      quad(gCtx, gP, u + 0.04, v + 0.04, u + 0.96, v + 0.96, '#7cb86c', z + 0.01);
+      quad(gCtx, gP, u + 0.1, v + 0.1, u + 0.9, v + 0.9, '#e0d3be', z + 0.02);
+      groundShadow(gCtx, gP, u + 0.14, v + 0.16, u + 0.86, v + 0.8, z, 2.3);
+    }
+    if (!ctx) return;
     box(ctx, P, u + 0.14, v + 0.16, u + 0.86, v + 0.8, z, z + 1.65, '#f2e2c8', { noTop: true });
     gable(ctx, P, u + 0.09, v + 0.12, u + 0.91, v + 0.84, z + 1.65, 0.85, '#c4553d', '#f2e2c8', 'v');
     drawSlopedSolarPanel(ctx, P, u + 0.12, v + 0.14, u + 0.88, v + 0.82, z + 1.65, 0.85, 'v');
@@ -985,8 +1177,11 @@ function drawWetlandBankLot(ctx, P, u, v, z, lot, season) {
 
   if (lot.archetype === 'hologram_arena') {
     // Commercial Touring Hologram Venue — dark sleek cube with magenta & cyan bands
-    quad(ctx, P, u + 0.04, v + 0.04, u + 0.96, v + 0.96, '#656975', z + 0.01);
-    groundShadow(ctx, P, u + 0.12, v + 0.14, u + 0.88, v + 0.84, z, 2.4);
+    if (gCtx) {
+      quad(gCtx, gP, u + 0.04, v + 0.04, u + 0.96, v + 0.96, '#656975', z + 0.01);
+      groundShadow(gCtx, gP, u + 0.12, v + 0.14, u + 0.88, v + 0.84, z, 2.4);
+    }
+    if (!ctx) return;
     box(ctx, P, u + 0.12, v + 0.14, u + 0.88, v + 0.84, z, z + 2.15, '#303445');
     poly(ctx, P, [[u + 0.14, v + 0.85, z + 1.45], [u + 0.86, v + 0.85, z + 1.45], [u + 0.86, v + 0.85, z + 1.68], [u + 0.14, v + 0.85, z + 1.68]], '#d652f0');
     poly(ctx, P, [[u + 0.14, v + 0.85, z + 1.78], [u + 0.86, v + 0.85, z + 1.78], [u + 0.86, v + 0.85, z + 1.94], [u + 0.14, v + 0.85, z + 1.94]], '#4ee6f5');
@@ -995,18 +1190,24 @@ function drawWetlandBankLot(ctx, P, u, v, z, lot, season) {
 
   if (lot.archetype === 'private_spa') {
     // Walled Private Riverfront Longevity Spa with private turquoise pool
-    quad(ctx, P, u + 0.05, v + 0.05, u + 0.95, v + 0.95, '#d6d1c6', z + 0.01, '#8c877c');
-    groundShadow(ctx, P, u + 0.14, v + 0.12, u + 0.86, v + 0.58, z, 1.8);
+    if (gCtx) {
+      quad(gCtx, gP, u + 0.05, v + 0.05, u + 0.95, v + 0.95, '#d6d1c6', z + 0.01, '#8c877c');
+      groundShadow(gCtx, gP, u + 0.14, v + 0.12, u + 0.86, v + 0.58, z, 1.8);
+      quad(gCtx, gP, u + 0.2, v + 0.66, u + 0.8, v + 0.88, '#4bc7e0', z + 0.04, '#f0ece2');
+    }
+    if (!ctx) return;
     box(ctx, P, u + 0.14, v + 0.12, u + 0.86, v + 0.58, z, z + 1.55, '#f6f3ec');
     box(ctx, P, u + 0.12, v + 0.1, u + 0.88, v + 0.6, z + 1.55, z + 1.72, '#8b99a8');
-    quad(ctx, P, u + 0.2, v + 0.66, u + 0.8, v + 0.88, '#4bc7e0', z + 0.04, '#f0ece2');
     return;
   }
 
   if (lot.archetype === 'climate_river_hall') {
     // River-Cooled University Climate Compute Hall: slate racks, cooling towers & intake pipes to Cedar River
-    quad(ctx, P, u + 0.04, v + 0.04, u + 0.96, v + 0.96, '#899099', z + 0.01, '#5d646e');
-    groundShadow(ctx, P, u + 0.1, v + 0.12, u + 0.86, v + 0.82, z, 2.1);
+    if (gCtx) {
+      quad(gCtx, gP, u + 0.04, v + 0.04, u + 0.96, v + 0.96, '#899099', z + 0.01, '#5d646e');
+      groundShadow(gCtx, gP, u + 0.1, v + 0.12, u + 0.86, v + 0.82, z, 2.1);
+    }
+    if (!ctx) return;
     box(ctx, P, u + 0.1, v + 0.12, u + 0.84, v + 0.82, z, z + 1.75, '#425263');
     // Cooling condenser box on roof
     box(ctx, P, u + 0.2, v + 0.24, u + 0.56, v + 0.62, z + 1.75, z + 2.35, '#cfd6de');
@@ -1025,9 +1226,12 @@ function drawWetlandBankLot(ctx, P, u, v, z, lot, season) {
 
   if (lot.archetype === 'arts_conservatory' || lot.archetype === 'science_lab') {
     const isScience = lot.archetype === 'science_lab';
-    quad(ctx, P, u + 0.04, v + 0.04, u + 0.96, v + 0.96, '#76b56d', z + 0.01);
-    quad(ctx, P, u + 0.1, v + 0.1, u + 0.9, v + 0.9, '#ddd5c5', z + 0.02);
-    groundShadow(ctx, P, u + 0.14, v + 0.16, u + 0.86, v + 0.82, z, 2.2);
+    if (gCtx) {
+      quad(gCtx, gP, u + 0.04, v + 0.04, u + 0.96, v + 0.96, '#76b56d', z + 0.01);
+      quad(gCtx, gP, u + 0.1, v + 0.1, u + 0.9, v + 0.9, '#ddd5c5', z + 0.02);
+      groundShadow(gCtx, gP, u + 0.14, v + 0.16, u + 0.86, v + 0.82, z, 2.2);
+    }
+    if (!ctx) return;
     box(ctx, P, u + 0.14, v + 0.16, u + 0.86, v + 0.82, z, z + 1.55, isScience ? '#e6eff2' : '#f2e6d3', { noTop: true });
     gable(ctx, P, u + 0.1, v + 0.12, u + 0.9, v + 0.86, z + 1.55, 0.72, isScience ? '#2b889c' : '#c96545', '#f2e6d3', 'u');
     drawSlopedSolarPanel(ctx, P, u + 0.12, v + 0.14, u + 0.88, v + 0.84, z + 1.55, 0.72, 'u');
@@ -1049,16 +1253,19 @@ function drawWetlandBankLot(ctx, P, u, v, z, lot, season) {
 
   if (lot.archetype === 'wetland_park') {
     // Lush willow marsh + wooden boardwalk trail along Cedar River
-    quad(ctx, P, u + 0.05, v + 0.05, u + 0.95, v + 0.95, '#60a862', z + 0.01);
-    quad(ctx, P, u + 0.42, v + 0.02, u + 0.62, v + 0.98, '#b58d5b', z + 0.04, '#87653e');
+    if (gCtx) {
+      quad(gCtx, gP, u + 0.05, v + 0.05, u + 0.95, v + 0.95, '#60a862', z + 0.01);
+      quad(gCtx, gP, u + 0.42, v + 0.02, u + 0.62, v + 0.98, '#b58d5b', z + 0.04, '#87653e');
+    }
+    if (!ctx) return;
     drawTree(ctx, P, u + 0.24, v + 0.4, z, 0.7, season, false, lot.seed);
     drawTree(ctx, P, u + 0.8, v + 0.7, z, 0.62, season, false, lot.seed + 0.2);
-  } else if (lot.seed > 0.5) {
+  } else if (lot.seed > 0.5 && ctx) {
     drawTree(ctx, P, u + 0.5, v + 0.5, z, 0.6, season, false, lot.seed);
   }
 }
 
-function drawFarmLot(ctx, P, u, v, z, lot, season) {
+function drawFarmLot(ctx, P, gCtx, gP, u, v, z, lot, season) {
   const parched = lot.condition === 'parched';
   const vibrant = lot.condition === 'vibrant';
 
@@ -1072,11 +1279,12 @@ function drawFarmLot(ctx, P, u, v, z, lot, season) {
           ? '#6eb348'
           : lot.seed > 0.38 ? '#ebbc4f' : '#84b04a';
 
-  quad(ctx, P, u + 0.04, v + 0.04, u + 0.96, v + 0.96, soilCol, z + 0.01);
+  if (gCtx) quad(gCtx, gP, u + 0.04, v + 0.04, u + 0.96, v + 0.96, soilCol, z + 0.01);
 
   if (lot.archetype === 'agritech_silo') {
     // Industrial steel agritech grain silos + flat corporate depot
-    quad(ctx, P, u + 0.06, v + 0.06, u + 0.94, v + 0.94, '#92969c', z + 0.01);
+    if (gCtx) quad(gCtx, gP, u + 0.06, v + 0.06, u + 0.94, v + 0.94, '#92969c', z + 0.01);
+    if (!ctx) return;
     box(ctx, P, u + 0.14, v + 0.2, u + 0.62, v + 0.78, z, z + 1.35, '#7e8694');
     box(ctx, P, u + 0.66, v + 0.18, u + 0.88, v + 0.42, z, z + 2.4, '#c7cdd6');
     box(ctx, P, u + 0.66, v + 0.52, u + 0.88, v + 0.76, z, z + 2.2, '#b9c0ca');
@@ -1084,6 +1292,7 @@ function drawFarmLot(ctx, P, u, v, z, lot, season) {
   }
 
   if (lot.role === 'farm_barn') {
+    if (!ctx) return;
     const isRobotBarn = lot.archetype === 'robot_barn';
     box(ctx, P, u + 0.16, v + 0.2, u + 0.72, v + 0.76, z, z + 1.15, parched ? '#8f5246' : '#a83c32', { noTop: true });
     gable(ctx, P, u + 0.13, v + 0.17, u + 0.75, v + 0.79, z + 1.15, 0.75, isRobotBarn ? '#2a8f71' : '#4b4c52', '#a83c32', 'u');
@@ -1101,6 +1310,7 @@ function drawFarmLot(ctx, P, u, v, z, lot, season) {
   }
 
   if (lot.archetype === 'greenhouse' && !parched) {
+    if (!ctx) return;
     box(ctx, P, u + 0.14, v + 0.18, u + 0.86, v + 0.82, z, z + 0.9, '#b6e2e8', {
       south: 'rgba(176,229,235,0.85)',
       east: 'rgba(130,196,208,0.85)',
@@ -1110,12 +1320,15 @@ function drawFarmLot(ctx, P, u, v, z, lot, season) {
     return;
   }
 
-  const stripeCol = parched ? '#998258' : season === 'autumn' ? '#ad8632' : shade(soilCol, 0.85);
-  for (let i = 0; i < 4; i++) {
-    const off = 0.16 + i * 0.2;
-    line3(ctx, P, [u + 0.12, v + off, z + 0.03], [u + 0.88, v + off, z + 0.03], stripeCol, 2.7);
-    line3(ctx,P,[u+0.12,v+off,z+0.12],[u+0.88,v+off,z+0.12],shade(soilCol,1.3),1);
+  if (gCtx) {
+    const stripeCol = parched ? '#998258' : season === 'autumn' ? '#ad8632' : shade(soilCol, 0.85);
+    for (let i = 0; i < 4; i++) {
+      const off = 0.16 + i * 0.2;
+      line3(gCtx, gP, [u + 0.12, v + off, z + 0.03], [u + 0.88, v + off, z + 0.03], stripeCol, 2.7);
+      line3(gCtx, gP, [u + 0.12, v + off, z + 0.12], [u + 0.88, v + off, z + 0.12], shade(soilCol, 1.3), 1);
+    }
   }
+  if (!ctx) return;
   if (lot.agrivoltaics && !parched) {
     // Elevated agrivoltaic solar canopies shading crop rows below
     for (const [pu, pv] of [[0.2, 0.24], [0.8, 0.24], [0.2, 0.72], [0.8, 0.72]]) {
