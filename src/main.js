@@ -10,7 +10,7 @@ import { PinLayer } from './ui/pinLayer.js';
 import { HeadlineLayer } from './ui/headlineLayer.js';
 import { computeVitality, formatMonth } from './sim/state.js';
 import { computeCashflowBreakdown, getMeterFactors } from './sim/metrics.js';
-import { auditRoads } from './sim/town.js';
+import { auditRoads, evolveTown } from './sim/town.js';
 import { getAmbientSummary, syncAgentCounts, syncResidentWalkers } from './sim/agents.js';
 import { getResidentAtTile, getResidentById } from './sim/residents.js';
 
@@ -359,9 +359,7 @@ function frame(now) {
   const dt = Math.min(0.1, (now - lastTime) / 1000);
   lastTime = now;
   engine.tickVisual(dt);
-  if (!streetView?.isOpaque()) {
-    renderer.render(engine.town, engine.agents, engine.state, dt);
-  }
+  renderer.render(engine.town, engine.agents, engine.state, dt);
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
@@ -414,6 +412,8 @@ window.__AS = {
   openStreetBuilding: (u, v) => openStreetBuilding(u, v),
   closeStreet: () => streetView.close(),
   streetState: () => streetView.getState(),
+  cameraState: () => renderer.cameraState(),
+  renderStats: () => renderer.renderStats(),
   hasResidentNews: (id) => engine.hasResidentNews(id),
   projectTile: (u, v) => renderer.projectTile(u, v, engine.town),
   lastImpact: () => (lastImpact ? { deltas: { ...lastImpact.deltas }, source: lastImpact.source } : null),
@@ -428,6 +428,13 @@ window.__AS = {
   choose: (optionId, pinId) => engine.chooseOption(optionId, pinId),
   setDaylight: (sunnyOnly = true) => {
     renderer.autoDayCycle = !sunnyOnly;
+  },
+  setFlag: (flag, val = true) => {
+    if (val) engine.state.flags[flag] = true;
+    else delete engine.state.flags[flag];
+    evolveTown(engine.town, engine.state, { isInit: true });
+    renderer.landKey = '';
+    hud.update(engine.state, engine.speed);
   },
   roadAudit: (stage = null) => auditRoads(engine.town, stage),
   snapshot: () => ({

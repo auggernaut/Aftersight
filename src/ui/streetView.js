@@ -1,10 +1,11 @@
-/* Street-level view controller, DOM chrome, transitions & zoom-out gestures.
- * Manages enter/exit dive-in + cross-fade with TownRenderer, pauses sim clock,
- * hides map overlays while active, and renders compact bottom info panels.
+/* Street-level HTML overlay controller & exit gestures.
+ * Coordinates the continuous 3D camera swoop in TownRenderer, pauses the sim clock,
+ * fades in/out the minimal "← Town" button and compact bottom card, and handles
+ * wheel-out, Escape, Back button, and two-finger pinch-in exits.
  */
 
 import { formatMonth } from '../sim/state.js';
-import { StreetViewRenderer } from '../render/streetView.js';
+import { swallowGhostClick } from '../render/renderer.js';
 
 const STATUS_META = {
   thriving: { label: 'Thriving', tone: 'thriving' },
@@ -13,11 +14,7 @@ const STATUS_META = {
   left: { label: 'Left town', tone: 'left' },
 };
 
-const ENTER_ZOOM_S = 0.48;
-const ENTER_FADE_DELAY_MS = 200;
-const ENTER_TOTAL_MS = 500;
-const EXIT_RESTORE_S = 0.38;
-const EXIT_TOTAL_MS = 390;
+const FLIGHT_DURATION_S = 0.7;
 
 export class StreetViewController {
   constructor({ mapRenderer, onOpen, onClose } = {}) {
@@ -27,20 +24,14 @@ export class StreetViewController {
 
     this.appEl = document.getElementById('app');
     this.host = document.getElementById('streetView');
-    this.canvas = document.getElementById('streetCanvas');
     this.backBtn = document.getElementById('streetBack');
     this.infoEl = document.getElementById('streetInfo');
-    this.renderer = this.canvas ? new StreetViewRenderer(this.canvas) : null;
 
     this.phase = 'closed'; // 'closed' | 'entering' | 'open' | 'exiting'
     this.kind = null; // 'resident' | 'building' | null
     this.activeResidentId = null;
     this.activeU = null;
     this.activeV = null;
-    this.savedCamera = null;
-    this.rafId = 0;
-    this.lastFrameTime = 0;
-    this.timers = [];
     this.reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 
     // Pinch gesture tracking (TouchEvents + PointerEvents fallback)
@@ -63,7 +54,8 @@ export class StreetViewController {
   }
 
   isOpaque() {
-    return this.phase === 'open';
+    // 3D canvas always stays visible underneath the minimal HTML overlay
+    return false;
   }
 
   isResidentOpen(residentId) {
@@ -81,46 +73,8 @@ export class StreetViewController {
     };
   }
 
-  clearTimers() {
-    for (const id of this.timers) {
-      clearTimeout(id);
-    }
-    this.timers.length = 0;
-  }
-
-  schedule(fn, ms) {
-    const id = setTimeout(() => {
-      const idx = this.timers.indexOf(id);
-      if (idx >= 0) this.timers.splice(idx, 1);
-      fn();
-    }, ms);
-    this.timers.push(id);
-    return id;
-  }
-
-  startLoop() {
-    if (this.rafId || !this.renderer) return;
-    this.lastFrameTime = performance.now();
-    const tick = (now) => {
-      this.rafId = 0;
-      if (this.phase === 'closed') return;
-      const dt = Math.min(0.08, Math.max(0, (now - this.lastFrameTime) / 1000));
-      this.lastFrameTime = now;
-      this.renderer.render(dt);
-      this.rafId = requestAnimationFrame(tick);
-    };
-    this.rafId = requestAnimationFrame(tick);
-  }
-
-  stopLoop() {
-    if (this.rafId) {
-      cancelAnimationFrame(this.rafId);
-      this.rafId = 0;
-    }
-  }
-
   openResident(resident, state, town, walkerWorldPos = null) {
-    if (!resident || !this.host || !this.renderer) return;
+    if (!resident || !this.host) return;
     const tile = town?.get(resident.u, resident.v) || null;
     const worldU = walkerWorldPos ? walkerWorldPos.u : resident.u + 0.5;
     const worldV = walkerWorldPos ? walkerWorldPos.v : resident.v + 0.5;
@@ -142,12 +96,9 @@ export class StreetViewController {
   }
 
   openBuilding(u, v, state, town) {
-    if (!this.host || !this.renderer || !town) return;
+    if (!this.host || !town) return;
     const tile = town.get(u, v);
     if (!tile || !tile.lot) return;
-    const worldU = u + 0.5;
-    const worldV = v + 0.5;
-    const worldZ = tile.elev + 0.4;
 
     this.enter({
       kind: 'building',
@@ -158,20 +109,14 @@ export class StreetViewController {
       id: null,
       u,
       v,
-      worldU,
-      worldV,
-      worldZ,
+      worldU: u + 0.5,
+      worldV: v + 0.5,
+      worldZ: tile.elev + 0.4,
     });
   }
 
   enter(cfg) {
-    this.clearTimers();
     this.resetPinchState();
-
-    // Preserve pre-entry camera state if entering from closed or from a mid-exit restore
-    if (!this.savedCamera) {
-      this.savedCamera = this.mapRenderer ? this.mapRenderer.getCameraState() : null;
-    }
 
     this.kind = cfg.kind;
     this.activeResidentId = cfg.id;
@@ -188,7 +133,6 @@ export class StreetViewController {
       this.appEl.classList.add('street-view-active');
     }
 
-    // Populate DOM info panel before measuring safeBottom
     this.renderInfo(cfg);
     this.host.dataset.kind = cfg.kind;
     if (cfg.kind === 'resident' && cfg.resident) {
@@ -201,82 +145,49 @@ export class StreetViewController {
       this.host.setAttribute('aria-label', `${cfg.tile?.lot?.label || 'Building'} street view`);
     }
 
-    // Prepare overlay (still opacity 0 until cross-fade begins)
-    this.host.classList.remove('hidden', 'is-exiting');
-    this.host.classList.remove('is-visible');
-
-    const measuredSafeBottom = this.measureSafeBottom(cfg.kind);
-    this.renderer.setScene(
-      {
-        kind: cfg.kind,
-        resident: cfg.resident,
-        tile: cfg.tile,
-        state: cfg.state,
-        town: cfg.town,
-      },
-      measuredSafeBottom,
-    );
-    this.renderer.resize();
+    // Show container at opacity 0; fade in smoothly as the 3D camera approaches landing
+    this.host.classList.remove('hidden', 'is-exiting', 'is-visible');
 
     const instant = this.reducedMotion.matches;
-    if (this.mapRenderer) {
-      this.mapRenderer.zoomToWorldPoint(cfg.worldU, cfg.worldV, cfg.worldZ, {
-        duration: instant ? 0 : ENTER_ZOOM_S,
-      });
-    }
-
     const reveal = () => {
-      if (this.phase !== 'entering') return;
-      this.renderer.setSafeBottom(this.measureSafeBottom(cfg.kind));
-      this.renderer.resize();
-      this.renderer.render(0);
-      this.startLoop();
-      // Force layout before adding is-visible so CSS opacity transition always triggers
+      if (this.phase !== 'entering' && this.phase !== 'open') return;
       void this.host.offsetWidth;
       this.host.classList.add('is-visible');
     };
-
     const finishEnter = () => {
       if (this.phase !== 'entering') return;
       this.phase = 'open';
-      this.renderer.setSafeBottom(this.measureSafeBottom(cfg.kind));
+      this.host.classList.add('is-visible');
     };
 
-    if (instant) {
+    if (this.mapRenderer) {
+      this.mapRenderer.flyToStreet(cfg, {
+        duration: instant ? 0 : FLIGHT_DURATION_S,
+        onMid: reveal,
+        onDone: finishEnter,
+      });
+    } else {
       reveal();
       finishEnter();
-    } else {
-      this.schedule(reveal, ENTER_FADE_DELAY_MS);
-      this.schedule(finishEnter, ENTER_TOTAL_MS);
     }
   }
 
   close() {
     if (this.phase === 'closed' || this.phase === 'exiting') return;
-    this.clearTimers();
     this.resetPinchState();
     this.phase = 'exiting';
 
-    const instant = this.reducedMotion.matches;
+    // Fade out overlay chrome immediately as the camera lifts off
     this.host.classList.remove('is-visible');
     this.host.classList.add('is-exiting');
 
-    const saved = this.savedCamera;
-    if (this.mapRenderer && saved) {
-      this.mapRenderer.restoreCameraState(saved, {
-        duration: instant ? 0 : EXIT_RESTORE_S,
-      });
-    }
-
     const finishExit = () => {
       if (this.phase !== 'exiting') return;
-      this.stopLoop();
       this.phase = 'closed';
       this.kind = null;
       this.activeResidentId = null;
       this.activeU = null;
       this.activeV = null;
-      this.savedCamera = null;
       this.host.classList.add('hidden');
       this.host.classList.remove('is-visible', 'is-exiting');
       delete this.host.dataset.kind;
@@ -292,24 +203,25 @@ export class StreetViewController {
       this.onClose();
     };
 
-    if (instant) {
-      finishExit();
+    const instant = this.reducedMotion.matches;
+    if (this.mapRenderer) {
+      this.mapRenderer.flyBackToTown({
+        duration: instant ? 0 : FLIGHT_DURATION_S,
+        onDone: finishExit,
+      });
     } else {
-      this.schedule(finishExit, EXIT_TOTAL_MS);
+      finishExit();
     }
   }
 
   closeImmediate() {
     if (this.phase === 'closed') return;
-    this.clearTimers();
-    this.stopLoop();
     this.resetPinchState();
     this.phase = 'closed';
     this.kind = null;
     this.activeResidentId = null;
     this.activeU = null;
     this.activeV = null;
-    this.savedCamera = null;
     if (this.host) {
       this.host.classList.add('hidden');
       this.host.classList.remove('is-visible', 'is-exiting');
@@ -329,20 +241,7 @@ export class StreetViewController {
   }
 
   handleResize() {
-    if (!this.isActive() || !this.renderer) return;
-    this.renderer.setSafeBottom(this.measureSafeBottom(this.kind));
-    this.renderer.resize();
-  }
-
-  measureSafeBottom(kind) {
-    if (!this.infoEl) return kind === 'resident' ? 230 : 96;
-    const rect = this.infoEl.getBoundingClientRect();
-    const isPhone = window.innerWidth < 640;
-    const pad = isPhone ? 12 : 24;
-    if (rect.height > 10) {
-      return Math.round(rect.height + pad);
-    }
-    return kind === 'resident' ? (isPhone ? 245 : 205) : 96;
+    // 3D canvas handles resize directly
   }
 
   renderInfo(cfg) {
@@ -416,46 +315,75 @@ export class StreetViewController {
     this.ptrPinchStartZoom = 1;
   }
 
+  _getZoom() {
+    return this.mapRenderer ? this.mapRenderer.getStreetZoom() : 1;
+  }
+
+  _setZoom(z) {
+    if (this.mapRenderer) this.mapRenderer.setStreetZoom(z);
+  }
+
   bindEvents() {
     if (!this.host) return;
 
     if (this.backBtn) {
+      let backPtrId = null;
+      this.backBtn.addEventListener('pointerdown', (e) => {
+        if (this.phase !== 'open') return;
+        e.stopPropagation();
+        backPtrId = e.pointerId;
+      });
+      this.backBtn.addEventListener('pointerup', (e) => {
+        if (backPtrId !== e.pointerId) return;
+        backPtrId = null;
+        e.stopPropagation();
+        if (this.phase === 'open') {
+          swallowGhostClick(e.clientX, e.clientY);
+          this.close();
+        }
+      });
+      this.backBtn.addEventListener('pointercancel', () => {
+        backPtrId = null;
+      });
       this.backBtn.addEventListener('click', (e) => {
         e.stopPropagation();
-        this.close();
+        e.preventDefault();
+        if (this.phase === 'open') {
+          swallowGhostClick(e.clientX, e.clientY);
+          this.close();
+        }
       });
     }
 
     document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && this.isOpen()) {
+      if (e.key === 'Escape' && this.phase === 'open') {
         e.preventDefault();
         this.close();
       }
     });
 
-    // Desktop wheel: scroll-out exits back to town; scroll-in gently zooms inside street view
+    // Desktop wheel: scroll-out exits back to town; scroll-in nudges slightly closer without exiting
     this.host.addEventListener(
       'wheel',
       (e) => {
-        if (!this.isOpen()) return;
+        if (this.phase !== 'open') return;
         e.preventDefault();
         e.stopPropagation();
         if (e.deltaY > 0) {
-          const cur = this.renderer.getTargetZoom();
+          const cur = this._getZoom();
           if (cur > 1.04) {
-            this.renderer.setTargetZoom(Math.max(1, cur - 0.14));
+            this._setZoom(Math.max(1, cur - 0.14));
           } else {
             this.close();
           }
         } else if (e.deltaY < 0) {
-          const cur = this.renderer.getTargetZoom();
-          this.renderer.setTargetZoom(Math.min(1.28, cur + 0.08));
+          const cur = this._getZoom();
+          this._setZoom(Math.min(1.28, cur + 0.08));
         }
       },
       { passive: false },
     );
 
-    // Prevent Safari/iOS page pinch zoom
     const preventGesture = (e) => {
       if (this.isActive()) e.preventDefault();
     };
@@ -463,18 +391,18 @@ export class StreetViewController {
     this.host.addEventListener('gesturechange', preventGesture, { passive: false });
     this.host.addEventListener('gestureend', preventGesture, { passive: false });
 
-    // TouchEvents pinch handling (works on phones & CDP Input.dispatchTouchEvent / synthetic TouchEvents)
+    // TouchEvents pinch handling (phones & CDP Input.dispatchTouchEvent)
     this.host.addEventListener(
       'touchstart',
       (e) => {
-        if (!this.isActive()) return;
+        if (this.phase !== 'open') return;
         if (e.touches.length >= 2) {
           e.preventDefault();
           this.activeTouchPinch = true;
           const t0 = e.touches[0];
           const t1 = e.touches[1];
           this.touchPinchStartDist = Math.hypot(t0.clientX - t1.clientX, t0.clientY - t1.clientY);
-          this.touchPinchStartZoom = this.renderer.getTargetZoom();
+          this.touchPinchStartZoom = this._getZoom();
         }
       },
       { passive: false },
@@ -483,7 +411,7 @@ export class StreetViewController {
     this.host.addEventListener(
       'touchmove',
       (e) => {
-        if (!this.isActive()) return;
+        if (this.phase !== 'open') return;
         if (e.touches.length >= 2) {
           e.preventDefault();
           const t0 = e.touches[0];
@@ -492,23 +420,19 @@ export class StreetViewController {
           if (!this.activeTouchPinch || this.touchPinchStartDist <= 0) {
             this.activeTouchPinch = true;
             this.touchPinchStartDist = dist;
-            this.touchPinchStartZoom = this.renderer.getTargetZoom();
+            this.touchPinchStartZoom = this._getZoom();
             return;
           }
           const ratio = dist / Math.max(1, this.touchPinchStartDist);
           const nextZoom = this.touchPinchStartZoom * ratio;
           if (
-            this.isOpen() &&
-            (nextZoom < 0.9 || (this.touchPinchStartZoom <= 1.03 && (ratio < 0.86 || this.touchPinchStartDist - dist > 22)))
+            nextZoom < 0.9 ||
+            (this.touchPinchStartZoom <= 1.03 && (ratio < 0.86 || this.touchPinchStartDist - dist > 22))
           ) {
             this.close();
             return;
           }
-          if (ratio > 1) {
-            this.renderer.setTargetZoom(Math.min(1.28, nextZoom));
-          } else {
-            this.renderer.setTargetZoom(Math.max(1, nextZoom));
-          }
+          this._setZoom(ratio > 1 ? Math.min(1.28, nextZoom) : Math.max(1, nextZoom));
         }
       },
       { passive: false },
@@ -523,19 +447,19 @@ export class StreetViewController {
     this.host.addEventListener('touchend', endTouch, { passive: true });
     this.host.addEventListener('touchcancel', endTouch, { passive: true });
 
-    // PointerEvent 2-finger pinch fallback (if PointerEvents are dispatched without TouchEvents)
+    // PointerEvent 2-finger pinch fallback
     this.host.addEventListener('pointerdown', (e) => {
-      if (!this.isActive()) return;
+      if (this.phase !== 'open') return;
       this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
       if (this.pointers.size === 2 && !this.activeTouchPinch) {
         const pts = [...this.pointers.values()];
         this.ptrPinchStartDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
-        this.ptrPinchStartZoom = this.renderer.getTargetZoom();
+        this.ptrPinchStartZoom = this._getZoom();
       }
     });
 
     this.host.addEventListener('pointermove', (e) => {
-      if (!this.isActive() || !this.pointers.has(e.pointerId)) return;
+      if (this.phase !== 'open' || !this.pointers.has(e.pointerId)) return;
       this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
       if (this.pointers.size === 2 && !this.activeTouchPinch && this.ptrPinchStartDist > 0) {
         const pts = [...this.pointers.values()];
@@ -543,13 +467,13 @@ export class StreetViewController {
         const ratio = dist / Math.max(1, this.ptrPinchStartDist);
         const nextZoom = this.ptrPinchStartZoom * ratio;
         if (
-          this.isOpen() &&
-          (nextZoom < 0.9 || (this.ptrPinchStartZoom <= 1.03 && (ratio < 0.86 || this.ptrPinchStartDist - dist > 22)))
+          nextZoom < 0.9 ||
+          (this.ptrPinchStartZoom <= 1.03 && (ratio < 0.86 || this.ptrPinchStartDist - dist > 22))
         ) {
           this.close();
           return;
         }
-        this.renderer.setTargetZoom(ratio > 1 ? Math.min(1.28, nextZoom) : Math.max(1, nextZoom));
+        this._setZoom(ratio > 1 ? Math.min(1.28, nextZoom) : Math.max(1, nextZoom));
       }
     });
 
