@@ -5,6 +5,7 @@ import { HudView } from './ui/hud.js';
 import { CardView } from './ui/cardView.js';
 import { MeterPanel } from './ui/meterPanel.js';
 import { ResidentCard } from './ui/residentCard.js';
+import { StreetViewController } from './ui/streetView.js';
 import { PinLayer } from './ui/pinLayer.js';
 import { HeadlineLayer } from './ui/headlineLayer.js';
 import { computeVitality, formatMonth } from './sim/state.js';
@@ -24,6 +25,7 @@ let hud;
 let cardView;
 let meterPanel;
 let residentCard;
+let streetView;
 let pinLayer;
 let headlineLayer;
 let engine;
@@ -33,7 +35,8 @@ headlineLayer = new HeadlineLayer({
   onHeadlineEnd: (item) => {
     if (
       item?.residentId &&
-      (!residentCard?.isOpen() || residentCard.activeResidentId !== item.residentId)
+      (!residentCard?.isOpen() || residentCard.activeResidentId !== item.residentId) &&
+      !streetView?.isResidentOpen(item.residentId)
     ) {
       engine?.markResidentNews(item.residentId);
     }
@@ -53,15 +56,26 @@ residentCard = new ResidentCard({
   },
 });
 
-function openResidentCard(residentOrId, anchorPos = null) {
-  const resident =
-    typeof residentOrId === 'string'
-      ? getResidentById(engine.state, residentOrId)
-      : residentOrId;
-  if (!resident) return;
+function isStreetViewableLot(tile) {
+  if (!tile || tile.kind !== 'lot' || !tile.lot) return false;
+  const lot = tile.lot;
+  // Unbuilt empty residential/commercial meadow parcels keep the map tooltip
+  if (
+    (lot.role === 'residential' || lot.role === 'commercial') &&
+    lot.condition === 'empty' &&
+    lot.phase !== 'constructing'
+  ) {
+    return false;
+  }
+  return true;
+}
 
+function dismissOverlaysForStreet() {
   if (meterPanel.isOpen()) {
     meterPanel.close();
+  }
+  if (residentCard.isOpen()) {
+    residentCard.close();
   }
   if (engine.openPinId) {
     engine.closePin('dismiss');
@@ -69,17 +83,38 @@ function openResidentCard(residentOrId, anchorPos = null) {
   hud.showLotTip(null);
   headlineLayer.clearInspect();
   hud.menuPopover.classList.add('hidden');
-  engine.clearResidentNews(resident.id);
-  engine.setResidentCardOpen(true);
+}
 
-  const pos = anchorPos || renderer.getResidentScreenPos(resident.id);
-  residentCard.open(resident, engine.state, pos);
+function openStreetResident(residentOrId) {
+  const resident =
+    typeof residentOrId === 'string'
+      ? getResidentById(engine.state, residentOrId)
+      : residentOrId;
+  if (!resident || !streetView) return;
+
+  dismissOverlaysForStreet();
+  engine.clearResidentNews(resident.id);
+  const walker = (engine.agents?.residentWalkers || []).find((w) => w.id === resident.id);
+  const walkerPos = walker ? { u: walker.u, v: walker.v } : null;
+  streetView.openResident(resident, engine.state, engine.town, walkerPos);
+}
+
+function openStreetBuilding(u, v) {
+  if (!streetView || !engine?.town) return;
+  const tile = engine.town.get(u, v);
+  if (!tile || !tile.lot) return;
+
+  dismissOverlaysForStreet();
+  streetView.openBuilding(u, v, engine.state, engine.town);
 }
 
 function toggleMeterPanel(metricKey, anchorEl = null) {
   if (meterPanel.isOpen() && meterPanel.activeMetric === metricKey) {
     meterPanel.close();
     return;
+  }
+  if (streetView?.isActive()) {
+    streetView.closeImmediate();
   }
   if (residentCard.isOpen()) {
     residentCard.close();
@@ -102,6 +137,7 @@ hud = new HudView({
   onToggleDayCycle: () => renderer.toggleDayCycle(),
   onSelectMetric: (key, el) => toggleMeterPanel(key, el),
   onNewGame: () => {
+    streetView?.closeImmediate();
     meterPanel.close();
     residentCard.close();
     engine.clearSave();
@@ -152,10 +188,13 @@ renderer = new TownRenderer(canvas, {
   onTapHeadline: () => {
     headlineLayer.dismissActive();
   },
-  onTapWalker: (residentId, cx, cy) => {
-    openResidentCard(residentId, renderer.getResidentScreenPos(residentId) || { x: cx, y: cy });
+  onTapWalker: (residentId) => {
+    openStreetResident(residentId);
   },
   onTapTile: (u, v, cx, cy) => {
+    if (streetView?.isActive()) {
+      return;
+    }
     if (residentCard.isOpen()) {
       residentCard.close();
       return;
@@ -174,12 +213,16 @@ renderer = new TownRenderer(canvas, {
       return;
     }
     const resident = getResidentAtTile(engine.state, u, v);
-    if (resident) {
-      openResidentCard(resident, { x: cx, y: cy });
+    if (resident && resident.status === 'left') {
+      openStreetResident(resident);
+      return;
+    }
+    const tile = engine.town.get(u, v);
+    if (isStreetViewableLot(tile)) {
+      openStreetBuilding(u, v);
       return;
     }
     headlineLayer.clearInspect();
-    const tile = engine.town.get(u, v);
     hud.showLotTip(tile, cx, cy);
   },
   onFrameProject: (P, town) => {
@@ -199,6 +242,16 @@ renderer = new TownRenderer(canvas, {
         cardView.updateLeader(pos.x, pos.y, openPin.kind);
       }
     }
+  },
+});
+
+streetView = new StreetViewController({
+  mapRenderer: renderer,
+  onOpen: () => {
+    engine?.setStreetViewOpen(true);
+  },
+  onClose: () => {
+    engine?.setStreetViewOpen(false);
   },
 });
 
@@ -270,6 +323,7 @@ window.addEventListener('resize', () => {
   if (residentCard.isOpen()) {
     residentCard.position();
   }
+  streetView?.handleResize();
 });
 
 if (engine.hasSavedGame()) {
@@ -278,6 +332,7 @@ if (engine.hasSavedGame()) {
 }
 
 function enterGame(continueSave) {
+  streetView?.closeImmediate();
   meterPanel.close();
   residentCard.close();
   titleScreen.classList.add('hidden');
@@ -304,7 +359,9 @@ function frame(now) {
   const dt = Math.min(0.1, (now - lastTime) / 1000);
   lastTime = now;
   engine.tickVisual(dt);
-  renderer.render(engine.town, engine.agents, engine.state, dt);
+  if (!streetView?.isOpaque()) {
+    renderer.render(engine.town, engine.agents, engine.state, dt);
+  }
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
@@ -319,7 +376,9 @@ window.__AS = {
   cardView,
   meterPanel,
   residentCard,
+  streetView,
   startNew: (seed = 202603) => {
+    streetView?.closeImmediate();
     meterPanel.close();
     residentCard.close();
     titleScreen.classList.add('hidden');
@@ -349,8 +408,12 @@ window.__AS = {
     }
     return getAmbientSummary(engine.agents);
   },
-  openResident: (id) => openResidentCard(id),
-  closeResident: () => residentCard.close(),
+  openResident: (id) => openStreetResident(id),
+  closeResident: () => streetView.close(),
+  openStreetResident: (id) => openStreetResident(id),
+  openStreetBuilding: (u, v) => openStreetBuilding(u, v),
+  closeStreet: () => streetView.close(),
+  streetState: () => streetView.getState(),
   hasResidentNews: (id) => engine.hasResidentNews(id),
   projectTile: (u, v) => renderer.projectTile(u, v, engine.town),
   lastImpact: () => (lastImpact ? { deltas: { ...lastImpact.deltas }, source: lastImpact.source } : null),
@@ -385,6 +448,8 @@ window.__AS = {
     openPinId: engine.openPinId,
     meterPanelOpen: engine.meterPanelOpen,
     residentCardOpen: engine.residentCardOpen,
+    streetViewOpen: engine.streetViewOpen,
+    streetView: streetView.getState(),
     residentWalkerCount: (engine.agents.residentWalkers || []).length,
     meterHistoryCount: (engine.state.meterHistory || []).length,
     impactLogCount: (engine.state.impactLog || []).length,

@@ -70,6 +70,7 @@ export class GameEngine {
     this.openPinId = null;
     this.meterPanelOpen = false;
     this.residentCardOpen = false;
+    this.streetViewOpen = false;
     this.residentNews = new Set();
 
     this.state = createInitialState();
@@ -133,6 +134,7 @@ export class GameEngine {
     this.openPinId = null;
     this.meterPanelOpen = false;
     this.residentCardOpen = false;
+    this.streetViewOpen = false;
     this.residentNews.clear();
     this.state = createInitialState(seed);
     this.town = createTown(this.state.seed);
@@ -210,6 +212,7 @@ export class GameEngine {
       this.openPinId = null;
       this.meterPanelOpen = false;
       this.residentCardOpen = false;
+      this.streetViewOpen = false;
       this.residentNews.clear();
       this.state = parsed;
       this.town = createTown(this.state.seed || 202603);
@@ -256,6 +259,13 @@ export class GameEngine {
     }
   }
 
+  setStreetViewOpen(open) {
+    this.streetViewOpen = Boolean(open);
+    if (this.streetViewOpen) {
+      this.monthAccumulator = 0;
+    }
+  }
+
   markResidentNews(residentId) {
     if (residentId) this.residentNews.add(residentId);
   }
@@ -269,16 +279,36 @@ export class GameEngine {
   }
 
   isClockPaused() {
-    return !this.running || this.speed === 0 || Boolean(this.openPinId) || this.meterPanelOpen || this.residentCardOpen;
+    return (
+      !this.running ||
+      this.speed === 0 ||
+      Boolean(this.openPinId) ||
+      this.meterPanelOpen ||
+      this.residentCardOpen ||
+      this.streetViewOpen
+    );
   }
 
   tickVisual(dt) {
-    const clockPaused = this.running && (this.speed === 0 || Boolean(this.openPinId) || this.meterPanelOpen || this.residentCardOpen);
+    const clockPaused =
+      this.running &&
+      (this.speed === 0 ||
+        Boolean(this.openPinId) ||
+        this.meterPanelOpen ||
+        this.residentCardOpen ||
+        this.streetViewOpen);
     const agentSpeedMult = this.speed === 2 ? 1.45 : 1;
     stepAgents(this.agents, this.town, this.state, dt, { paused: clockPaused, speedMult: agentSpeedMult });
 
-    // Sim keeps running while pins sit on the map; pause while a choice sheet, meter panel, or resident card is open
-    if (!this.running || this.speed === 0 || this.openPinId || this.meterPanelOpen || this.residentCardOpen) {
+    // Sim keeps running while pins sit on the map; pause while a choice sheet, meter panel, resident card, or street view is open
+    if (
+      !this.running ||
+      this.speed === 0 ||
+      this.openPinId ||
+      this.meterPanelOpen ||
+      this.residentCardOpen ||
+      this.streetViewOpen
+    ) {
       return;
     }
 
@@ -288,7 +318,7 @@ export class GameEngine {
     while (this.monthAccumulator >= BASE_MONTH_SECONDS) {
       this.monthAccumulator -= BASE_MONTH_SECONDS;
       this.advanceOneMonth();
-      if (this.openPinId || this.meterPanelOpen || this.residentCardOpen) {
+      if (this.openPinId || this.meterPanelOpen || this.residentCardOpen || this.streetViewOpen) {
         this.monthAccumulator = 0;
         break;
       }

@@ -680,47 +680,138 @@ async function run() {
     }
     assert(movedWalkers >= 4, `Expected resident walkers to move while unpaused, only ${movedWalkers}/6 moved`);
 
-    // Clicking a walker's screen position opens the resident card with the right name; pauses clock; closing resumes
+    // Clicking a walker's screen position enters resident street view; pauses clock; wheel-out returns & restores camera zoom
     const targetWalker = walkersT1.find((w) => w.id === 'dale') || walkersT1[0];
+    const preWalkerZoom = await page.evaluate(() => window.__AS.renderer.zoom);
     await page.mouse.click(targetWalker.x, targetWalker.y);
-    await page.waitForSelector('#residentPanel:not(.hidden)', { state: 'visible', timeout: 2000 });
-    const cardOpenInfo = await page.evaluate(() => {
-      const panel = document.getElementById('residentPanel');
+    await page.waitForFunction(() => {
+      const s = window.__AS.streetState();
+      return s.open && !s.transitioning;
+    }, null, { timeout: 2500 });
+    const streetResInfo = await page.evaluate(() => {
+      const view = document.getElementById('streetView');
+      const info = document.getElementById('streetInfo');
+      const backRect = document.getElementById('streetBack').getBoundingClientRect();
+      const st = window.__AS.streetState();
+      const snap = window.__AS.snapshot();
       return {
-        residentId: panel.dataset.residentId,
-        layout: panel.dataset.layout,
-        name: panel.querySelector('.resident-name')?.textContent?.trim() || '',
-        role: panel.querySelector('.resident-role')?.textContent?.trim() || '',
-        status: panel.querySelector('.resident-status')?.textContent?.trim() || '',
-        situation: panel.querySelector('.resident-situation')?.textContent?.trim() || '',
-        residentCardOpen: window.__AS.engine.residentCardOpen,
+        streetState: st,
+        snapStreetOpen: snap.streetViewOpen,
+        residentId: view.dataset.residentId,
+        name: info.querySelector('.resident-name')?.textContent?.trim() || '',
+        role: info.querySelector('.resident-role')?.textContent?.trim() || '',
+        status: info.querySelector('.resident-status')?.textContent?.trim() || '',
+        situation: info.querySelector('.resident-situation')?.textContent?.trim() || '',
+        backW: backRect.width,
+        backH: backRect.height,
+        streetViewOpen: window.__AS.engine.streetViewOpen,
+        clockPaused: window.__AS.engine.isClockPaused(),
       };
     });
-    assert.strictEqual(cardOpenInfo.residentId, targetWalker.id, `Clicking walker ${targetWalker.id} should open their card, got ${cardOpenInfo.residentId}`);
-    assert.strictEqual(cardOpenInfo.name, targetWalker.name, `Resident card name mismatch: ${cardOpenInfo.name}`);
-    assert.strictEqual(cardOpenInfo.layout, 'popover', 'Desktop resident card should render as a popover');
-    assert.strictEqual(cardOpenInfo.residentCardOpen, true, 'Engine should mark residentCardOpen true');
+    assert.strictEqual(streetResInfo.streetState.kind, 'resident', `Expected resident street view, got ${JSON.stringify(streetResInfo.streetState)}`);
+    assert.strictEqual(streetResInfo.streetState.id, targetWalker.id, `Clicking walker ${targetWalker.id} should open their street view, got ${streetResInfo.streetState.id}`);
+    assert.strictEqual(streetResInfo.name, targetWalker.name, `Resident street view name mismatch: ${streetResInfo.name}`);
+    assert(streetResInfo.role.length > 2 && streetResInfo.status.length > 2 && streetResInfo.situation.length > 5, `Resident street view missing info fields: ${JSON.stringify(streetResInfo)}`);
+    assert(streetResInfo.backW >= 44 && streetResInfo.backH >= 44, `Back button target too small: ${streetResInfo.backW}x${streetResInfo.backH}`);
+    assert.strictEqual(streetResInfo.streetViewOpen, true, 'Engine should mark streetViewOpen true');
+    assert.strictEqual(streetResInfo.snapStreetOpen, true, 'snapshot() must include streetViewOpen: true');
+    assert.strictEqual(streetResInfo.clockPaused, true, 'Sim clock must be paused in street view');
 
-    // Verify clock is paused while resident card is open and resumes when closed
+    // Verify clock is paused while resident street view is open and resumes when closed via mouse wheel-out
     const resPauseMonth0 = await page.evaluate(() => {
       window.__AS.engine.setSpeed(2);
       return window.__AS.engine.state.month;
     });
     await page.waitForTimeout(2100);
     const resPauseMonthOpen = await page.evaluate(() => window.__AS.engine.state.month);
-    assert.strictEqual(resPauseMonthOpen, resPauseMonth0, 'Clock must remain paused while resident card is open');
+    assert.strictEqual(resPauseMonthOpen, resPauseMonth0, 'Clock must remain paused while resident street view is open');
 
-    await page.locator('#residentPanel .resident-close').click();
-    await page.waitForSelector('#residentPanel', { state: 'hidden', timeout: 2000 });
+    // Wheel-out on desktop exits street view and restores pre-entry iso camera zoom
+    await page.mouse.move(640, 360);
+    await page.mouse.wheel(0, 140);
+    await page.waitForFunction(() => {
+      const s = window.__AS.streetState();
+      return !s.open && !s.transitioning;
+    }, null, { timeout: 2500 });
+    const postWheelZoom = await page.evaluate(() => window.__AS.renderer.zoom);
+    assert(
+      Math.abs(postWheelZoom - preWalkerZoom) < 0.01,
+      `Wheel-out must restore pre-entry camera zoom (${preWalkerZoom.toFixed(3)} -> ${postWheelZoom.toFixed(3)})`,
+    );
+
     await page.waitForTimeout(2300);
     const resPauseMonthClosed = await page.evaluate(() => {
       const m = window.__AS.engine.state.month;
       window.__AS.engine.setSpeed(1);
       return m;
     });
-    assert(resPauseMonthClosed > resPauseMonth0, `Clock must resume after closing resident card (${resPauseMonth0} -> ${resPauseMonthClosed})`);
+    assert(resPauseMonthClosed > resPauseMonth0, `Clock must resume after closing resident street view (${resPauseMonth0} -> ${resPauseMonthClosed})`);
 
-    // Emitting a resident headline tracks the walker as they move and stays visible > 5s; dismissing leaves news marker; opening card clears it
+    // Building street view (desktop): real pointer tap on Town Hall (9, 6), wheel-in stays open, Escape restores camera zoom
+    await page.evaluate(() => {
+      window.__AS.startNew(202603);
+      window.__AS.setDaylight(true);
+      window.__AS.renderer.resetCamera();
+      window.__AS.headlineLayer.clear();
+    });
+    await page.waitForTimeout(120);
+    const bldgTarget = await page.evaluate(() => {
+      const pt = window.__AS.projectTile(9, 6);
+      return { x: pt.gx, y: pt.gy, zoom: window.__AS.renderer.zoom };
+    });
+    await page.mouse.click(bldgTarget.x, bldgTarget.y);
+    await page.waitForFunction(() => {
+      const s = window.__AS.streetState();
+      return s.open && !s.transitioning;
+    }, null, { timeout: 2500 });
+    const bldgStreetInfo = await page.evaluate(() => ({
+      state: window.__AS.streetState(),
+      title: document.querySelector('#streetInfo .street-bldg-title')?.textContent?.trim() || '',
+      sub: document.querySelector('#streetInfo .street-bldg-sub')?.textContent?.trim() || '',
+      paused: window.__AS.engine.isClockPaused(),
+    }));
+    assert.strictEqual(bldgStreetInfo.state.kind, 'building', `Expected building street view, got ${JSON.stringify(bldgStreetInfo.state)}`);
+    assert.strictEqual(bldgStreetInfo.state.u, 9, `Expected Town Hall u=9, got ${bldgStreetInfo.state.u}`);
+    assert.strictEqual(bldgStreetInfo.state.v, 6, `Expected Town Hall v=6, got ${bldgStreetInfo.state.v}`);
+    assert(bldgStreetInfo.title.includes('Town Hall'), `Expected Town Hall title, got "${bldgStreetInfo.title}"`);
+    assert(bldgStreetInfo.sub.length > 3, `Expected building caption subtext, got "${bldgStreetInfo.sub}"`);
+    assert.strictEqual(bldgStreetInfo.paused, true, 'Building street view must pause sim clock');
+
+    // Wheel-in inside street view must NOT exit
+    await page.mouse.move(640, 360);
+    await page.mouse.wheel(0, -120);
+    await page.waitForTimeout(180);
+    const stillOpenAfterWheelIn = await page.evaluate(() => window.__AS.streetState().open);
+    assert.strictEqual(stillOpenAfterWheelIn, true, 'Wheel-in inside street view must never exit');
+
+    // Escape exits building street view and restores camera zoom
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => {
+      const s = window.__AS.streetState();
+      return !s.open && !s.transitioning;
+    }, null, { timeout: 2500 });
+    const postBldgZoom = await page.evaluate(() => window.__AS.renderer.zoom);
+    assert(
+      Math.abs(postBldgZoom - bldgTarget.zoom) < 0.01,
+      `Escape from building street view must restore zoom (${bldgTarget.zoom.toFixed(3)} -> ${postBldgZoom.toFixed(3)})`,
+    );
+
+    // Pin tap priority: tapping a map pin opens the pin sheet, NOT street view
+    await page.evaluate(() => {
+      window.__AS.spawnPin('keystone_arrival');
+    });
+    await page.waitForSelector('.map-pin[data-card-id="keystone_arrival"]', { state: 'visible', timeout: 2000 });
+    await page.locator('.map-pin[data-card-id="keystone_arrival"]').click();
+    await page.waitForSelector('#cardHost:not(.hidden)', { state: 'visible', timeout: 2000 });
+    const pinPriorityCheck = await page.evaluate(() => ({
+      openPinId: window.__AS.engine.openPinId,
+      streetOpen: window.__AS.streetState().open,
+    }));
+    assert(pinPriorityCheck.openPinId, 'Tapping a pin must open its pin sheet');
+    assert.strictEqual(pinPriorityCheck.streetOpen, false, 'Tapping a pin must never open street view');
+    await page.evaluate(() => window.__AS.closePin());
+
+    // Emitting a resident headline tracks the walker as they move and stays visible > 5s; dismissing leaves news marker; opening resident street view clears it
     await page.evaluate(() => {
       window.__AS.startNew(202603);
       window.__AS.setDaylight(true);
@@ -770,7 +861,7 @@ async function run() {
     );
     assert(stillVisible5s, 'Resident headline must still be visible after 5 s');
 
-    // Click the headline bubble to dismiss it -> leaves news marker on Dale -> opening Dale's card clears it
+    // Click the headline bubble to dismiss it -> leaves news marker on Dale -> opening Dale's street view clears it
     await page.locator('#headlineLayer .map-headline').click();
     await page.waitForTimeout(320);
     const newsAfterDismiss = await page.evaluate(() => ({
@@ -781,13 +872,19 @@ async function run() {
     assert.strictEqual(newsAfterDismiss.daleNews, true, 'Ending resident headline must leave news marker on walker');
 
     await page.evaluate(() => window.__AS.openResident('dale'));
-    await page.waitForSelector('#residentPanel:not(.hidden)', { state: 'visible', timeout: 2000 });
+    await page.waitForFunction(() => {
+      const s = window.__AS.streetState();
+      return s.open && !s.transitioning;
+    }, null, { timeout: 2500 });
     const newsAfterCard = await page.evaluate(() => window.__AS.residentWalkers().find((w) => w.id === 'dale')?.hasNews);
-    assert.strictEqual(newsAfterCard, false, 'Opening resident card must clear walker news marker');
+    assert.strictEqual(newsAfterCard, false, 'Opening resident street view must clear walker news marker');
     await page.keyboard.press('Escape');
-    await page.waitForSelector('#residentPanel', { state: 'hidden', timeout: 2000 });
+    await page.waitForFunction(() => {
+      const s = window.__AS.streetState();
+      return !s.open && !s.transitioning;
+    }, null, { timeout: 2500 });
 
-    // Tapping a resident's home tile opens the same resident card, including when status === 'left' (no walker)
+    // Tapping a departed resident's home tile opens their street view with Left town status (no walker)
     const leftCheck = await page.evaluate(() => {
       const dale = window.__AS.engine.state.residents.find((r) => r.id === 'dale');
       dale.status = 'left';
@@ -803,15 +900,21 @@ async function run() {
     assert.strictEqual(leftCheck.walkerCount, 5, `Setting a resident to 'left' must remove their walker, got ${leftCheck.walkerCount}`);
     assert.strictEqual(leftCheck.hasDaleWalker, false, 'Resident with status left must have no walker');
     await page.mouse.click(leftCheck.gx, leftCheck.gy);
-    await page.waitForSelector('#residentPanel:not(.hidden)', { state: 'visible', timeout: 2000 });
+    await page.waitForFunction(() => {
+      const s = window.__AS.streetState();
+      return s.open && !s.transitioning;
+    }, null, { timeout: 2500 });
     const leftCardInfo = await page.evaluate(() => ({
-      id: document.getElementById('residentPanel')?.dataset.residentId,
-      statusText: document.querySelector('#residentPanel .resident-status')?.textContent?.trim() || '',
+      id: document.getElementById('streetView')?.dataset.residentId,
+      statusText: document.querySelector('#streetInfo .resident-status')?.textContent?.trim() || '',
     }));
-    assert.strictEqual(leftCardInfo.id, 'dale', 'Tapping home tile of a departed resident must open their card');
-    assert.strictEqual(leftCardInfo.statusText, 'Left town', `Expected Left town status on departed resident card, got "${leftCardInfo.statusText}"`);
-    await page.locator('#residentPanel .resident-close').click();
-    await page.waitForSelector('#residentPanel', { state: 'hidden', timeout: 2000 });
+    assert.strictEqual(leftCardInfo.id, 'dale', 'Tapping home tile of a departed resident must open their street view');
+    assert.strictEqual(leftCardInfo.statusText, 'Left town', `Expected Left town status on departed resident view, got "${leftCardInfo.statusText}"`);
+    await page.locator('#streetBack').click();
+    await page.waitForFunction(() => {
+      const s = window.__AS.streetState();
+      return !s.open && !s.transitioning;
+    }, null, { timeout: 2500 });
 
     // 5a-4. Isometric building occlusion: walkers & vehicles behind buildings are occluded,
     // entities in front are visible, and zoomed-in walker name tags remain above buildings
@@ -2000,31 +2103,109 @@ async function run() {
       const stage = document.getElementById('mapStage');
       const mk = (type, x, y) =>
         new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 14, pointerType: 'touch', clientX: x, clientY: y, isPrimary: true });
+      const preZoom = window.__AS.renderer.zoom;
       stage.dispatchEvent(mk('pointerdown', clearWalker.x, clearWalker.y));
       stage.dispatchEvent(mk('pointerup', clearWalker.x, clearWalker.y));
-      return { id: clearWalker.id, name: clearWalker.name };
+      return { id: clearWalker.id, name: clearWalker.name, preZoom };
     });
-    await mPage.waitForSelector('#residentPanel:not(.hidden)', { state: 'visible', timeout: 2000 });
-    await mPage.waitForTimeout(260);
-    const mResCard = await mPage.evaluate(() => {
-      const panel = document.getElementById('residentPanel');
-      const rect = panel.getBoundingClientRect();
+    await mPage.waitForFunction(() => {
+      const s = window.__AS.streetState();
+      return s.open && !s.transitioning;
+    }, null, { timeout: 2500 });
+    const mResStreet = await mPage.evaluate(() => {
+      const view = document.getElementById('streetView');
+      const info = document.getElementById('streetInfo');
+      const backRect = document.getElementById('streetBack').getBoundingClientRect();
+      const rect = info.getBoundingClientRect();
       return {
-        id: panel.dataset.residentId,
-        layout: panel.dataset.layout,
-        name: panel.querySelector('.resident-name')?.textContent?.trim() || '',
+        state: window.__AS.streetState(),
+        id: view.dataset.residentId,
+        name: info.querySelector('.resident-name')?.textContent?.trim() || '',
         bottom: rect.bottom,
+        top: rect.top,
         vh: window.innerHeight,
-        paused: window.__AS.engine.residentCardOpen,
+        backW: backRect.width,
+        backH: backRect.height,
+        paused: window.__AS.engine.streetViewOpen,
       };
     });
-    assert.strictEqual(mResCard.id, mWalkerTapTarget.id, `Mobile walker tap opened wrong resident: ${mResCard.id} vs ${mWalkerTapTarget.id}`);
-    assert.strictEqual(mResCard.name, mWalkerTapTarget.name, `Mobile resident card name mismatch: ${mResCard.name}`);
-    assert.strictEqual(mResCard.layout, 'sheet', 'Mobile resident card must open as a bottom sheet');
-    assert(Math.abs(mResCard.bottom - mResCard.vh) <= 2, `Mobile resident bottom sheet must sit at viewport bottom (${mResCard.bottom} vs ${mResCard.vh})`);
-    assert.strictEqual(mResCard.paused, true, 'Mobile resident card must pause the clock');
-    await mPage.locator('#residentPanel .resident-close').tap();
-    await mPage.waitForSelector('#residentPanel', { state: 'hidden', timeout: 2000 });
+    assert.strictEqual(mResStreet.state.kind, 'resident', `Mobile walker tap must open resident street view: ${JSON.stringify(mResStreet.state)}`);
+    assert.strictEqual(mResStreet.id, mWalkerTapTarget.id, `Mobile walker tap opened wrong resident: ${mResStreet.id} vs ${mWalkerTapTarget.id}`);
+    assert.strictEqual(mResStreet.name, mWalkerTapTarget.name, `Mobile resident street name mismatch: ${mResStreet.name}`);
+    assert(Math.abs(mResStreet.bottom - mResStreet.vh) <= 2, `Mobile resident info panel must sit at viewport bottom (${mResStreet.bottom} vs ${mResStreet.vh})`);
+    assert(mResStreet.top >= mResStreet.vh * 0.56, `Mobile resident info panel must leave upper ~60% for figure (top=${mResStreet.top} vs vh=${mResStreet.vh})`);
+    assert(mResStreet.backW >= 44 && mResStreet.backH >= 44, `Mobile back button too small: ${mResStreet.backW}x${mResStreet.backH}`);
+    assert.strictEqual(mResStreet.paused, true, 'Mobile resident street view must pause the clock');
+
+    // Back button returns to iso map and restores camera zoom
+    await mPage.locator('#streetBack').tap();
+    await mPage.waitForFunction(() => {
+      const s = window.__AS.streetState();
+      return !s.open && !s.transitioning;
+    }, null, { timeout: 2500 });
+    const mPostResZoom = await mPage.evaluate(() => window.__AS.renderer.zoom);
+    assert(
+      Math.abs(mPostResZoom - mWalkerTapTarget.preZoom) < 0.01,
+      `Mobile back button must restore camera zoom (${mWalkerTapTarget.preZoom.toFixed(3)} -> ${mPostResZoom.toFixed(3)})`,
+    );
+
+    // Mobile building street view (Town Hall at 9, 6) + simulated two-finger pinch-in returns to map
+    const mBldgTap = await mPage.evaluate(() => {
+      window.__AS.headlineLayer.clear();
+      const pt = window.__AS.projectTile(9, 6);
+      const preZoom = window.__AS.renderer.zoom;
+      const stage = document.getElementById('mapStage');
+      const mk = (type, x, y) =>
+        new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 21, pointerType: 'touch', clientX: x, clientY: y, isPrimary: true });
+      stage.dispatchEvent(mk('pointerdown', pt.gx, pt.gy));
+      stage.dispatchEvent(mk('pointerup', pt.gx, pt.gy));
+      return { preZoom };
+    });
+    await mPage.waitForFunction(() => {
+      const s = window.__AS.streetState();
+      return s.open && !s.transitioning;
+    }, null, { timeout: 2500 });
+    const mBldgState = await mPage.evaluate(() => window.__AS.streetState());
+    assert.strictEqual(mBldgState.kind, 'building', `Mobile Town Hall tap must open building street view, got ${JSON.stringify(mBldgState)}`);
+    assert.strictEqual(mBldgState.u, 9);
+    assert.strictEqual(mBldgState.v, 6);
+
+    // Simulate two-finger pinch-in via CDP Input.dispatchTouchEvent -> must exit street view & restore camera zoom
+    const mCdp = await mobileCtx.newCDPSession(mPage);
+    await mCdp.send('Input.dispatchTouchEvent', {
+      type: 'touchStart',
+      touchPoints: [
+        { x: 110, y: 260, id: 1 },
+        { x: 280, y: 260, id: 2 },
+      ],
+    });
+    await mCdp.send('Input.dispatchTouchEvent', {
+      type: 'touchMove',
+      touchPoints: [
+        { x: 145, y: 260, id: 1 },
+        { x: 245, y: 260, id: 2 },
+      ],
+    });
+    await mCdp.send('Input.dispatchTouchEvent', {
+      type: 'touchMove',
+      touchPoints: [
+        { x: 175, y: 260, id: 1 },
+        { x: 215, y: 260, id: 2 },
+      ],
+    });
+    await mCdp.send('Input.dispatchTouchEvent', {
+      type: 'touchEnd',
+      touchPoints: [],
+    });
+    await mPage.waitForFunction(() => {
+      const s = window.__AS.streetState();
+      return !s.open && !s.transitioning;
+    }, null, { timeout: 2500 });
+    const mPostPinchZoom = await mPage.evaluate(() => window.__AS.renderer.zoom);
+    assert(
+      Math.abs(mPostPinchZoom - mBldgTap.preZoom) < 0.01,
+      `Mobile pinch-in must restore camera zoom (${mBldgTap.preZoom.toFixed(3)} -> ${mPostPinchZoom.toFixed(3)})`,
+    );
     await mPage.evaluate(() => window.__AS.renderer.resetCamera());
     await mPage.waitForTimeout(80);
 
@@ -2657,6 +2838,22 @@ async function run() {
     );
     assert(phoneEarlyFps.fps >= 30, `Phone early FPS dropped too low: ${phoneEarlyFps.fps.toFixed(1)}`);
     assert(phoneLateFps.fps >= 30, `Phone late-automation FPS dropped too low: ${phoneLateFps.fps.toFixed(1)}`);
+
+    // Measure 3s FPS in street view on phone (390x664, dpr=2) — must stay >= 50 FPS
+    await fPage.evaluate(() => window.__AS.openStreetResident('dale'));
+    await fPage.waitForFunction(() => {
+      const s = window.__AS.streetState();
+      return s.open && !s.transitioning;
+    }, null, { timeout: 2500 });
+    await fPage.waitForTimeout(150);
+    const phoneStreetFps = await measureFps3s();
+    console.log(`Phone 3s avg FPS in street view (390x664, dpr=2): ${phoneStreetFps.fps.toFixed(1)} fps`);
+    assert(phoneStreetFps.fps >= 50, `Phone street view FPS dropped below 50: ${phoneStreetFps.fps.toFixed(1)}`);
+    await fPage.evaluate(() => window.__AS.closeStreet());
+    await fPage.waitForFunction(() => {
+      const s = window.__AS.streetState();
+      return !s.open && !s.transitioning;
+    }, null, { timeout: 2500 });
 
     await phoneFpsCtx.close();
 
