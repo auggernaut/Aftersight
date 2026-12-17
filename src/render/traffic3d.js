@@ -284,6 +284,7 @@ export class Traffic3D {
 
   update(agents, town, clock, opts = {}) {
     const streetDrift = opts.streetViewActive ? opts.streetClock || 0 : 0;
+    const streetCam = opts.cullNearCamera ? opts.cameraPos : null;
 
     // Reset counts
     const pools = [
@@ -334,6 +335,9 @@ export class Traffic3D {
           u = cu;
           v = cv;
         }
+      }
+      if (streetCam && Math.hypot(u - streetCam.x, v - streetCam.z) < 0.85) {
+        continue;
       }
       const tile = town?.get(Math.floor(u), Math.floor(v));
       const baseY = (tile ? tile.elev : 0) * Z_SCALE + (tile?.kind === 'bridge' ? 0.12 * Z_SCALE : 0.018);
@@ -389,6 +393,9 @@ export class Traffic3D {
             v = cv;
           }
         }
+      }
+      if (streetCam && Math.hypot(u - streetCam.x, v - streetCam.z) < 0.65) {
+        continue;
       }
       const tile = town?.get(Math.floor(u), Math.floor(v));
       const baseY = (tile ? tile.elev : 0) * Z_SCALE + 0.016;

@@ -27,7 +27,7 @@ import { Terrain3D } from './terrain3d.js';
 import { Buildings3D } from './buildings3d.js';
 import { Characters3D } from './characters3d.js';
 import { Traffic3D } from './traffic3d.js';
-import { Z_SCALE, mixColorHex } from './shared3d.js';
+import { Z_SCALE, mixColorHex, sampleWalkSurfaceY } from './shared3d.js';
 
 const TILE_W = 64;
 const TILE_H = 32;
@@ -71,6 +71,8 @@ const _hitPt = new Vector3();
 const _hitPt2 = new Vector3();
 const _padBox = new Box3();
 const _losDir = new Vector3();
+const _downDir = new Vector3(0, -1, 0);
+const _rayOrigin = new Vector3();
 const _fogColor = new Color();
 
 function easeInOutCubic(t) {
@@ -494,12 +496,95 @@ export class TownRenderer {
     return hits.length === 0 || hits[0].distance >= dist - 0.12;
   }
 
+  _getSurfaceColliderMeshes() {
+    const out = [];
+    if (this.terrain3d?.groundMesh) out.push(this.terrain3d.groundMesh);
+    if (this.buildings3d?.lotPadMesh) out.push(this.buildings3d.lotPadMesh);
+    if (this.buildings3d?.quadMeshes?.length) {
+      for (let i = 0; i < this.buildings3d.quadMeshes.length; i++) {
+        out.push(this.buildings3d.quadMeshes[i]);
+      }
+    }
+    return out;
+  }
+
+  /**
+   * Measure the actual rendered ground/sidewalk/plaza/slab height at (x, z) by combining
+   * analytic walkable surface height with a downward raycast against rendered terrain & pad meshes.
+   */
+  _sampleActualSurfaceY(x, z, town) {
+    let y = sampleWalkSurfaceY(x, z, town);
+    const meshes = this._getSurfaceColliderMeshes();
+    if (meshes.length === 0) return y;
+
+    _rayOrigin.set(x, y + 0.52, z);
+    _raycaster.set(_rayOrigin, _downDir);
+    _raycaster.near = 0.01;
+    _raycaster.far = 0.72;
+    const hits = _raycaster.intersectObjects(meshes, false);
+    for (let i = 0; i < hits.length; i++) {
+      const hy = hits[i].point.y;
+      // Ignore tall overhangs/roofs above eye level; capture curbs, plazas, steps, plinths, benches
+      if (hy >= y - 0.05 && hy <= y + 0.34) {
+        if (hy > y) y = hy;
+      }
+    }
+    return y;
+  }
+
+  /**
+   * Check that no near-geometry (slab edges, curbs, benches, plinths, fountain walls, low structures)
+   * sits within ~2 m (~0.42 world units) in front of the camera blocking the lower frame.
+   */
+  _hasNearLowerObstruction(fromPos, toPos, surfaceY) {
+    const meshes = this._getSurfaceColliderMeshes();
+    if (meshes.length === 0) return false;
+
+    const dx = toPos.x - fromPos.x;
+    const dz = toPos.z - fromPos.z;
+    const horizLen = Math.hypot(dx, dz);
+    if (horizLen < 0.1) return false;
+    const fwdX = dx / horizLen;
+    const fwdZ = dz / horizLen;
+    const rightX = -fwdZ;
+    const rightZ = fwdX;
+
+    // Fan across left/center/right and lower-frame pitches (-3 deg to -21 deg) within ~2.3 m
+    const yawOffsets = [-0.26, 0, 0.26];
+    const pitchAngles = [-0.06, -0.2, -0.35];
+    for (let yi = 0; yi < yawOffsets.length; yi++) {
+      const yOff = yawOffsets[yi];
+      const cosY = Math.cos(yOff);
+      const sinY = Math.sin(yOff);
+      const dirHX = fwdX * cosY + rightX * sinY;
+      const dirHZ = fwdZ * cosY + rightZ * sinY;
+      for (let pi = 0; pi < pitchAngles.length; pi++) {
+        const pitch = pitchAngles[pi];
+        const cosP = Math.cos(pitch);
+        const sinP = Math.sin(pitch);
+        _losDir.set(dirHX * cosP, sinP, dirHZ * cosP).normalize();
+        _raycaster.set(fromPos, _losDir);
+        _raycaster.near = 0.02;
+        _raycaster.far = 0.48;
+        const hits = _raycaster.intersectObjects(meshes, false);
+        if (hits.length > 0) {
+          const hit = hits[0];
+          // Reject any elevated near obstacle (slab edge, bench, plinth, wall) within ~2.3 m
+          // or any geometry at all within ~1.8 m right under the lens
+          if (hit.distance < 0.34 || (hit.distance < 0.44 && hit.point.y > surfaceY + 0.025)) {
+            return true;
+          }
+        }
+      }
+    }
+    return false;
+  }
+
   /**
    * Compute an unobstructed eye-level vantage point for a resident.
    */
   _pickResidentVantage(u, v, town) {
-    const tile = town?.get(Math.floor(u), Math.floor(v));
-    const baseY = (tile ? tile.elev : 0) * Z_SCALE;
+    const baseY = sampleWalkSurfaceY(u, v, town);
     const isPhone = this.width < 640;
     const camY = baseY + (isPhone ? 0.25 : 0.23);
     // Look slightly low so the resident is framed cleanly above the bottom story card!
@@ -535,8 +620,8 @@ export class TownRenderer {
         if (cx < 0.25 || cz < 0.25 || cx > GRID_SIZE - 0.25 || cz > GRID_SIZE - 0.25) continue;
 
         const cTile = town?.get(Math.floor(cx), Math.floor(cz));
-        const cBaseY = (cTile ? Math.max(tile?.elev || 0, cTile.elev) : 0) * Z_SCALE;
-        const candPos = new Vector3(cx, Math.max(camY, cBaseY + 0.22), cz);
+        const cSurfaceY = this._sampleActualSurfaceY(cx, cz, town);
+        const candPos = new Vector3(cx, Math.max(camY, cSurfaceY + 0.23), cz);
 
         if (!this.checkLineOfSight(candPos, losTarget, null, null)) continue;
 
@@ -581,25 +666,31 @@ export class TownRenderer {
     const heightY = meta ? meta.heightY : 0.7;
     const isPhone = this.width < 640;
     const aspect = this.width / Math.max(1, this.height);
+    const isPortrait = aspect < 0.85;
 
     const cx = u + 0.5;
     const cz = v + 0.5;
 
     // Slight FOV widening for tall landmarks (like Town Hall spire) so full tower + sky fit comfortably from the road
-    const bldgFov = heightY > 1.7 ? (isPhone ? 52 : 50) : STREET_FOV;
+    const bldgFov = heightY > 1.7 ? (isPortrait ? 54 : 50) : isPortrait ? 48 : STREET_FOV;
     const halfFovRad = ((bldgFov * Math.PI) / 180) * 0.5;
     const halfFovTan = Math.tan(halfFovRad);
     const halfHFovTan = halfFovTan * aspect;
 
     // Frame whole building height cleanly above bottom pill with generous sky headroom
-    const neededByHeight = (heightY * (isPhone ? 0.92 : 0.88)) / halfFovTan;
+    const neededByHeight = (heightY * (isPortrait ? 0.94 : 0.88)) / halfFovTan;
     const neededByWidth = (0.78 / Math.max(0.5, aspect)) / halfFovTan;
-    const idealDist = Math.max(1.68, Math.min(3.65, Math.max(neededByHeight, neededByWidth) * (isPhone ? 1.14 : 1.08)));
+    const idealDist = Math.max(
+      1.68,
+      Math.min(isPortrait ? 3.8 : 3.65, Math.max(neededByHeight, neededByWidth) * (isPortrait ? 1.16 : 1.08)),
+    );
 
-    const lookY = baseY + Math.max(0.24, heightY * (isPhone ? 0.41 : 0.43));
+    // On portrait aspect, pitch slightly lower so the building base + street foreground sit above the bottom pill while the spire/flag still fits
+    const lookY = baseY + Math.max(0.22, heightY * (isPortrait ? 0.365 : 0.43));
     const lookTarget = new Vector3(cx, lookY, cz);
     const losTarget = new Vector3(cx, baseY + Math.min(0.42, heightY * 0.4), cz);
-    const camY = baseY + 0.28;
+    const eyeClearance = isPortrait ? 0.33 : 0.28;
+    const camY = baseY + eyeClearance;
 
     const bordersWater =
       town?.get(u - 1, v)?.kind === 'water' ||
@@ -628,7 +719,7 @@ export class TownRenderer {
     ];
 
     const edgePt = new Vector3();
-    const distScales = [1.0, 0.88, 1.15, 0.76, 1.3];
+    const distScales = isPortrait ? [0.92, 1.0, 0.84, 1.12, 1.24] : [1.0, 0.88, 1.15, 0.76, 1.3];
     const meshes = this.buildings3d?.buildingMeshes || [];
     let bestPos = null;
     let bestScore = -Infinity;
@@ -643,8 +734,10 @@ export class TownRenderer {
 
         const standTile = town?.get(Math.floor(px), Math.floor(pz));
         const adjTile = town?.get(u + Math.round(d.dx), v + Math.round(d.dz));
-        const standElevY = (standTile ? Math.max(tile?.elev || 0, standTile.elev) : 0) * Z_SCALE;
-        const candPos = new Vector3(px, Math.max(camY, standElevY + 0.26), pz);
+        // Sample actual ground/sidewalk/plaza/slab height at camera position so lens always clears raised surfaces
+        const standSurfaceY = this._sampleActualSurfaceY(px, pz, town);
+        const standElevY = Math.max(baseY, standSurfaceY);
+        const candPos = new Vector3(px, Math.max(camY, standElevY + eyeClearance), pz);
 
         if (!this.checkLineOfSight(candPos, losTarget, u, v)) continue;
 
@@ -653,6 +746,10 @@ export class TownRenderer {
         const fwdZ = -d.dz;
         const rightX = -fwdZ;
         const rightZ = fwdX;
+
+        // 0. Near-foreground obstruction check: ensure no slab edge, curb lip, bench, or plinth sits within ~2 m blocking the lower frame
+        const nearObstructed = this._hasNearLowerObstruction(candPos, lookTarget, standSurfaceY);
+        const nearPenalty = nearObstructed ? 110 : 0;
 
         // 1. Check left & right building edge rays (low & mid height) so neighbors don't clip the target facade
         let edgePenalty = 0;
@@ -692,11 +789,13 @@ export class TownRenderer {
           const bz = ud.v + 0.5;
           const relX = bx - px;
           const relZ = bz - pz;
-          const dNear = Math.hypot(relX, relZ);
-          if (dNear < 1.25) {
-            fgPenalty += (1.25 - dNear) * 42;
-          }
           const zFwd = relX * fwdX + relZ * fwdZ;
+          const dNear = Math.hypot(relX, relZ);
+          // Only penalize close behind-camera walls if dangerously tight; penalize front/side neighbors normally
+          const nearThresh = zFwd < -0.15 ? 0.85 : 1.25;
+          if (dNear < nearThresh) {
+            fgPenalty += (nearThresh - dNear) * 42;
+          }
           if (zFwd > -0.3 && zFwd < dist - 0.18) {
             const xLat = Math.abs(relX * rightX + relZ * rightZ);
             const halfW = Math.max(0.25, zFwd) * halfHFovTan;
@@ -727,7 +826,7 @@ export class TownRenderer {
           }
         }
 
-        let score = d.pref - ds * 3.5 - edgePenalty - fgPenalty - midPenalty;
+        let score = d.pref - ds * 3.5 - nearPenalty - edgePenalty - fgPenalty - midPenalty;
         if (adjTile && (adjTile.kind === 'road' || adjTile.kind === 'bridge')) score += 32;
         else if (adjTile && (adjTile.kind === 'grass' || adjTile.lot?.role === 'civic_square')) score += 18;
         else if (bordersWater && adjTile?.kind === 'water') score += 26; // Show river-facing waterwheel/penstock cleanly!
@@ -1242,8 +1341,7 @@ export class TownRenderer {
     this.activeResidentIds.clear();
     for (let i = 0; i < walkers.length; i++) {
       const w = walkers[i];
-      const tile = town?.get(Math.floor(w.u), Math.floor(w.v));
-      const baseY = (tile ? tile.elev : 0) * Z_SCALE;
+      const baseY = sampleWalkSurfaceY(w.u, w.v, town);
       const gPt = this._projectRaw(w.u, baseY + 0.01, w.v);
       const cPt = this._projectRaw(w.u, baseY + 0.16, w.v);
       const tPt = this._projectRaw(w.u, baseY + 0.34, w.v);
@@ -1741,16 +1839,20 @@ export class TownRenderer {
     this.terrain3d.updateAnimation(this.clock, dusk, this.reducedMotion.matches);
     const inStreet = this.cameraMode === 'street';
     const inTown = this.cameraMode === 'town';
+    const nearStreetCam = inStreet || (this.flight?.dir === 'in' && this.flight.elapsed / Math.max(0.001, this.flight.duration) > 0.55);
     this.characters3d.update(agents, town, this.clock, {
       hideResidents: this.title,
       streetResidentId: this.streetRig?.kind === 'resident' ? this.streetRig.residentId : null,
       cameraPos: this.camera.position,
       showRings: inTown,
+      inStreet: nearStreetCam,
       compactArms: inTown && this.zoom < 1.2,
     });
     this.traffic3d.update(agents, town, this.clock, {
       streetViewActive: inStreet,
       streetClock: this.streetClock,
+      cullNearCamera: nearStreetCam,
+      cameraPos: this.camera.position,
     });
 
     // 6. Update 3D ground highlights (only shown in town view)

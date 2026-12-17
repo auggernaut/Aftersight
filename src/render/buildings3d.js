@@ -31,6 +31,8 @@ export class Buildings3D {
     this.group = new Group();
     this.group.name = 'BuildingsRoot';
     this.buildingMeshes = []; // Individual vertical building meshes for exact raycasting & LOS checks
+    this.quadMeshes = []; // Rendered opaque building quadrant meshes (includes non-solid benches/fountains/plinths)
+    this.lotPadMesh = null;
     this.lotMeta = new Map(); // "u,v" -> { u, v, heightY, baseY, mesh, isSolid }
     this.disposables = [];
   }
@@ -44,6 +46,8 @@ export class Buildings3D {
     }
     this.disposables.length = 0;
     this.buildingMeshes.length = 0;
+    this.quadMeshes.length = 0;
+    this.lotPadMesh = null;
     this.lotMeta.clear();
   }
 
@@ -153,6 +157,7 @@ export class Buildings3D {
       if (qGeo) {
         const m = new Mesh(qGeo, SHARED_LAMBERT_VC);
         m.name = `BuildingsQuad_${q}`;
+        this.quadMeshes.push(m);
         this.group.add(m);
         this.disposables.push(qGeo);
       }
@@ -162,6 +167,7 @@ export class Buildings3D {
     if (flatGeo) {
       const m = new Mesh(flatGeo, SHARED_LAMBERT_VC);
       m.name = 'LotGroundPads';
+      this.lotPadMesh = m;
       this.group.add(m);
       this.disposables.push(flatGeo);
     }

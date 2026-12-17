@@ -432,6 +432,7 @@ export class Terrain3D {
     this.waterfallTiles = [];
 
     this.lastDuskBucket = -1;
+    this.groundMesh = null;
     this.disposables = [];
   }
 
@@ -445,6 +446,7 @@ export class Terrain3D {
     this.disposables.length = 0;
     this.glintMesh = null;
     this.wfGlintMesh = null;
+    this.groundMesh = null;
     this.waterTiles = [];
     this.waterfallTiles = [];
   }
@@ -687,6 +689,7 @@ export class Terrain3D {
     if (terrainGeo) {
       const m = new Mesh(terrainGeo, SHARED_LAMBERT_VC);
       m.name = 'GroundTerrain';
+      this.groundMesh = m;
       this.townGroup.add(m);
       this.disposables.push(terrainGeo);
     }

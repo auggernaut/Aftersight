@@ -6,8 +6,77 @@ import {
   MeshBasicMaterial,
   MeshLambertMaterial,
 } from 'three';
+import { GRID_SIZE, isRoadTile } from '../sim/town.js';
 
 export const Z_SCALE = 0.36;
+
+/**
+ * Exact walkable surface height (world Y) at grid point (u, v), accounting for
+ * tile elevation, bridge deck/sidewalks, raised road curbs, and lot plazas/plinths.
+ */
+export function sampleWalkSurfaceY(u, v, town) {
+  const tu = Math.floor(u);
+  const tv = Math.floor(v);
+  const tile = town?.get(tu, tv);
+  if (!tile) return 0;
+
+  const z = tile.elev || 0;
+  const fu = u - tu;
+  const fv = v - tv;
+
+  if (tile.kind === 'bridge') {
+    const onRail = fv <= 0.125 || fv >= 0.875;
+    return (onRail ? 0.28 : 0.12) * Z_SCALE;
+  }
+
+  if (tile.kind === 'road') {
+    const eastRoad = isRoadTile(tu + 1, tv, town);
+    const westRoad = isRoadTile(tu - 1, tv, town);
+    const southRoad = isRoadTile(tu, tv + 1, town);
+    const northRoad = isRoadTile(tu, tv - 1, town);
+
+    const onNorthCurb = !northRoad && !(tv === 0 && southRoad) && fv <= 0.12;
+    const onSouthCurb = !southRoad && !(tv === GRID_SIZE - 1 && northRoad) && fv >= 0.88;
+    const onWestCurb = !westRoad && !(tu === 0 && eastRoad) && fu <= 0.12;
+    const onEastCurb = !eastRoad && !(tu === GRID_SIZE - 1 && westRoad) && fu >= 0.88;
+
+    if (onNorthCurb || onSouthCurb || onWestCurb || onEastCurb) {
+      return (z + 0.055) * Z_SCALE;
+    }
+    return (z + 0.025) * Z_SCALE;
+  }
+
+  if (tile.kind === 'lot' && tile.lot) {
+    const lot = tile.lot;
+    if (lot.role === 'civic_square') {
+      if (lot.slotIndex === 0 && fu >= 0.08 && fu <= 0.92 && fv >= 0.1 && fv <= 0.9) {
+        return (z + 0.14) * Z_SCALE;
+      }
+      if (lot.slotIndex === 3 && fu >= 0.28 && fu <= 0.72 && fv >= 0.28 && fv <= 0.72) {
+        return (z + 0.24) * Z_SCALE;
+      }
+      if (lot.slotIndex !== 0 && fu >= 0.16 && fu <= 0.84 && fv >= 0.16 && fv <= 0.84) {
+        return (z + 0.02) * Z_SCALE;
+      }
+      return (z + 0.012) * Z_SCALE;
+    }
+    if (
+      lot.role === 'wetland_bank' &&
+      lot.archetype === 'science_lab' &&
+      (lot.slotIndex === 25 || (typeof lot.label === 'string' && lot.label.includes('Hydro')))
+    ) {
+      if (fu >= 0.16 && fu <= 0.9 && fv >= 0.14 && fv <= 0.86) {
+        return (z + 0.16) * Z_SCALE;
+      }
+      return (z + 0.02) * Z_SCALE;
+    }
+    if (lot.level > 0 && lot.condition !== 'empty') {
+      return (z + 0.018) * Z_SCALE;
+    }
+  }
+
+  return z * Z_SCALE;
+}
 
 export const CORP_PAL = {
   body: '#2f3647',

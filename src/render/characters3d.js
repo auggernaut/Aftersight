@@ -22,6 +22,7 @@ import {
   MeshBuilder,
   SHARED_LAMBERT_VC,
   Z_SCALE,
+  sampleWalkSurfaceY,
   shadeHex,
 } from './shared3d.js';
 
@@ -428,7 +429,13 @@ export class Characters3D {
   }
 
   update(agents, town, clock, opts = {}) {
-    const { hideResidents = false, streetResidentId = null, cameraPos = null, showRings = true } = opts;
+    const {
+      hideResidents = false,
+      streetResidentId = null,
+      cameraPos = null,
+      showRings = true,
+      inStreet = false,
+    } = opts;
 
     // 1. Update named hero residents
     const resWalkers = !hideResidents && agents?.residentWalkers ? agents.residentWalkers : [];
@@ -451,8 +458,7 @@ export class Characters3D {
         this.residentGroup.add(rig.root);
       }
 
-      const tile = town?.get(Math.floor(w.u), Math.floor(w.v));
-      const baseY = (tile ? tile.elev : 0) * Z_SCALE + 0.008;
+      const baseY = sampleWalkSurfaceY(w.u, w.v, town) + 0.002;
       const isFocusedStreet = streetResidentId === w.id;
       const isWalking = !isFocusedStreet && w.state === 'walking';
 
@@ -562,8 +568,10 @@ export class Characters3D {
     const walkers = agents?.walkers || [];
     for (let i = 0; i < walkers.length; i++) {
       const w = walkers[i];
-      const tile = town?.get(Math.floor(w.u), Math.floor(w.v));
-      const baseY = (tile ? tile.elev : 0) * Z_SCALE + 0.01;
+      if (inStreet && cameraPos && Math.hypot(w.u - cameraPos.x, w.v - cameraPos.z) < 0.48) {
+        continue;
+      }
+      const baseY = sampleWalkSurfaceY(w.u, w.v, town) + 0.002;
       const bob = Math.abs(Math.sin((w.bobPhase || 0) + clock * 2.5)) * 0.018;
       pushCrowdPerson(w.u, w.v, baseY, bob, w.color || '#3a82b8', '#f2cfb4');
 
@@ -580,8 +588,12 @@ export class Characters3D {
     for (let i = 0; i < siteAgents.length; i++) {
       const a = siteAgents[i];
       if (a.kind === 'crewBot') continue; // Drawn in traffic3d.js with articulated robot arm
+      if (inStreet && cameraPos && Math.hypot(a.u - cameraPos.x, a.v - cameraPos.z) < 0.48) {
+        continue;
+      }
       const tile = town?.get(Math.floor(a.tileU), Math.floor(a.tileV));
-      const baseY = ((tile ? tile.elev : 0) + (a.zOff || 0.04)) * Z_SCALE;
+      const surfY = sampleWalkSurfaceY(a.u, a.v, town);
+      const baseY = Math.max(surfY + 0.002, ((tile ? tile.elev : 0) + (a.zOff || 0.04)) * Z_SCALE);
       const animPhase = (a.phase || 0) + clock * 1.4;
 
       if (a.kind === 'solarCrew') {
