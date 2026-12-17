@@ -13,6 +13,7 @@ import { computeCashflowBreakdown, getMeterFactors } from './sim/metrics.js';
 import { auditRoads, evolveTown } from './sim/town.js';
 import { getAmbientSummary, syncAgentCounts, syncResidentWalkers } from './sim/agents.js';
 import { getResidentAtTile, getResidentById } from './sim/residents.js';
+import { soundManager } from './audio/soundManager.js';
 
 const backdropCanvas = document.getElementById('backdropCanvas');
 const canvas = document.getElementById('townCanvas');
@@ -31,11 +32,51 @@ let pinLayer;
 let residentPinLayer;
 let engine;
 let lastImpact = null;
+let knownPinIds = new Set();
+let pinsBaselineSynced = false;
+let knownResidentNewsIds = new Set();
+let residentNewsBaselineSynced = false;
+let lastTownBuildSig = null;
+let lastKnownMilestone = 0;
+let buildSfxTimer = null;
+let milestoneSfxTimer = null;
+let audioResetPending = false;
+let lastAudioMixAt = 0;
+
+function computeTownBuildSignature(town) {
+  if (!town) return '';
+  const sum = town.summary || {};
+  const head = `${sum.landmarksBuilt || 0}|${sum.activeBuildings || 0}|${sum.buildingsUpgraded || 0}|${sum.underConstruction || 0}|${sum.roadsCount || 0}`;
+  let hash = 2166136261;
+  for (const t of town.tiles || []) {
+    if (!t.lot) continue;
+    const s = `${t.lot.archetype}:${t.lot.level}:${t.lot.condition}:${t.lot.phase || ''}`;
+    for (let i = 0; i < s.length; i++) {
+      hash ^= s.charCodeAt(i);
+      hash = Math.imul(hash, 16777619);
+    }
+  }
+  return `${head}|${hash >>> 0}`;
+}
+
+function markAudioBaselineReset() {
+  audioResetPending = true;
+  pinsBaselineSynced = false;
+  residentNewsBaselineSynced = false;
+  lastTownBuildSig = null;
+  clearTimeout(buildSfxTimer);
+  buildSfxTimer = null;
+  clearTimeout(milestoneSfxTimer);
+  milestoneSfxTimer = null;
+}
 
 meterPanel = new MeterPanel({
   onClose: () => {
     hud?.setActiveMetric(null);
     engine?.setMeterPanelOpen(false);
+  },
+  onUserClose: () => {
+    soundManager.playSfx('sfx-ui-tap', { volume: 0.55 });
   },
 });
 
@@ -73,7 +114,7 @@ function dismissOverlaysForStreet() {
   hud.menuPopover.classList.add('hidden');
 }
 
-function openStreetResident(residentOrId, { highlightNewest = false } = {}) {
+function openStreetResident(residentOrId, { highlightNewest = false, suppressSwoopSfx = false } = {}) {
   const resident =
     typeof residentOrId === 'string'
       ? getResidentById(engine.state, residentOrId)
@@ -87,6 +128,7 @@ function openStreetResident(residentOrId, { highlightNewest = false } = {}) {
   const walkerPos = walker ? { u: walker.u, v: walker.v } : null;
   streetView.openResident(resident, engine.state, engine.town, walkerPos, {
     highlightNewest: Boolean(highlightNewest || hadNews),
+    suppressSwoopSfx: Boolean(suppressSwoopSfx),
   });
 }
 
@@ -126,6 +168,8 @@ hud = new HudView({
   onResetCamera: () => renderer.resetCamera(),
   onToggleDayCycle: () => renderer.toggleDayCycle(),
   onSelectMetric: (key, el) => toggleMeterPanel(key, el),
+  onToggleAudio: () => soundManager.toggleMute(),
+  onUiTap: () => soundManager.playSfx('sfx-ui-tap', { volume: 0.55 }),
   onNewGame: () => {
     streetView?.closeImmediate();
     meterPanel.close();
@@ -135,18 +179,22 @@ hud = new HudView({
     renderer.resetCamera();
   },
 });
+hud.setMuted(soundManager.muted);
+soundManager.onMuteChange((muted) => hud.setMuted(muted));
 
 cardView = new CardView({
   onChoose: (optionId) => {
     engine.chooseOption(optionId);
   },
   onDismiss: () => {
+    soundManager.playSfx('sfx-ui-tap', { volume: 0.55 });
     engine.closePin('dismiss');
   },
 });
 
 pinLayer = new PinLayer({
   onActivatePin: (pinId) => {
+    soundManager.playSfx('sfx-ui-tap', { volume: 0.55 });
     residentCard.close();
     hud.showLotTip(null);
     engine.openPin(pinId);
@@ -155,7 +203,8 @@ pinLayer = new PinLayer({
 
 residentPinLayer = new ResidentPinLayer({
   onActivateResident: (residentId) => {
-    openStreetResident(residentId);
+    soundManager.playSfx('sfx-pin-story');
+    openStreetResident(residentId, { suppressSwoopSfx: true });
   },
 });
 
@@ -165,13 +214,15 @@ renderer = new TownRenderer(canvas, {
   cardHost: cardView.host,
   hasResidentNews: (id) => (engine ? engine.hasResidentNews(id) : false),
   onTapPin: (pinId) => {
+    soundManager.playSfx('sfx-ui-tap', { volume: 0.55 });
     meterPanel.close();
     residentCard.close();
     hud.showLotTip(null);
     engine.openPin(pinId);
   },
   onTapResidentPin: (residentId) => {
-    openStreetResident(residentId);
+    soundManager.playSfx('sfx-pin-story');
+    openStreetResident(residentId, { suppressSwoopSfx: true });
   },
   onTapWalker: (residentId) => {
     openStreetResident(residentId);
@@ -232,10 +283,16 @@ streetView = new StreetViewController({
   onClose: () => {
     engine?.setStreetViewOpen(false);
   },
+  onSwoopIn: () => {
+    soundManager.playSfx('sfx-swoop-in');
+  },
+  onSwoopOut: () => {
+    soundManager.playSfx('sfx-swoop-out');
+  },
 });
 
 engine = new GameEngine({
-  onStateChange: (state) => {
+  onStateChange: (state, town) => {
     hud.update(state, engine.speed);
     if (meterPanel.isOpen()) {
       meterPanel.refresh(state);
@@ -243,9 +300,41 @@ engine = new GameEngine({
     if (residentCard.isOpen()) {
       residentCard.refresh(state);
     }
+    soundManager.updateMix(state, renderer?.swoopT ?? 0);
+
+    const buildSig = computeTownBuildSignature(town || engine?.town);
+    if (audioResetPending || lastTownBuildSig === null) {
+      lastTownBuildSig = buildSig;
+      lastKnownMilestone = state?.highestMilestone || 0;
+      audioResetPending = false;
+    } else if (buildSig !== lastTownBuildSig) {
+      lastTownBuildSig = buildSig;
+      clearTimeout(buildSfxTimer);
+      buildSfxTimer = setTimeout(() => {
+        buildSfxTimer = null;
+        soundManager.playSfx('sfx-build', { volume: 0.75 });
+      }, 800);
+    }
   },
   onPinsChange: (pins, openPinId, state) => {
     pinLayer.sync(pins, openPinId, state);
+    const nextIds = new Set((pins || []).map((p) => p.id));
+    if (!pinsBaselineSynced) {
+      knownPinIds = nextIds;
+      pinsBaselineSynced = true;
+    } else {
+      let added = false;
+      for (const id of nextIds) {
+        if (!knownPinIds.has(id)) {
+          added = true;
+          break;
+        }
+      }
+      knownPinIds = nextIds;
+      if (added) {
+        soundManager.playSfx('sfx-pin-decision', { cooldownMs: 1500 });
+      }
+    }
   },
   onPinOpen: (pin, card, state) => {
     meterPanel.close();
@@ -258,6 +347,9 @@ engine = new GameEngine({
     }
   },
   onPinClose: (reason) => {
+    if (reason === 'reset') {
+      markAudioBaselineReset();
+    }
     cardView.close();
     renderer.clearPinFocus(reason);
   },
@@ -266,6 +358,40 @@ engine = new GameEngine({
   },
   onResidentNewsChange: (newsIds, residents) => {
     residentPinLayer.sync(newsIds, residents);
+    const nextIds = new Set(newsIds || []);
+    if (!residentNewsBaselineSynced) {
+      knownResidentNewsIds = nextIds;
+      residentNewsBaselineSynced = true;
+    } else {
+      let added = false;
+      for (const id of nextIds) {
+        if (!knownResidentNewsIds.has(id)) {
+          added = true;
+          break;
+        }
+      }
+      knownResidentNewsIds = nextIds;
+      if (added && !engine?.inChoice) {
+        soundManager.playSfx('sfx-pin-story', { volume: 0.6, cooldownMs: 2000 });
+      }
+    }
+  },
+  onMilestone: (milestone) => {
+    if (milestone && milestone.id > lastKnownMilestone) {
+      lastKnownMilestone = milestone.id;
+      clearTimeout(milestoneSfxTimer);
+      if (engine?.inChoice) {
+        milestoneSfxTimer = setTimeout(() => {
+          milestoneSfxTimer = null;
+          soundManager.playSfx('sfx-milestone');
+        }, 350);
+      } else {
+        soundManager.playSfx('sfx-milestone');
+      }
+    }
+  },
+  onChoice: () => {
+    soundManager.playSfx('sfx-choice-confirm');
   },
   onSpotsChanged: (spots) => {
     renderer.focusAndPulse(spots);
@@ -319,8 +445,16 @@ function enterGame(continueSave) {
   renderer.fitCamera(true);
 }
 
-btnStart.addEventListener('click', () => enterGame(false));
-btnContinue.addEventListener('click', () => enterGame(true));
+btnStart.addEventListener('click', () => {
+  soundManager.unlock();
+  soundManager.playSfx('sfx-ui-tap', { volume: 0.55 });
+  enterGame(false);
+});
+btnContinue.addEventListener('click', () => {
+  soundManager.unlock();
+  soundManager.playSfx('sfx-ui-tap', { volume: 0.55 });
+  enterGame(true);
+});
 
 let lastTime = performance.now();
 function frame(now) {
@@ -328,6 +462,10 @@ function frame(now) {
   lastTime = now;
   engine.tickVisual(dt);
   renderer.render(engine.town, engine.agents, engine.state, dt);
+  if (now - lastAudioMixAt >= 100) {
+    lastAudioMixAt = now;
+    soundManager.updateMix(engine.state, renderer.swoopT);
+  }
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
@@ -406,6 +544,7 @@ window.__AS = {
     evolveTown(engine.town, engine.state, { isInit: true });
     renderer.landKey = '';
     hud.update(engine.state, engine.speed);
+    soundManager.updateMix(engine.state, renderer.swoopT);
   },
   roadAudit: (stage = null) => auditRoads(engine.town, stage),
   snapshot: () => ({

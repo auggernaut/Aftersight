@@ -595,6 +595,21 @@ body,
   color: var(--ink);
 }
 .camera button:hover { background: #ddece3; }
+.camera .audio-toggle-btn .audio-icon-off { display: none; }
+.camera .audio-toggle-btn.is-muted {
+  color: var(--ink-soft);
+  background: rgba(23, 33, 43, 0.08);
+}
+.camera .audio-toggle-btn.is-muted .audio-icon-on { display: none; }
+.camera .audio-toggle-btn.is-muted .audio-icon-off { display: block; }
+.camera-divider {
+  display: block;
+  width: 24px;
+  height: 1px;
+  margin: 2px auto;
+  background: var(--border);
+  flex-shrink: 0;
+}
 .camera svg, .status-icon {
   width: 20px;
   height: 20px;
@@ -1970,7 +1985,8 @@ body,
   .place-chip { font-size: 10px; padding: 2px 6px; }
   .card-close { position: relative; width: 28px; height: 28px; flex-basis: 28px; font-size: 16px; }
   .card-close::before { content: ''; position: absolute; inset: -8px; }
-  .camera { right: 8px; bottom: 12px; flex-direction: row; }
+  .camera { right: 8px; bottom: 12px; flex-direction: row; align-items: center; }
+  .camera-divider { width: 1px; height: 22px; margin: auto 2px; }
   #app:has(.decision-card) .camera,
   #app:has(.meter-panel:not(.hidden)) .camera,
   #app:has(.resident-panel:not(.hidden)) .camera { display: none; }

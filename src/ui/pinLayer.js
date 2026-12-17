@@ -141,10 +141,10 @@ export class PinLayer {
     const safeTop = isMobile ? 104 : 128;
     const safeBottom = vh - (isMobile ? 32 : 36);
 
-    // Avoid overlapping the bottom-right camera pill (+ / - / fit)
+    // Avoid overlapping the bottom-right camera pill (audio / + / - / fit)
     const camZone = isMobile
-      ? { left: vw - 156, top: vh - 82 }
-      : { left: vw - 92, top: vh - 178 };
+      ? { left: vw - 208, top: vh - 82 }
+      : { left: vw - 92, top: vh - 226 };
 
     return { safeLeft, safeRight, safeTop, safeBottom, camZone };
   }

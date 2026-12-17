@@ -2,8 +2,9 @@ import { MILESTONES, formatMonth, formatMonthlyNet, formatPop, formatTreasury, m
 import { getPopulationTrend } from '../sim/metrics.js';
 
 export class HudView {
-  constructor({ onSpeedChange, onResetCamera, onZoom, onToggleDayCycle, onNewGame, onSelectMetric }) {
+  constructor({ onSpeedChange, onResetCamera, onZoom, onToggleDayCycle, onNewGame, onSelectMetric, onToggleAudio, onUiTap }) {
     this.hud = document.getElementById('hud');
+    this.onUiTap = onUiTap || (() => {});
     this.pulseStrip = document.getElementById('pulseStrip');
     this.stageBadge = document.getElementById('stageBadge');
     this.dateLabel = document.getElementById('dateLabel');
@@ -29,12 +30,14 @@ export class HudView {
         if (!item) continue;
         item.addEventListener('click', (e) => {
           e.stopPropagation();
+          this.onUiTap();
           onSelectMetric(key, item);
         });
         item.addEventListener('keydown', (e) => {
           if (e.key === 'Enter' || e.key === ' ') {
             e.preventDefault();
             e.stopPropagation();
+            this.onUiTap();
             onSelectMetric(key, item);
           }
         });
@@ -54,6 +57,7 @@ export class HudView {
 
     for (const btn of this.speedButtons) {
       btn.addEventListener('click', () => {
+        this.onUiTap();
         onSpeedChange(Number(btn.dataset.speed));
       });
     }
@@ -61,6 +65,7 @@ export class HudView {
     const btnMenu = document.getElementById('btnMenu');
     btnMenu.addEventListener('click', (e) => {
       e.stopPropagation();
+      this.onUiTap();
       this.menuPopover.classList.toggle('hidden');
     });
 
@@ -71,27 +76,55 @@ export class HudView {
     });
 
     document.getElementById('menuCenter').addEventListener('click', () => {
+      this.onUiTap();
       this.menuPopover.classList.add('hidden');
       onResetCamera();
     });
 
     this.menuDayCycle.addEventListener('click', () => {
+      this.onUiTap();
       const enabled = onToggleDayCycle();
       this.menuDayCycle.textContent = enabled ? 'Lighting: Auto day/dusk' : 'Lighting: Always sunny';
       this.menuPopover.classList.add('hidden');
     });
 
     document.getElementById('menuNewGame').addEventListener('click', () => {
+      this.onUiTap();
       this.menuPopover.classList.add('hidden');
       onNewGame();
     });
 
     this.camera = document.getElementById('camera');
-    document.getElementById('zoomIn').addEventListener('click', () => onZoom(1.3));
-    document.getElementById('zoomOut').addEventListener('click', () => onZoom(1 / 1.3));
-    document.getElementById('fitView').addEventListener('click', onResetCamera);
+    this.btnAudio = document.getElementById('btnAudio');
+    if (this.btnAudio && onToggleAudio) {
+      this.btnAudio.addEventListener('click', () => {
+        onToggleAudio();
+      });
+    }
+    document.getElementById('zoomIn').addEventListener('click', () => {
+      this.onUiTap();
+      onZoom(1.3);
+    });
+    document.getElementById('zoomOut').addEventListener('click', () => {
+      this.onUiTap();
+      onZoom(1 / 1.3);
+    });
+    document.getElementById('fitView').addEventListener('click', () => {
+      this.onUiTap();
+      onResetCamera();
+    });
 
     this.tipTimer = null;
+  }
+
+  setMuted(muted) {
+    if (!this.btnAudio) return;
+    const isMuted = Boolean(muted);
+    this.btnAudio.classList.toggle('is-muted', isMuted);
+    this.btnAudio.setAttribute('aria-pressed', isMuted ? 'true' : 'false');
+    const label = isMuted ? 'Unmute sound' : 'Mute sound';
+    this.btnAudio.setAttribute('aria-label', label);
+    this.btnAudio.title = label;
   }
 
   setActiveMetric(activeKey) {
