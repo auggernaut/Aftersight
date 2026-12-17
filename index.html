@@ -17,9 +17,10 @@
   <body>
     <div id="app">
       <div id="mapStage" class="map-stage">
+        <canvas id="backdropCanvas" aria-hidden="true"></canvas>
         <canvas id="townCanvas" aria-label="Living isometric valley town"></canvas>
+        <div id="residentPinLayer" class="resident-pin-layer hidden" aria-label="Resident stories"></div>
         <div id="pinLayer" class="pin-layer hidden" aria-label="Map decisions"></div>
-        <div id="headlineLayer" class="headline-layer hidden" aria-live="polite"></div>
       </div>
 
       <svg id="pinLeader" class="pin-leader hidden" aria-hidden="true">

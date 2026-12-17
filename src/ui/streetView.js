@@ -4,8 +4,8 @@
  * wheel-out, Escape, Back button, and two-finger pinch-in exits.
  */
 
-import { formatMonth } from '../sim/state.js';
 import { swallowGhostClick } from '../render/renderer.js';
+import { renderResidentHistoryHtml } from './residentCard.js';
 
 const STATUS_META = {
   thriving: { label: 'Thriving', tone: 'thriving' },
@@ -73,7 +73,7 @@ export class StreetViewController {
     };
   }
 
-  openResident(resident, state, town, walkerWorldPos = null) {
+  openResident(resident, state, town, walkerWorldPos = null, { highlightNewest = false } = {}) {
     if (!resident || !this.host) return;
     const tile = town?.get(resident.u, resident.v) || null;
     const worldU = walkerWorldPos ? walkerWorldPos.u : resident.u + 0.5;
@@ -83,6 +83,7 @@ export class StreetViewController {
     this.enter({
       kind: 'resident',
       resident,
+      highlightNewest: Boolean(highlightNewest),
       tile,
       state,
       town,
@@ -250,35 +251,16 @@ export class StreetViewController {
       const resident = cfg.resident;
       const statusKey = resident.status || 'staying';
       const meta = STATUS_META[statusKey] || STATUS_META.staying;
-      const recentEvents = Array.isArray(resident.history)
-        ? resident.history.slice(-3).reverse()
-        : [];
       const roleMeta = resident.placeName
         ? `${resident.job} · ${resident.placeName}`
         : resident.job;
-
-      const historyHtml =
-        recentEvents.length > 0
-          ? `<ul class="resident-history">${recentEvents
-              .map((ev) => {
-                const dateStr = typeof ev.month === 'number' ? formatMonth(ev.month) : '';
-                const text = String(ev.text || '').trim();
-                return `
-                  <li class="resident-event">
-                    <span class="resident-event-date">${escapeHtml(dateStr)}</span>
-                    <span class="resident-event-sep" aria-hidden="true">—</span>
-                    <span class="resident-event-text">${escapeHtml(text)}</span>
-                  </li>`;
-              })
-              .join('')}</ul>`
-          : `<p class="resident-empty">${
-              statusKey === 'left'
-                ? 'Moved out of Cedar Valley.'
-                : 'Living in Cedar Valley since Mar 2026.'
-            }</p>`;
+      const historyHtml = renderResidentHistoryHtml(resident, {
+        highlightNewest: Boolean(cfg.highlightNewest),
+      });
 
       this.infoEl.className = 'street-info street-info-resident';
       this.infoEl.dataset.status = meta.tone;
+      this.infoEl.dataset.hasNewest = cfg.highlightNewest ? 'true' : 'false';
       this.infoEl.innerHTML = `
         <div class="street-res-head">
           <div class="resident-name-row">

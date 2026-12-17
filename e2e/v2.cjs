@@ -454,7 +454,7 @@ async function run() {
     const earlyShot = await saveShot(page, 'v2-evolve-early.png');
     console.log('Saved early town shot:', earlyShot);
 
-    // Verify 3D WebGL town renders non-blank with distinct sky/lake, grass, and building colors, and low drawCalls
+    // Verify floating 3D diorama renders on a transparent WebGL canvas over the painted 2D valley backdrop
     const town3dCheck = await page.evaluate(() => {
       const eng = window.__AS.engine;
       const r = window.__AS.renderer;
@@ -462,33 +462,51 @@ async function run() {
       const gl = r.glRenderer.getContext();
       const stats = window.__AS.renderStats();
       const cam = window.__AS.cameraState();
-      const readPx = (cssX, cssY) => {
+      const readWebGLPx = (cssX, cssY) => {
         const px = Math.max(0, Math.min(r.canvas.width - 1, Math.round(cssX * r.dpr)));
         const py = Math.max(0, Math.min(r.canvas.height - 1, r.canvas.height - 1 - Math.round(cssY * r.dpr)));
         const buf = new Uint8Array(4);
         gl.readPixels(px, py, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, buf);
-        return [buf[0], buf[1], buf[2]];
+        return [buf[0], buf[1], buf[2], buf[3]];
       };
-      const cornerPt = readPx(30, 140); // surrounding lake / sky backdrop
+      const bgCanvas = document.getElementById('backdropCanvas');
+      const bgCtx = bgCanvas ? bgCanvas.getContext('2d') : null;
+      const readBgPx = (cssX, cssY) => {
+        if (!bgCtx) return [0, 0, 0, 0];
+        const px = Math.max(0, Math.min(bgCanvas.width - 1, Math.round(cssX * r.dpr)));
+        const py = Math.max(0, Math.min(bgCanvas.height - 1, Math.round(cssY * r.dpr)));
+        return [...bgCtx.getImageData(px, py, 1, 1).data];
+      };
+      const cornerWebGL = readWebGLPx(30, 140); // outside floating island -> transparent WebGL pixel
+      const bgSkyCol = readBgPx(30, 140); // painted warm sky on #backdropCanvas
+      const bgLakeCol = readBgPx(640, 740); // painted shimmering lake below horizon
       const grassPt = window.__AS.projectTile(1, 12);
       const bldgPt = window.__AS.projectTile(9, 6);
-      const grassCol = readPx(grassPt.gx, grassPt.gy);
-      const bldgCol = readPx(bldgPt.x, bldgPt.y);
+      const grassCol = readWebGLPx(grassPt.gx, grassPt.gy);
+      const bldgCol = readWebGLPx(bldgPt.x, bldgPt.y);
       const dist = (a, b) => Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) + Math.abs(a[2] - b[2]);
       return {
         stats,
         cam,
-        cornerPt,
+        hasBackdrop: Boolean(bgCanvas && bgCanvas.width > 0 && bgCanvas.height > 0),
+        cornerWebGL,
+        bgSkyCol,
+        bgLakeCol,
         grassCol,
         bldgCol,
-        diffCornerGrass: dist(cornerPt, grassCol),
+        diffSkyLake: dist(bgSkyCol, bgLakeCol),
+        diffSkyGrass: dist(bgSkyCol, grassCol),
         diffGrassBldg: dist(grassCol, bldgCol),
-        diffCornerBldg: dist(cornerPt, bldgCol),
       };
     });
-    console.log('3D town render check:', JSON.stringify(town3dCheck));
+    console.log('3D diorama render check:', JSON.stringify(town3dCheck));
+    assert(town3dCheck.hasBackdrop, 'Expected #backdropCanvas to exist with non-zero dimensions');
+    assert.strictEqual(town3dCheck.stats.webglAlpha, true, 'WebGL canvas must be initialized with alpha: true');
+    assert.strictEqual(town3dCheck.stats.clearAlpha, 0, 'WebGL clear alpha must be 0 (transparent)');
+    assert.strictEqual(town3dCheck.cornerWebGL[3], 0, `Expected transparent WebGL corner outside floating island, got ${JSON.stringify(town3dCheck.cornerWebGL)}`);
+    assert(town3dCheck.bgSkyCol[3] === 255 && town3dCheck.diffSkyLake > 50, `Expected painted sky and lake on #backdropCanvas (${JSON.stringify(town3dCheck)})`);
     assert(town3dCheck.stats.drawCalls > 10 && town3dCheck.stats.drawCalls < 250, `Expected town drawCalls in (10, 250), got ${town3dCheck.stats.drawCalls}`);
-    assert(town3dCheck.diffCornerGrass > 40, `Expected backdrop and grass pixels to differ (${JSON.stringify(town3dCheck)})`);
+    assert(town3dCheck.diffSkyGrass > 40, `Expected painted backdrop and island grass pixels to differ (${JSON.stringify(town3dCheck)})`);
     assert(town3dCheck.diffGrassBldg > 30, `Expected grass and building pixels to differ (${JSON.stringify(town3dCheck)})`);
     assert.strictEqual(town3dCheck.cam.mode, 'town', `Expected initial camera mode 'town', got ${town3dCheck.cam.mode}`);
 
@@ -503,8 +521,9 @@ async function run() {
     await page.click('#fitView');
     assert.strictEqual(await zoom(), fitted, 'Fit should restore the initial framing');
 
-    // Verify building tap inspector works
-    await page.mouse.click(640, 400);
+    // Verify map tile inspector tooltip works on open meadow/road tiles
+    const tipTilePt = await page.evaluate(() => window.__AS.projectTile(1, 12));
+    await page.mouse.click(tipTilePt.gx, tipTilePt.gy);
     await page.waitForSelector('#lotTip:not(.hidden)', { timeout: 2000 });
     const tipText = await page.locator('#lotTip').innerText();
     assert(tipText.length > 3, 'Expected building inspector tooltip text');
@@ -597,11 +616,11 @@ async function run() {
     await page.waitForSelector('#cardHost', { state: 'hidden', timeout: 2000 });
     assert((await page.locator('.map-pin[data-card-id="keystone_arrival"]').count()) === 1, 'Dismissing sheet should keep pin on map');
 
-    // 5. Choosing builds/changes RIGHT on that anchor tile (construction + highlight pulse + HUD delta floater + resident headline)
+    // 5. Choosing builds/changes RIGHT on that anchor tile (construction + highlight pulse + HUD delta floater + resident story pin, zero text pop-ups)
     await page.locator('.map-pin[data-card-id="keystone_arrival"]').click();
     await page.waitForSelector('.choice-btn[data-option="accept_as_is"]', { state: 'visible', timeout: 3000 });
     await page.click('.choice-btn[data-option="accept_as_is"]');
-    await page.waitForTimeout(80);
+    await page.waitForTimeout(100);
     const afterRidgeChoice = await page.evaluate(() => {
       const snap = window.__AS.snapshot();
       const tile = window.__AS.engine.town.get(2, 1);
@@ -619,10 +638,9 @@ async function run() {
         };
       });
       const priya = snap.residents.find((r) => r.id === 'priya');
-      const hlEl = document.querySelector('#headlineLayer .map-headline');
-      const hlRect = hlEl ? hlEl.getBoundingClientRect() : null;
+      const pinEl = document.querySelector('#residentPinLayer .resident-pin[data-resident-id="priya"]');
+      const pinRect = pinEl ? pinEl.getBoundingClientRect() : null;
       const priyaWalker = window.__AS.residentWalkers().find((w) => w.id === 'priya');
-      const proj = priyaWalker ? { x: priyaWalker.x, y: priyaWalker.y } : (priya ? window.__AS.projectTile(priya.u, priya.v) : null);
       return {
         openPinId: snap.openPinId,
         hasPulseAtAnchor: snap.pulses.some((p) => p.u === 2 && p.v === 1),
@@ -631,19 +649,21 @@ async function run() {
         followupsScheduled: snap.followupsScheduled,
         floaters,
         toastCount: document.querySelectorAll('#toastStack .toast').length,
+        headlineCount: document.querySelectorAll('.map-headline').length,
+        hasHeadlineLayer: Boolean(document.getElementById('headlineLayer')),
         priya,
-        headline: hlEl
+        priyaNews: window.__AS.hasResidentNews('priya'),
+        priyaPin: pinEl
           ? {
-              residentId: hlEl.dataset.residentId,
-              kind: hlEl.dataset.kind,
-              u: Number(hlEl.dataset.u),
-              v: Number(hlEl.dataset.v),
-              text: hlEl.textContent.trim(),
-              cx: hlRect.left + hlRect.width / 2,
-              bottom: hlRect.bottom,
+              residentId: pinEl.dataset.residentId,
+              text: pinEl.textContent.trim(),
+              w: pinRect.width,
+              h: pinRect.height,
+              cx: pinRect.left + pinRect.width / 2,
+              cy: pinRect.top + pinRect.height / 2,
             }
           : null,
-        priyaProj: proj,
+        priyaWalker,
       };
     });
     assert.strictEqual(afterRidgeChoice.openPinId, null, 'Choosing should close the choice sheet');
@@ -652,6 +672,8 @@ async function run() {
     assert(afterRidgeChoice.levelAtAnchor >= 2, 'Cedar Ridge anchor lot should upgrade after approval');
     assert(afterRidgeChoice.floaters.length >= 2, `Expected HUD delta floaters after choice, got ${JSON.stringify(afterRidgeChoice.floaters)}`);
     assert.strictEqual(afterRidgeChoice.toastCount, 0, 'Old #toastStack banners must not appear after choices');
+    assert.strictEqual(afterRidgeChoice.headlineCount, 0, 'No map headline text pop-ups may appear after resident events');
+    assert.strictEqual(afterRidgeChoice.hasHeadlineLayer, false, '#headlineLayer must be removed');
     for (const fl of afterRidgeChoice.floaters) {
       assert(
         fl.top >= fl.labelBottom - 1,
@@ -660,15 +682,17 @@ async function run() {
     }
     assert(afterRidgeChoice.priya && afterRidgeChoice.priya.job === 'Keystone ridge tech', `Expected Priya job to update after accept_as_is, got ${JSON.stringify(afterRidgeChoice.priya)}`);
     assert(afterRidgeChoice.priya.historyCount >= 1, 'Expected Priya resident history to record the event');
-    assert(afterRidgeChoice.headline, 'Expected a map-anchored headline after choice');
-    assert.strictEqual(afterRidgeChoice.headline.residentId, 'priya', `Expected headline for Priya, got ${JSON.stringify(afterRidgeChoice.headline)}`);
-    assert(afterRidgeChoice.headline.text.startsWith('Priya'), `Resident headline must lead with first name, got "${afterRidgeChoice.headline.text}"`);
+    assert.strictEqual(afterRidgeChoice.priyaNews, true, 'Resident event must mark Priya as having unread story news');
+    assert(afterRidgeChoice.priyaPin, 'Expected a tappable resident story pin above Priya after choice');
+    assert.strictEqual(afterRidgeChoice.priyaPin.text, '', 'Resident story pin must contain zero prose text');
+    assert(afterRidgeChoice.priyaPin.w >= 44 && afterRidgeChoice.priyaPin.h >= 44, `Resident pin tap target must be >= 44x44, got ${JSON.stringify(afterRidgeChoice.priyaPin)}`);
     assert(
-      Math.hypot(afterRidgeChoice.headline.cx - afterRidgeChoice.priyaProj.x, afterRidgeChoice.headline.bottom - afterRidgeChoice.priyaProj.y) < 180,
-      `Headline should sit near Priya's projected tile (hl=${afterRidgeChoice.headline.cx.toFixed(0)},${afterRidgeChoice.headline.bottom.toFixed(0)} vs tile=${afterRidgeChoice.priyaProj.x.toFixed(0)},${afterRidgeChoice.priyaProj.y.toFixed(0)})`
+      afterRidgeChoice.priyaWalker &&
+        Math.hypot(afterRidgeChoice.priyaPin.cx - afterRidgeChoice.priyaWalker.x, afterRidgeChoice.priyaPin.cy - afterRidgeChoice.priyaWalker.y) < 90,
+      `Resident pin should sit right above Priya walker (${JSON.stringify(afterRidgeChoice.priyaPin)} vs ${JSON.stringify(afterRidgeChoice.priyaWalker)})`
     );
     await page.waitForTimeout(240);
-    await saveShot(page, 'v2-desktop-headline.png');
+    await saveShot(page, 'v2-desktop-resident-pin.png');
     assert(afterRidgeChoice.followupsScheduled >= 1, 'Accepting Keystone as-is should schedule a delayed map follow-up');
 
     // 5a-2. Floaters exclude monthly drift: advance several months so drift happens, then choose an option
@@ -897,7 +921,6 @@ async function run() {
       window.__AS.startNew(202603);
       window.__AS.setDaylight(true);
       window.__AS.renderer.resetCamera();
-      window.__AS.headlineLayer.clear();
     });
     await page.waitForTimeout(120);
     const bldgTarget = await page.evaluate(() => {
@@ -967,78 +990,107 @@ async function run() {
     assert.strictEqual(pinPriorityCheck.streetOpen, false, 'Tapping a pin must never open street view');
     await page.evaluate(() => window.__AS.closePin());
 
-    // Emitting a resident headline tracks the walker as they move and stays visible > 5s; dismissing leaves news marker; opening resident street view clears it
+    // Triggering resident events shows a tappable story pin above each walker (zero text pop-ups);
+    // the pin tracks the walker smoothly, tapping it swoops into street view with "Just happened" badge & clears the pin,
+    // resident pins hide in street view and reappear for remaining unread residents after zooming out.
     await page.evaluate(() => {
       window.__AS.startNew(202603);
       window.__AS.setDaylight(true);
       window.__AS.renderer.resetCamera();
-      window.__AS.engine.emitHeadline({
+      window.__AS.triggerResidentEvent('dale', {
         text: 'Dale pulled a fresh freight shift down the river highway.',
-        residentId: 'dale',
-        kind: 'resident',
+      });
+      window.__AS.triggerResidentEvent('rosa', {
+        text: 'Rosa opened a Saturday walk-in clinic hour on Main Street.',
       });
     });
-    await page.waitForSelector('#headlineLayer .map-headline[data-resident-id="dale"]', { state: 'visible', timeout: 2000 });
+    await page.waitForSelector('#residentPinLayer .resident-pin[data-resident-id="dale"]', { state: 'visible', timeout: 2000 });
     await page.waitForTimeout(100);
-    const hlTrack0 = await page.evaluate(() => {
-      const el = document.querySelector('#headlineLayer .map-headline');
+    const pinTrack0 = await page.evaluate(() => {
+      const el = document.querySelector('#residentPinLayer .resident-pin[data-resident-id="dale"]');
+      const r = el.getBoundingClientRect();
+      const dale = window.__AS.residentWalkers().find((w) => w.id === 'dale');
+      return {
+        headlineCount: document.querySelectorAll('.map-headline').length,
+        text: el.textContent.trim(),
+        w: r.width,
+        h: r.height,
+        cx: r.left + r.width / 2,
+        cy: r.top + r.height / 2,
+        daleX: dale.x,
+        daleY: dale.y,
+        visiblePins: window.__AS.residentPins().length,
+      };
+    });
+    assert.strictEqual(pinTrack0.headlineCount, 0, 'Resident event must not show any map text headline pop-up');
+    assert.strictEqual(pinTrack0.text, '', 'Resident story pin must have zero prose text');
+    assert(pinTrack0.w >= 44 && pinTrack0.h >= 44, `Resident story pin must have >= 44x44 touch target, got ${pinTrack0.w}x${pinTrack0.h}`);
+    assert(pinTrack0.visiblePins >= 2, `Expected 2 visible resident story pins (Dale + Rosa), got ${pinTrack0.visiblePins}`);
+
+    await page.waitForTimeout(1200);
+    const pinTrack1 = await page.evaluate(() => {
+      const el = document.querySelector('#residentPinLayer .resident-pin[data-resident-id="dale"]');
       const r = el.getBoundingClientRect();
       const dale = window.__AS.residentWalkers().find((w) => w.id === 'dale');
       return {
         cx: r.left + r.width / 2,
-        bottom: r.bottom,
-        following: el.dataset.following,
+        cy: r.top + r.height / 2,
         daleX: dale.x,
         daleY: dale.y,
       };
     });
-    assert.strictEqual(hlTrack0.following, 'walker', 'Resident headline must anchor to the walker');
-    await page.waitForTimeout(1400);
-    const hlTrack1 = await page.evaluate(() => {
-      const el = document.querySelector('#headlineLayer .map-headline');
-      const r = el.getBoundingClientRect();
-      const dale = window.__AS.residentWalkers().find((w) => w.id === 'dale');
-      return {
-        cx: r.left + r.width / 2,
-        bottom: r.bottom,
-        daleX: dale.x,
-        daleY: dale.y,
-      };
-    });
-    const walkerDelta = Math.hypot(hlTrack1.daleX - hlTrack0.daleX, hlTrack1.daleY - hlTrack0.daleY);
-    const bubbleDelta = Math.hypot(hlTrack1.cx - hlTrack0.cx, hlTrack1.bottom - hlTrack0.bottom);
-    assert(walkerDelta > 3, `Expected Dale walker to move during headline tracking, moved ${walkerDelta.toFixed(1)}px`);
-    assert(bubbleDelta > 2, `Expected headline bubble to follow Dale as he moves, bubble moved ${bubbleDelta.toFixed(1)}px`);
+    const walkerDelta = Math.hypot(pinTrack1.daleX - pinTrack0.daleX, pinTrack1.daleY - pinTrack0.daleY);
+    const pinDelta = Math.hypot(pinTrack1.cx - pinTrack0.cx, pinTrack1.cy - pinTrack0.cy);
+    assert(walkerDelta > 3, `Expected Dale walker to move during pin tracking, moved ${walkerDelta.toFixed(1)}px`);
+    assert(pinDelta > 2, `Expected resident story pin to follow Dale as he moves, pin moved ${pinDelta.toFixed(1)}px`);
 
-    // Still visible after > 5s total elapsed (100 + 1400 + 3800 = 5300ms < 7500ms)
-    await page.waitForTimeout(3800);
-    const stillVisible5s = await page.evaluate(() =>
-      Boolean(document.querySelector('#headlineLayer .map-headline[data-resident-id="dale"]'))
-    );
-    assert(stillVisible5s, 'Resident headline must still be visible after 5 s');
-
-    // Click the headline bubble to dismiss it -> leaves news marker on Dale -> opening Dale's street view clears it
-    await page.locator('#headlineLayer .map-headline').click();
-    await page.waitForTimeout(320);
-    const newsAfterDismiss = await page.evaluate(() => ({
-      headlineCount: document.querySelectorAll('#headlineLayer .map-headline').length,
-      daleNews: window.__AS.residentWalkers().find((w) => w.id === 'dale')?.hasNews,
-    }));
-    assert.strictEqual(newsAfterDismiss.headlineCount, 0, 'Clicking headline bubble must dismiss it');
-    assert.strictEqual(newsAfterDismiss.daleNews, true, 'Ending resident headline must leave news marker on walker');
-
-    await page.evaluate(() => window.__AS.openResident('dale'));
+    // Tap Dale's resident story pin at its live screen coordinates -> swoops into street-level view, highlights newest event with "Just happened", clears Dale's pin, hides Rosa's pin in street view
+    const dalePinTarget = await page.evaluate(() => window.__AS.residentPins().find((p) => p.id === 'dale'));
+    assert(dalePinTarget, 'Expected Dale resident story pin to be reported by window.__AS.residentPins()');
+    await page.mouse.click(dalePinTarget.x, dalePinTarget.y);
     await page.waitForFunction(() => {
       const s = window.__AS.streetState();
-      return s.open && !s.transitioning;
-    }, null, { timeout: 2500 });
-    const newsAfterCard = await page.evaluate(() => window.__AS.residentWalkers().find((w) => w.id === 'dale')?.hasNews);
-    assert.strictEqual(newsAfterCard, false, 'Opening resident street view must clear walker news marker');
+      return s.open && !s.transitioning && s.kind === 'resident' && s.id === 'dale';
+    }, null, { timeout: 3000 });
+    const afterPinTap = await page.evaluate(() => {
+      const newestEl = document.querySelector('#streetInfo .resident-event.is-newest');
+      const badgeEl = document.querySelector('#streetInfo .resident-just-happened');
+      const pinLayerStyle = getComputedStyle(document.getElementById('residentPinLayer'));
+      return {
+        daleNews: window.__AS.hasResidentNews('dale'),
+        dalePinCount: document.querySelectorAll('#residentPinLayer .resident-pin[data-resident-id="dale"]').length,
+        rosaNews: window.__AS.hasResidentNews('rosa'),
+        pinLayerOpacity: parseFloat(pinLayerStyle.opacity),
+        hasNewest: Boolean(newestEl),
+        newestText: newestEl?.textContent?.trim() || '',
+        badgeText: badgeEl?.textContent?.trim() || '',
+      };
+    });
+    assert.strictEqual(afterPinTap.daleNews, false, 'Tapping resident story pin must mark Dale news read');
+    assert.strictEqual(afterPinTap.dalePinCount, 0, 'Dale story pin must disappear once read');
+    assert.strictEqual(afterPinTap.rosaNews, true, 'Other resident unread news (Rosa) must stay unread');
+    assert(afterPinTap.pinLayerOpacity < 0.1, `Resident pins must hide while in street view, opacity=${afterPinTap.pinLayerOpacity}`);
+    assert(afterPinTap.hasNewest, 'Resident street card must highlight the newest event at top');
+    assert.strictEqual(afterPinTap.badgeText, 'Just happened', `Newest event badge must read "Just happened", got "${afterPinTap.badgeText}"`);
+    assert(afterPinTap.newestText.includes('fresh freight shift'), `Newest event should show Dale's event, got "${afterPinTap.newestText}"`);
+
+    // Zoom out back to town view -> Rosa's unread resident story pin reappears!
     await page.keyboard.press('Escape');
     await page.waitForFunction(() => {
       const s = window.__AS.streetState();
       return !s.open && !s.transitioning;
     }, null, { timeout: 2500 });
+    await page.waitForTimeout(260);
+    const afterZoomOut = await page.evaluate(() => ({
+      camMode: window.__AS.cameraState().mode,
+      pinLayerOpacity: parseFloat(getComputedStyle(document.getElementById('residentPinLayer')).opacity),
+      rosaPinVisible: window.__AS.residentPins().some((p) => p.id === 'rosa'),
+      dalePinVisible: window.__AS.residentPins().some((p) => p.id === 'dale'),
+    }));
+    assert.strictEqual(afterZoomOut.camMode, 'town', 'Escape must return to town view');
+    assert(afterZoomOut.pinLayerOpacity > 0.9, 'Resident pin layer must be visible again after zooming out');
+    assert.strictEqual(afterZoomOut.rosaPinVisible, true, 'Unread resident story pin (Rosa) must reappear after zooming out');
+    assert.strictEqual(afterZoomOut.dalePinVisible, false, 'Read resident story pin (Dale) must stay cleared');
 
     // Tapping a departed resident's home tile opens their street view with Left town status (no walker)
     const leftCheck = await page.evaluate(() => {
@@ -1289,7 +1341,6 @@ async function run() {
     const afterExpire = await page.evaluate(() => {
       const snap = window.__AS.snapshot();
       const toastCount = document.querySelectorAll('#toastStack .toast').length;
-      const hl = document.querySelector('#headlineLayer .map-headline');
       const dale = snap.residents.find((r) => r.id === 'dale');
       return {
         expiredPins: snap.expiredPins,
@@ -1298,9 +1349,9 @@ async function run() {
         hasExpirePulse: snap.pulses.some((p) => p.u === 2 && p.v === 1 && p.tone === 'expire'),
         puffsCount: window.__AS.engine.agents.puffs.length,
         toastCount,
-        headlineCount: document.querySelectorAll('#headlineLayer .map-headline').length,
-        headlineSource: hl?.dataset.source || '',
+        headlineCount: document.querySelectorAll('.map-headline').length,
         daleStatus: dale?.status,
+        daleHasPin: window.__AS.hasResidentNews('dale'),
       };
     });
     assert(afterExpire.expiredPins >= 1, `Expected ignored pin to expire, got expiredPins=${afterExpire.expiredPins}`);
@@ -1308,8 +1359,9 @@ async function run() {
     assert(afterExpire.keystoneLeft, 'Expired keystone_arrival pin should apply default choice (keystoneLeft)');
     assert(afterExpire.hasExpirePulse && afterExpire.puffsCount > 0, 'Expired pin should show brief fade/puff at its anchor tile');
     assert.strictEqual(afterExpire.toastCount, 0, 'Expired pin must not show old #toastStack banners');
-    assert.strictEqual(afterExpire.headlineCount, 1, 'Expired pin should display a single map-anchored headline');
+    assert.strictEqual(afterExpire.headlineCount, 0, 'Expired pin must not pop up map text headlines');
     assert.strictEqual(afterExpire.daleStatus, 'struggling', 'Expired keystone_arrival default (reject) should update Dale');
+    assert.strictEqual(afterExpire.daleHasPin, true, 'Expired keystone_arrival resident update should show Dale story pin');
 
     // 7. Legacy v3 save migration test (activeCardId converts cleanly to a map pin)
     const migratedOk = await page.evaluate(() => {
@@ -1855,7 +1907,6 @@ async function run() {
       window.__AS.engine.state.nextPinMonth = window.__AS.engine.state.month + 10;
       window.__AS.fastForward(4);
       document.getElementById('toastStack').innerHTML = '';
-      window.__AS.headlineLayer.clear();
       document.getElementById('lotTip').classList.add('hidden');
       window.__AS.renderer.selectedTile = null;
       window.__AS.renderer.pulses = [];
@@ -1916,7 +1967,6 @@ async function run() {
 
     await page.evaluate(() => {
       document.getElementById('toastStack').innerHTML = '';
-      window.__AS.headlineLayer.clear();
       document.getElementById('lotTip').classList.add('hidden');
       window.__AS.renderer.selectedTile = null;
       window.__AS.renderer.pulses = [];
@@ -2001,40 +2051,23 @@ async function run() {
 
     // Save a visual shot of the completed abundance landmarks & river barges
     await page.evaluate(() => {
-      window.__AS.headlineLayer.clear();
       window.__AS.renderer.pulses = [];
       window.__AS.renderer.resetCamera();
     });
     await page.waitForTimeout(300);
     await saveShot(page, 'v2-desktop-abundance-landmarks.png');
 
-    // Verify map headline stays clear of open MeterPanel popover on desktop
-    const hlOverlap = await page.evaluate(() => {
+    // Verify MeterPanel opens cleanly on desktop without unsolicited headline pop-ups
+    await page.evaluate(() => {
       window.__AS.openMeter('energyWater');
-      window.__AS.headlineLayer.push({
-        text: 'Cedar Valley checked the river gauges near Town Hall.',
-        u: 9,
-        v: 6,
-        placeName: 'Town Hall',
-        kind: 'choice',
-        priority: 3,
-      });
-      return true;
     });
-    assert(hlOverlap);
     await page.waitForTimeout(120);
-    const hlMeterBox = await page.evaluate(() => {
-      const mRect = document.querySelector('#meterPanel .meter-card')?.getBoundingClientRect();
-      const hRect = document.querySelector('#headlineLayer .map-headline')?.getBoundingClientRect();
-      if (!mRect || !hRect) return null;
-      const overlaps =
-        hRect.right > mRect.left + 2 &&
-        hRect.left < mRect.right - 2 &&
-        hRect.bottom > mRect.top + 2 &&
-        hRect.top < mRect.bottom - 2;
-      return { overlaps, mRect: { l: mRect.left, r: mRect.right, t: mRect.top, b: mRect.bottom }, hRect: { l: hRect.left, r: hRect.right, t: hRect.top, b: hRect.bottom } };
-    });
-    assert(hlMeterBox && !hlMeterBox.overlaps, `Desktop headline must not overlap open MeterPanel: ${JSON.stringify(hlMeterBox)}`);
+    const meterOpenCheck = await page.evaluate(() => ({
+      hasMeterCard: Boolean(document.querySelector('#meterPanel .meter-card')),
+      headlineCount: document.querySelectorAll('.map-headline').length,
+    }));
+    assert(meterOpenCheck.hasMeterCard, 'Desktop MeterPanel should open cleanly');
+    assert.strictEqual(meterOpenCheck.headlineCount, 0, 'No map headline pop-ups should exist');
     await page.evaluate(() => window.__AS.closeMeter());
 
     // Verify corporate river freight & river-cooled climate cluster contrast
@@ -2309,7 +2342,6 @@ async function run() {
 
     // Mobile building street view (Town Hall at 9, 6) + simulated two-finger pinch-in returns to map
     const mBldgTap = await mPage.evaluate(() => {
-      window.__AS.headlineLayer.clear();
       const pt = window.__AS.projectTile(9, 6);
       const preZoom = window.__AS.renderer.zoom;
       const stage = document.getElementById('mapStage');
@@ -2627,55 +2659,73 @@ async function run() {
       `Highlighted mobile pin should be visible above the bottom sheet (pinY=${layout.pinCenterY}, hudBottom=${layout.hudBottom}, cardTop=${layout.cardTop})`
     );
 
-    // Choose via touch tap and verify pulse triggers at the anchor spot + single map headline + zero old .toast banners
+    // Choose via touch tap and verify pulse triggers at the anchor spot + zero text pop-ups + zero old .toast banners
     await mPage.locator('.choice-btn[data-option="demand_terms"]').tap();
     await mPage.waitForTimeout(100);
     const mAfterChoice = await mPage.evaluate(() => ({
       snap: window.__AS.snapshot(),
       toastCount: document.querySelectorAll('#toastStack .toast').length,
-      headlineCount: document.querySelectorAll('#headlineLayer .map-headline').length,
+      headlineCount: document.querySelectorAll('.map-headline').length,
     }));
     assert.strictEqual(mAfterChoice.snap.openPinId, null, 'Mobile choice tap should close bottom sheet');
     assert(mAfterChoice.snap.pulses.some((p) => p.u === 2 && p.v === 1), 'Mobile choice should highlight the anchor spot');
     assert.strictEqual(mAfterChoice.toastCount, 0, 'Phone must never show old .toast banners under the HUD');
-    assert.strictEqual(mAfterChoice.headlineCount, 1, 'Phone should show exactly one map-anchored headline after a choice');
+    assert.strictEqual(mAfterChoice.headlineCount, 0, 'Phone must never pop up map text headlines after choices');
 
-    // Burst several events at once on 390x664 phone: at most ONE headline visible at a time, clear of HUD, zero .toast banners
-    const mobileBurstCheck = await mPage.evaluate(() => {
-      const hl = window.__AS.headlineLayer;
-      hl.clear();
-      hl.push({ text: 'Dale lost two runs on the river route.', u: 4, v: 11, kind: 'resident', priority: 3, residentId: 'dale' });
-      hl.push({ text: 'Rosa picked up an extra evening clinic shift.', u: 9, v: 10, kind: 'resident', priority: 3, residentId: 'rosa' });
-      hl.push({ text: 'Tessa switched to odd-morning irrigation.', u: 16, v: 11, kind: 'resident', priority: 3, residentId: 'tessa' });
-      hl.push({ text: 'Town treasury slipped into deficit.', u: 9, v: 6, kind: 'deficit', priority: 1 });
-      hl.push({ text: 'Mei stayed open under the 5% rent cap.', u: 7, v: 7, kind: 'resident', priority: 3, residentId: 'mei' });
-      hl.push({ text: 'Low priority notice that should drop from full queue.', u: 9, v: 6, kind: 'choice', priority: 1 });
-      const pulseRect = document.getElementById('pulseStrip').getBoundingClientRect();
-      const els = [...document.querySelectorAll('#headlineLayer .map-headline')];
-      const r = els[0] ? els[0].getBoundingClientRect() : null;
+    // Phone resident story pin flow (390x664): trigger event -> pin appears (>= 44x44, zero prose) -> touch tap swoops into street view with "Just happened" -> pin clears -> back returns to town
+    await mPage.evaluate(() => {
+      window.__AS.startNew(202603);
+      window.__AS.setDaylight(true);
+      window.__AS.renderer.resetCamera();
+      window.__AS.triggerResidentEvent('dale', {
+        text: 'Dale added a dawn delivery shift across Cedar River bridge.',
+      });
+    });
+    await mPage.waitForSelector('#residentPinLayer .resident-pin[data-resident-id="dale"]', { state: 'visible', timeout: 2500 });
+    await mPage.waitForTimeout(120);
+    const mResPinCheck = await mPage.evaluate(() => {
+      const el = document.querySelector('#residentPinLayer .resident-pin[data-resident-id="dale"]');
+      const r = el.getBoundingClientRect();
       return {
-        visibleCount: els.length,
-        queueLen: hl.queue.length,
+        headlineCount: document.querySelectorAll('.map-headline').length,
         toastCount: document.querySelectorAll('#toastStack .toast').length,
-        pulseBottom: pulseRect.bottom,
-        rect: r ? { left: r.left, right: r.right, top: r.top, bottom: r.bottom } : null,
-        vw: window.innerWidth,
-        vh: window.innerHeight,
+        text: el.textContent.trim(),
+        w: r.width,
+        h: r.height,
+        stats: window.__AS.renderStats(),
       };
     });
-    assert.strictEqual(mobileBurstCheck.visibleCount, 1, `Phone must render at most 1 headline even when 6 fire at once, got ${mobileBurstCheck.visibleCount}`);
-    assert(mobileBurstCheck.queueLen <= 4, `Headline queue must be capped at <=4, got ${mobileBurstCheck.queueLen}`);
-    assert.strictEqual(mobileBurstCheck.toastCount, 0, 'Phone must show zero .toast banners under HUD');
-    assert(
-      mobileBurstCheck.rect &&
-        mobileBurstCheck.rect.left >= 0 &&
-        mobileBurstCheck.rect.right <= mobileBurstCheck.vw + 1 &&
-        mobileBurstCheck.rect.top >= mobileBurstCheck.pulseBottom + 2 &&
-        mobileBurstCheck.rect.bottom <= mobileBurstCheck.vh,
-      `Phone headline must stay clamped inside screen and clear of HUD: ${JSON.stringify(mobileBurstCheck)}`
-    );
-    await mPage.waitForTimeout(240);
-    await saveShot(mPage, 'v2-mobile-headline.png');
+    assert.strictEqual(mResPinCheck.headlineCount, 0, 'Phone must show zero text headlines on resident event');
+    assert.strictEqual(mResPinCheck.toastCount, 0, 'Phone must show zero .toast banners under HUD');
+    assert.strictEqual(mResPinCheck.text, '', 'Phone resident story pin must have zero prose text');
+    assert(mResPinCheck.w >= 44 && mResPinCheck.h >= 44, `Phone resident pin must be >= 44x44, got ${mResPinCheck.w}x${mResPinCheck.h}`);
+    assert.strictEqual(mResPinCheck.stats.webglAlpha, true, 'Phone WebGL canvas must be transparent');
+    assert.strictEqual(mResPinCheck.stats.clearAlpha, 0, 'Phone WebGL clearAlpha must be 0');
+    await saveShot(mPage, 'v2-mobile-resident-pin.png');
+
+    const mDalePinTarget = await mPage.evaluate(() => window.__AS.residentPins().find((p) => p.id === 'dale'));
+    assert(mDalePinTarget, 'Expected Dale resident story pin on phone');
+    await mPage.touchscreen.tap(mDalePinTarget.x, mDalePinTarget.y);
+    await mPage.waitForFunction(() => {
+      const s = window.__AS.streetState();
+      return s.open && !s.transitioning && s.kind === 'resident' && s.id === 'dale';
+    }, null, { timeout: 3000 });
+    const mResStreetCheck = await mPage.evaluate(() => ({
+      daleNews: window.__AS.hasResidentNews('dale'),
+      badge: document.querySelector('#streetInfo .resident-just-happened')?.textContent?.trim() || '',
+      newestText: document.querySelector('#streetInfo .resident-event.is-newest')?.textContent?.trim() || '',
+      pinLayerOpacity: parseFloat(getComputedStyle(document.getElementById('residentPinLayer')).opacity),
+    }));
+    assert.strictEqual(mResStreetCheck.daleNews, false, 'Phone tap on resident story pin must mark news read');
+    assert.strictEqual(mResStreetCheck.badge, 'Just happened', 'Phone resident card must highlight newest event with "Just happened"');
+    assert(mResStreetCheck.newestText.includes('dawn delivery shift'), `Phone newest event text mismatch: "${mResStreetCheck.newestText}"`);
+    assert(mResStreetCheck.pinLayerOpacity < 0.1, 'Phone resident pin layer must hide in street view');
+
+    await mPage.locator('#streetBack').tap();
+    await mPage.waitForFunction(() => {
+      const s = window.__AS.streetState();
+      return !s.open && !s.transitioning;
+    }, null, { timeout: 2500 });
 
     // Mobile pin expiry check
     await mPage.evaluate(() => {
@@ -2810,7 +2860,6 @@ async function run() {
 
     await mPage.evaluate(() => {
       document.getElementById('toastStack').innerHTML = '';
-      window.__AS.headlineLayer.clear();
       window.__AS.renderer.pulses = [];
       window.__AS.renderer.resetCamera();
     });
