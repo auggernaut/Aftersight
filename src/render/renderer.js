@@ -74,6 +74,23 @@ const _losDir = new Vector3();
 const _downDir = new Vector3(0, -1, 0);
 const _rayOrigin = new Vector3();
 const _camFwd = new Vector3();
+const _fitCam = new PerspectiveCamera(TOWN_FOV, 1, 0.05, 220);
+const _fitV3 = new Vector3();
+
+// Full floating diorama envelope (all 4 corners, Cedar Ridge pines, cutaway slab bottom, waterfall bottom)
+const DIORAMA_FIT_POINTS = [
+  [0, 0, 0],
+  [1.5, 1.35 * Z_SCALE + 0.9, 1.5],
+  [0, 0.25, GRID_SIZE],
+  [GRID_SIZE, 0.25, 0],
+  [0, 0, GRID_SIZE],
+  [GRID_SIZE, 0, 0],
+  [GRID_SIZE, 0, GRID_SIZE],
+  [SLAB_BOTTOM_INSET, SLAB_BOTTOM_Z * Z_SCALE, GRID_SIZE - SLAB_BOTTOM_INSET],
+  [GRID_SIZE - SLAB_BOTTOM_INSET, SLAB_BOTTOM_Z * Z_SCALE, SLAB_BOTTOM_INSET],
+  [GRID_SIZE - SLAB_BOTTOM_INSET, SLAB_BOTTOM_Z * Z_SCALE, GRID_SIZE - SLAB_BOTTOM_INSET],
+  [15.5, -4.65 * Z_SCALE, GRID_SIZE + 0.24],
+];
 
 function easeInOutCubic(t) {
   return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
@@ -1048,12 +1065,95 @@ export class TownRenderer {
     this.fitCamera(true);
   }
 
-  getFitZoom() {
+  _measureDioramaBounds(zoom, panX, panY) {
+    const w = Math.max(1, this.width);
+    const h = Math.max(1, this.height);
+    const hw = (TILE_W / 2) * zoom;
+    const hh = (TILE_H / 2) * zoom;
+    const du = (-panX / Math.max(1, hw) + -panY / Math.max(1, hh)) * 0.5;
+    const dv = (-panY / Math.max(1, hh) - -panX / Math.max(1, hw)) * 0.5;
+    const pad = 2.5;
+    const targetX = Math.max(-pad, Math.min(GRID_SIZE + pad, GRID_SIZE * 0.5 + du));
+    const targetZ = Math.max(-pad, Math.min(GRID_SIZE + pad, GRID_SIZE * 0.5 + dv));
+    const dist = this._distanceForZoom(zoom);
+
+    _fitCam.fov = TOWN_FOV;
+    _fitCam.aspect = w / h;
+    _fitCam.updateProjectionMatrix();
+    _fitCam.position.set(targetX + CAM_DIR_X * dist, CAM_DIR_Y * dist, targetZ + CAM_DIR_Z * dist);
+    _fitCam.lookAt(targetX, 0, targetZ);
+    _fitCam.updateMatrixWorld();
+
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minY = Infinity;
+    let maxY = -Infinity;
+    for (let i = 0; i < DIORAMA_FIT_POINTS.length; i++) {
+      const p = DIORAMA_FIT_POINTS[i];
+      _fitV3.set(p[0], p[1], p[2]).project(_fitCam);
+      const sx = (_fitV3.x * 0.5 + 0.5) * w;
+      const sy = (-_fitV3.y * 0.5 + 0.5) * h;
+      if (sx < minX) minX = sx;
+      if (sx > maxX) maxX = sx;
+      if (sy < minY) minY = sy;
+      if (sy > maxY) maxY = sy;
+    }
+    return { minX, maxX, minY, maxY, w: maxX - minX, h: maxY - minY };
+  }
+
+  _computeOverviewFit({ includeCard = true } = {}) {
     const { width, height, title } = this;
+    const cardOpen = includeCard && this.cardOpen;
+    const sheet = cardOpen && width < 840;
+    const side = cardOpen && !sheet ? (this.cardHost?.offsetWidth || 410) + 20 : 0;
+    const bottom = sheet ? this.cardHost?.offsetHeight || height * 0.5 : 0;
     const top = width < 840 ? 80 : 112;
-    const availH = title ? height * 0.50 : width < 640 ? Math.min(height * 0.65, (height - top) * 0.78) : Math.min(height * 0.56, (height - top) * 0.69);
-    const availW = width * (!title && width < 640 ? 1.46 : 0.92);
-    return Math.max(0.18, Math.min(availW / (GRID_SIZE * TILE_W), availH / (GRID_SIZE * TILE_H), 2.2));
+    const centerX = side / 2;
+
+    // On portrait or narrow viewports, fit the entire floating diorama (all 4 corners,
+    // cutaway slab edge, and waterfall) with margin between top HUD bars and bottom zoom controls.
+    if (!title && !sheet && (width < height || width < 840)) {
+      const topHud = width < 840 ? 80 : 108;
+      const bottomCtrl = width < 840 ? 60 : 28;
+      const marginX = Math.max(12, width * 0.036);
+      const marginTop = 14;
+      const marginBottom = 14;
+      const safeW = Math.max(80, width - side - marginX * 2);
+      const safeTop = topHud + marginTop;
+      const safeBottom = Math.max(safeTop + 80, height - bottomCtrl - marginBottom);
+      const safeH = safeBottom - safeTop;
+
+      let zoom = Math.max(0.18, Math.min(safeW / (GRID_SIZE * TILE_W), safeH / (GRID_SIZE * TILE_H), 2.2));
+      let panY = 0;
+      for (let i = 0; i < 4; i++) {
+        const b = this._measureDioramaBounds(zoom, centerX, panY);
+        const scale = Math.min(safeW / Math.max(1, b.w), safeH / Math.max(1, b.h));
+        zoom = Math.max(0.18, Math.min(2.2, zoom * scale));
+        const b2 = this._measureDioramaBounds(zoom, centerX, panY);
+        const slackH = Math.max(0, safeH - b2.h);
+        const desiredTop = safeTop + slackH * 0.54;
+        panY += desiredTop - b2.minY;
+      }
+      return { zoom, centerX, centerY: panY };
+    }
+
+    const centerY = title
+      ? height * 0.03
+      : sheet
+        ? (top - bottom) / 2 - 4
+        : Math.min(16, 10 + Math.max(0, 760 - height) * 0.03);
+    const availH = title
+      ? height * 0.50
+      : width < 640
+        ? Math.min(height * 0.65, (height - top - bottom) * 0.78)
+        : Math.min(height * 0.56, (height - top - bottom) * 0.69);
+    const availW = width * 0.92 - side;
+    const zoom = Math.max(0.18, Math.min(availW / (GRID_SIZE * TILE_W), availH / (GRID_SIZE * TILE_H), 2.2));
+    return { zoom, centerX, centerY };
+  }
+
+  getFitZoom() {
+    return this._computeOverviewFit({ includeCard: false }).zoom;
   }
 
   focusPin(pin, town) {
@@ -1361,26 +1461,7 @@ export class TownRenderer {
   }
 
   fitCamera(animate = false) {
-    const { width, height, title } = this;
-    const sheet = this.cardOpen && width < 840;
-    const side = this.cardOpen && !sheet ? (this.cardHost?.offsetWidth || 410) + 20 : 0;
-    const bottom = sheet ? this.cardHost?.offsetHeight || height * 0.5 : 0;
-    const top = width < 840 ? 80 : 112;
-    const centerX = side / 2;
-    const centerY = title
-      ? height * 0.03
-      : sheet
-        ? (top - bottom) / 2 - 4
-        : width < 640
-          ? Math.min(24, 12 + Math.max(0, 760 - height) * 0.04)
-          : Math.min(16, 10 + Math.max(0, 760 - height) * 0.03);
-    const availH = title
-      ? height * 0.50
-      : width < 640
-        ? Math.min(height * 0.65, (height - top - bottom) * 0.78)
-        : Math.min(height * 0.56, (height - top - bottom) * 0.69);
-    const availW = width * (!title && width < 640 ? 1.46 : 0.92) - side;
-    const fit = Math.min(availW / (GRID_SIZE * TILE_W), availH / (GRID_SIZE * TILE_H), 2.2);
+    const { zoom, centerX, centerY } = this._computeOverviewFit({ includeCard: true });
 
     const prev = this.cameraTarget || this;
     const target = this.hasManualCamera
@@ -1389,7 +1470,7 @@ export class TownRenderer {
           panX: prev.panX + centerX - this.centerX,
           panY: prev.panY + centerY - this.centerY,
         }
-      : { zoom: Math.max(0.18, fit), panX: centerX, panY: centerY };
+      : { zoom, panX: centerX, panY: centerY };
     this.centerX = centerX;
     this.centerY = centerY;
     this.cameraTarget = null;
@@ -1769,7 +1850,8 @@ export class TownRenderer {
         const rect = this.canvas.getBoundingClientRect();
         const sx = e.clientX - rect.left;
         const sy = e.clientY - rect.top;
-        const hitRadius = e.pointerType === 'touch' || e.pointerType === 'pen' ? WALKER_HIT_TOUCH_PX : WALKER_HIT_MOUSE_PX;
+        const baseRadius = e.pointerType === 'touch' || e.pointerType === 'pen' ? WALKER_HIT_TOUCH_PX : WALKER_HIT_MOUSE_PX;
+        const hitRadius = Math.min(baseRadius, Math.max(10, Math.round(TILE_W * 0.44 * this.zoom)));
         const hitWalker = this.hitTestResidentWalker(sx, sy, hitRadius);
         if (hitWalker) {
           swallowGhostClick(tapX, tapY);
