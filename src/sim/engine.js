@@ -50,6 +50,7 @@ export class GameEngine {
     onMilestone,
     onSpotsChanged,
     onImpact,
+    onChoice,
   } = {}) {
     this.onStateChange = onStateChange || (() => {});
     this.onPinsChange = onPinsChange || (() => {});
@@ -60,6 +61,8 @@ export class GameEngine {
     this.onMilestone = onMilestone || (() => {});
     this.onSpotsChanged = onSpotsChanged || (() => {});
     this.onImpact = onImpact || (() => {});
+    this.onChoice = onChoice || (() => {});
+    this.inChoice = false;
 
     this.speed = 1; // 0 = paused, 1 = normal, 2 = fast
     this.running = false;
@@ -821,6 +824,8 @@ export class GameEngine {
     if (!option) return null;
     if (!this.canAfford(option)) return null;
 
+    this.inChoice = true;
+    try {
     s.seenCards[card.id] = s.month;
     if (card.repeatable) {
       s.cooldowns[card.id] = s.month + (card.cooldownMonths || 18);
@@ -956,7 +961,11 @@ export class GameEngine {
     }
     this._handleResidentEvents(resEvents);
     this.onStateChange(s, this.town);
+    this.onChoice(option, card, pin);
     return option;
+    } finally {
+      this.inChoice = false;
+    }
   }
 
   fastForward(months) {

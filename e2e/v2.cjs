@@ -17,6 +17,7 @@ const MIME = {
   '.png': 'image/png',
   '.ico': 'image/x-icon',
   '.svg': 'image/svg+xml',
+  '.mp3': 'audio/mpeg',
 };
 
 function startStaticServer(rootDir) {
@@ -324,6 +325,256 @@ async function saveShot(page, name) {
     fs.copyFileSync(localPath, path.join(ARTIFACT_DIR, name));
   }
   return localPath;
+}
+
+async function verifyAudio(page, { useTouch = false, label = 'desktop', hudShot, mutedShot = null } = {}) {
+  const tapOrClick = async (selector) => {
+    const loc = page.locator(selector);
+    await loc.waitFor({ state: 'visible', timeout: 3000 });
+    if (useTouch) await loc.tap();
+    else await loc.click();
+  };
+
+  await page.evaluate(() => {
+    window.__AS.startNew(202603);
+    window.__AS.setDaylight(true);
+    window.__AS.renderer.resetCamera();
+    window.__AS.engine.setSpeed(0);
+  });
+  await page.waitForTimeout(180);
+
+  // Wait for all 11 audio buffers to fetch & decode
+  await page.waitForFunction(
+    () => Boolean(window.__aftersightAudio && window.__aftersightAudio.loadedCount === 11),
+    null,
+    { timeout: 10000 },
+  );
+
+  // Check #btnAudio visibility, viewport bounds, touch target size, and non-overlap
+  const geom = await page.evaluate(() => {
+    const btn = document.getElementById('btnAudio');
+    if (!btn) return { exists: false };
+    const r = btn.getBoundingClientRect();
+    const style = getComputedStyle(btn);
+    const visible = style.display !== 'none' && style.visibility !== 'hidden' && parseFloat(style.opacity) > 0.1 && r.width > 0 && r.height > 0;
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const withinViewport = r.left >= 0 && r.top >= 0 && r.right <= vw + 0.5 && r.bottom <= vh + 0.5;
+
+    const overlaps = (a, b) => !(a.right <= b.left + 0.5 || a.left >= b.right - 0.5 || a.bottom <= b.top + 0.5 || a.top >= b.bottom - 0.5);
+    const selectors = [
+      '#btnPause',
+      '#btnPlay',
+      '#btnFast',
+      '#btnMenu',
+      '#pulseStrip',
+      '#zoomIn',
+      '#zoomOut',
+      '#fitView',
+    ];
+    const collisions = [];
+    for (const sel of selectors) {
+      const el = document.querySelector(sel);
+      if (!el) continue;
+      const br = el.getBoundingClientRect();
+      if (br.width > 0 && br.height > 0 && overlaps(r, br)) {
+        collisions.push({ sel, btn: { l: r.left, t: r.top, r: r.right, b: r.bottom }, other: { l: br.left, t: br.top, r: br.right, b: br.bottom } });
+      }
+    }
+    for (const el of document.querySelectorAll('#pulseStrip .pulse-item')) {
+      const br = el.getBoundingClientRect();
+      if (br.width > 0 && br.height > 0 && overlaps(r, br)) {
+        collisions.push({ sel: `.pulse-item[${el.dataset.metric}]` });
+      }
+    }
+
+    return {
+      exists: true,
+      visible,
+      withinViewport,
+      width: r.width,
+      height: r.height,
+      collisions,
+      ariaPressed: btn.getAttribute('aria-pressed'),
+      ariaLabel: btn.getAttribute('aria-label'),
+      audio: {
+        muted: window.__aftersightAudio.muted,
+        unlocked: window.__aftersightAudio.unlocked,
+        aiBlend: window.__aftersightAudio.aiBlend,
+        loadedCount: window.__aftersightAudio.loadedCount,
+        ctxState: window.__aftersightAudio.ctxState,
+      },
+    };
+  });
+
+  assert(geom.exists && geom.visible, `${label}: #btnAudio must exist and be visible in game: ${JSON.stringify(geom)}`);
+  assert(geom.withinViewport, `${label}: #btnAudio must sit within viewport bounds: ${JSON.stringify(geom)}`);
+  assert(geom.width >= 32 && geom.height >= 32, `${label}: #btnAudio touch target must be >=32px, got ${geom.width}x${geom.height}`);
+  assert.strictEqual(geom.collisions.length, 0, `${label}: #btnAudio overlapped HUD/camera elements: ${JSON.stringify(geom.collisions)}`);
+  assert.strictEqual(geom.audio.loadedCount, 11, `${label}: expected 11 decoded audio buffers, got ${geom.audio.loadedCount}`);
+  assert(
+    typeof geom.audio.aiBlend === 'number' && geom.audio.aiBlend >= 0 && geom.audio.aiBlend <= 0.05,
+    `${label}: initial aiBlend should be near 0, got ${geom.audio.aiBlend}`,
+  );
+
+  if (hudShot) {
+    const shotPath = await saveShot(page, hudShot);
+    console.log(`Saved ${label} audio HUD shot:`, shotPath);
+  }
+
+  // Toggle mute via #btnAudio -> unlocks audio, mutes, updates ARIA
+  await tapOrClick('#btnAudio');
+  await page.waitForTimeout(80);
+  const afterMute = await page.evaluate(() => {
+    const btn = document.getElementById('btnAudio');
+    return {
+      unlocked: window.__aftersightAudio.unlocked,
+      muted: window.__aftersightAudio.muted,
+      ariaPressed: btn.getAttribute('aria-pressed'),
+      ariaLabel: btn.getAttribute('aria-label'),
+      isMutedClass: btn.classList.contains('is-muted'),
+      stored: localStorage.getItem('aftersight.muted'),
+    };
+  });
+  assert.strictEqual(afterMute.unlocked, true, `${label}: tapping #btnAudio must unlock audio`);
+  assert.strictEqual(afterMute.muted, true, `${label}: tapping #btnAudio must mute audio`);
+  assert.strictEqual(afterMute.ariaPressed, 'true', `${label}: #btnAudio aria-pressed must be 'true' when muted`);
+  assert.strictEqual(afterMute.isMutedClass, true, `${label}: #btnAudio must apply muted visual class`);
+  assert.strictEqual(afterMute.stored, '1', `${label}: mute state must persist in localStorage`);
+
+  if (mutedShot) {
+    const mutedPath = await saveShot(page, mutedShot);
+    console.log(`Saved ${label} muted HUD shot:`, mutedPath);
+  }
+
+  // Reload and re-enter game -> mute persists
+  await page.reload({ waitUntil: 'networkidle' });
+  await page.waitForSelector('#titleScreen', { state: 'visible', timeout: 4000 });
+  const hasContinue = await page.locator('#btnContinue:not(.hidden)').count();
+  await tapOrClick(hasContinue > 0 ? '#btnContinue' : '#btnStart');
+  await page.waitForSelector('#hud', { state: 'visible', timeout: 4000 });
+  await page.waitForFunction(
+    () => Boolean(window.__aftersightAudio && window.__aftersightAudio.loadedCount === 11),
+    null,
+    { timeout: 10000 },
+  );
+  const afterReload = await page.evaluate(() => {
+    const btn = document.getElementById('btnAudio');
+    return {
+      muted: window.__aftersightAudio.muted,
+      unlocked: window.__aftersightAudio.unlocked,
+      ariaPressed: btn.getAttribute('aria-pressed'),
+      isMutedClass: btn.classList.contains('is-muted'),
+    };
+  });
+  assert.strictEqual(afterReload.muted, true, `${label}: muted state must persist across reload`);
+  assert.strictEqual(afterReload.ariaPressed, 'true', `${label}: #btnAudio aria-pressed must stay 'true' after reload`);
+  assert.strictEqual(afterReload.isMutedClass, true, `${label}: #btnAudio muted icon state must persist after reload`);
+
+  // Toggle back to unmuted -> updates ARIA & plays sfx-ui-tap
+  await tapOrClick('#btnAudio');
+  await page.waitForTimeout(80);
+  const afterUnmute = await page.evaluate(() => {
+    const btn = document.getElementById('btnAudio');
+    return {
+      muted: window.__aftersightAudio.muted,
+      unlocked: window.__aftersightAudio.unlocked,
+      lastSfx: window.__aftersightAudio.lastSfx,
+      ariaPressed: btn.getAttribute('aria-pressed'),
+      isMutedClass: btn.classList.contains('is-muted'),
+      stored: localStorage.getItem('aftersight.muted'),
+    };
+  });
+  assert.strictEqual(afterUnmute.muted, false, `${label}: second tap on #btnAudio must unmute`);
+  assert.strictEqual(afterUnmute.unlocked, true, `${label}: audio must remain unlocked after unmute`);
+  assert.strictEqual(afterUnmute.ariaPressed, 'false', `${label}: aria-pressed must be 'false' when unmuted`);
+  assert.strictEqual(afterUnmute.isMutedClass, false, `${label}: muted class must clear on unmute`);
+  assert.strictEqual(afterUnmute.stored, '0', `${label}: unmuted state must persist in localStorage`);
+  assert.strictEqual(afterUnmute.lastSfx, 'sfx-ui-tap', `${label}: unmuting via #btnAudio should play sfx-ui-tap`);
+
+  // Trigger game events via window.__AS hooks and verify SFX + aiBlend progression
+  await page.evaluate(() => {
+    window.__AS.startNew(202603);
+    window.__AS.setDaylight(true);
+    window.__AS.renderer.resetCamera();
+  });
+  await page.waitForTimeout(80);
+
+  const startBlend = await page.evaluate(() => window.__aftersightAudio.aiBlend);
+  assert(typeof startBlend === 'number' && startBlend >= 0 && startBlend <= 0.05, `${label}: fresh game aiBlend should be near 0, got ${startBlend}`);
+
+  // spawnPin + openPin + choose -> sfx-choice-confirm
+  const choiceSfx = await page.evaluate(() => {
+    const pin = window.__AS.spawnPin('keystone_arrival');
+    window.__AS.openPin(pin.id);
+    window.__AS.choose('demand_terms', pin.id);
+    return window.__aftersightAudio.lastSfx;
+  });
+  assert.strictEqual(choiceSfx, 'sfx-choice-confirm', `${label}: choosing option must set lastSfx to sfx-choice-confirm, got ${choiceSfx}`);
+
+  // openStreetResident -> sfx-swoop-in; closeStreet -> sfx-swoop-out
+  const swoopResIn = await page.evaluate(() => {
+    window.__AS.openStreetResident('dale');
+    return window.__aftersightAudio.lastSfx;
+  });
+  assert.strictEqual(swoopResIn, 'sfx-swoop-in', `${label}: openStreetResident must play sfx-swoop-in, got ${swoopResIn}`);
+  await page.waitForFunction(() => {
+    const s = window.__AS.streetState();
+    return s.open && !s.transitioning;
+  }, null, { timeout: 3000 });
+
+  const swoopResOut = await page.evaluate(() => {
+    window.__AS.closeStreet();
+    return window.__aftersightAudio.lastSfx;
+  });
+  assert.strictEqual(swoopResOut, 'sfx-swoop-out', `${label}: closeStreet from resident must play sfx-swoop-out, got ${swoopResOut}`);
+  await page.waitForFunction(() => {
+    const s = window.__AS.streetState();
+    return !s.open && !s.transitioning;
+  }, null, { timeout: 3000 });
+
+  // openStreetBuilding -> sfx-swoop-in; closeStreet -> sfx-swoop-out
+  const swoopBldgIn = await page.evaluate(() => {
+    window.__AS.openStreetBuilding(9, 6);
+    return window.__aftersightAudio.lastSfx;
+  });
+  assert.strictEqual(swoopBldgIn, 'sfx-swoop-in', `${label}: openStreetBuilding must play sfx-swoop-in, got ${swoopBldgIn}`);
+  await page.waitForFunction(() => {
+    const s = window.__AS.streetState();
+    return s.open && !s.transitioning;
+  }, null, { timeout: 3000 });
+
+  const swoopBldgOut = await page.evaluate(() => {
+    window.__AS.closeStreet();
+    return window.__aftersightAudio.lastSfx;
+  });
+  assert.strictEqual(swoopBldgOut, 'sfx-swoop-out', `${label}: closeStreet from building must play sfx-swoop-out, got ${swoopBldgOut}`);
+  await page.waitForFunction(() => {
+    const s = window.__AS.streetState();
+    return !s.open && !s.transitioning;
+  }, null, { timeout: 3000 });
+
+  // Speed button tap -> sfx-ui-tap
+  await tapOrClick('#btnFast');
+  await page.waitForTimeout(50);
+  const speedSfx = await page.evaluate(() => window.__aftersightAudio.lastSfx);
+  assert.strictEqual(speedSfx, 'sfx-ui-tap', `${label}: speed button tap must play sfx-ui-tap, got ${speedSfx}`);
+
+  // Advance months + set AI flags -> aiBlend rises cleanly within [0, 1]
+  const lateBlend = await page.evaluate(() => {
+    window.__AS.setFlag('keystoneOnRidge', true);
+    window.__AS.setFlag('robotCrewsCoop', true);
+    window.__AS.setFlag('schoolLocalAi', true);
+    window.__AS.engine.state.month = 30;
+    window.__AS.engine.state.forces.corporatePresence = 36;
+    window.__AS.setFlag('muniFiber', true);
+    return window.__aftersightAudio.aiBlend;
+  });
+  assert(
+    typeof lateBlend === 'number' && lateBlend > 0.25 && lateBlend <= 1,
+    `${label}: late-game aiBlend should rise cleanly into (0.25, 1], got ${lateBlend}`,
+  );
+  console.log(`${label} audio checks passed (loaded=11, startBlend=${startBlend}, lateBlend=${lateBlend}).`);
 }
 
 async function run() {
@@ -2195,6 +2446,9 @@ async function run() {
     assert(ambientChecks.strikeAndMood.picket >= 5, `unionStrike should spawn picket line, got ${ambientChecks.strikeAndMood.picket}`);
     assert(ambientChecks.strikeAndMood.gather > 0, `High mood (>=65) should spawn plaza/supper gatherings, got ${ambientChecks.strikeAndMood.gather}`);
 
+    // Desktop audio HUD, unlock, mute persistence & SFX event checks
+    await verifyAudio(page, { useTouch: false, label: 'desktop', hudShot: 'desktop-audio-hud.png' });
+
     await desktopCtx.close();
 
     // --- 2. PHONE PORTRAIT PLAYTEST (390x664) ---
@@ -3028,6 +3282,14 @@ async function run() {
     );
     console.log(`Mobile 3s average FPS: ${mobileFps.fps.toFixed(1)} (${mobileFps.frames} frames in ${Math.round(mobileFps.elapsed)}ms)`);
     assert(mobileFps.fps >= 20, `Mobile headless WebGL FPS dropped too low: ${mobileFps.fps.toFixed(1)}`);
+
+    // Phone portrait (390x664, touch) audio HUD, unlock, mute persistence & SFX event checks
+    await verifyAudio(mPage, {
+      useTouch: true,
+      label: 'phone',
+      hudShot: 'phone-audio-hud.png',
+      mutedShot: 'phone-audio-muted.png',
+    });
 
     await mobileCtx.close();
 

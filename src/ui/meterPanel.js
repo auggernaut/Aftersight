@@ -21,10 +21,11 @@ const LEVEL_STROKE = {
 };
 
 export class MeterPanel {
-  constructor({ onClose } = {}) {
+  constructor({ onClose, onUserClose } = {}) {
     this.host = document.getElementById('meterPanel');
     this.pulseStrip = document.getElementById('pulseStrip');
     this.onClose = onClose || (() => {});
+    this.onUserClose = onUserClose || (() => {});
     this.activeMetric = null;
     this.anchorEl = null;
 
@@ -183,6 +184,7 @@ export class MeterPanel {
     if (closeBtn) {
       closeBtn.addEventListener('click', (e) => {
         e.stopPropagation();
+        this.onUserClose();
         this.close();
       });
     }

@@ -17,10 +17,12 @@ const STATUS_META = {
 const FLIGHT_DURATION_S = 0.7;
 
 export class StreetViewController {
-  constructor({ mapRenderer, onOpen, onClose } = {}) {
+  constructor({ mapRenderer, onOpen, onClose, onSwoopIn, onSwoopOut } = {}) {
     this.mapRenderer = mapRenderer;
     this.onOpen = onOpen || (() => {});
     this.onClose = onClose || (() => {});
+    this.onSwoopIn = onSwoopIn || (() => {});
+    this.onSwoopOut = onSwoopOut || (() => {});
 
     this.appEl = document.getElementById('app');
     this.host = document.getElementById('streetView');
@@ -73,7 +75,7 @@ export class StreetViewController {
     };
   }
 
-  openResident(resident, state, town, walkerWorldPos = null, { highlightNewest = false } = {}) {
+  openResident(resident, state, town, walkerWorldPos = null, { highlightNewest = false, suppressSwoopSfx = false } = {}) {
     if (!resident || !this.host) return;
     const tile = town?.get(resident.u, resident.v) || null;
     const worldU = walkerWorldPos ? walkerWorldPos.u : resident.u + 0.5;
@@ -84,6 +86,7 @@ export class StreetViewController {
       kind: 'resident',
       resident,
       highlightNewest: Boolean(highlightNewest),
+      suppressSwoopSfx: Boolean(suppressSwoopSfx),
       tile,
       state,
       town,
@@ -118,6 +121,7 @@ export class StreetViewController {
 
   enter(cfg) {
     this.resetPinchState();
+    const wasClosed = this.phase === 'closed';
 
     this.kind = cfg.kind;
     this.activeResidentId = cfg.id;
@@ -129,6 +133,9 @@ export class StreetViewController {
       this.mapRenderer.setInputBlocked(true);
     }
     this.onOpen();
+    if (wasClosed && !cfg.suppressSwoopSfx) {
+      this.onSwoopIn(cfg);
+    }
 
     if (this.appEl) {
       this.appEl.classList.add('street-view-active');
@@ -177,6 +184,7 @@ export class StreetViewController {
     if (this.phase === 'closed' || this.phase === 'exiting') return;
     this.resetPinchState();
     this.phase = 'exiting';
+    this.onSwoopOut();
 
     // Fade out overlay chrome immediately as the camera lifts off
     this.host.classList.remove('is-visible');
