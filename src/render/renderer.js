@@ -176,6 +176,9 @@ export class TownRenderer {
     this.dynamicItems = [];
     this.lastAgents = null;
     this.hoveringWalker = false;
+    this.inputBlocked = false;
+    this.cameraTween = null;
+    this.tweenRasterScale = null;
 
     this.pointers = new Map();
     this.dragStart = null;
@@ -186,6 +189,140 @@ export class TownRenderer {
 
     this.bindEvents();
     this.resize();
+  }
+
+  setInputBlocked(blocked) {
+    this.inputBlocked = Boolean(blocked);
+    if (this.inputBlocked) {
+      this.pointers.clear();
+      this.dragStart = null;
+      this.pinchStartDist = 0;
+      this.movedDuringTap = false;
+      this.multiTouchGesture = false;
+      this.hoveringWalker = false;
+      this.canvas.style.cursor = '';
+    }
+  }
+
+  getCameraState() {
+    const base = this.cameraTarget || this;
+    return {
+      zoom: base.zoom,
+      panX: base.panX,
+      panY: base.panY,
+      hasManualCamera: this.hasManualCamera,
+      nudgeX: this.nudgeX,
+      nudgeY: this.nudgeY,
+    };
+  }
+
+  cancelCameraTween() {
+    this.cameraTween = null;
+    this.tweenRasterScale = null;
+  }
+
+  zoomToWorldPoint(u, v, z = 0, { duration = 0.48, targetZoom = null, onDone = null } = {}) {
+    this.cameraTarget = null;
+    this.refitTimer = 0;
+    const { width, height } = this;
+    const startZoom = this.zoom;
+    const endZoom = targetZoom != null ? targetZoom : Math.max(startZoom * 2.4, Math.min(3.4, this.getFitZoom() * 2.8));
+
+    const { ox, oy } = this.getOrigin();
+    const P0 = makeProjector(ox, oy, startZoom);
+    const [sx0, sy0] = P0(u, v, z);
+
+    const endPanX = -(u - v) * (TILE_W / 2) * endZoom;
+    const endPanY =
+      (GRID_SIZE * TILE_H * endZoom) / 2 -
+      (u + v) * (TILE_H / 2) * endZoom +
+      z * FLOOR_PX * endZoom;
+
+    if (this.reducedMotion.matches || duration <= 0) {
+      this.cameraTween = null;
+      this.tweenRasterScale = null;
+      this.zoom = endZoom;
+      this.panX = endPanX;
+      this.panY = endPanY;
+      this.nudgeX = 0;
+      this.nudgeY = 0;
+      this.targetNudgeX = 0;
+      this.targetNudgeY = 0;
+      this.nudgeHold = 0;
+      if (onDone) onDone();
+      return;
+    }
+
+    const res = this.zoom * this.dpr;
+    this.tweenRasterScale = Math.min(2.5, Math.max(1, Math.ceil(res * 2) / 2));
+    this.cameraTween = {
+      mode: 'dive',
+      elapsed: 0,
+      duration,
+      u,
+      v,
+      z,
+      sx0,
+      sy0,
+      sx1: width / 2,
+      sy1: height / 2,
+      startZoom,
+      endZoom,
+      startNudgeX: this.nudgeX,
+      startNudgeY: this.nudgeY,
+      endPanX,
+      endPanY,
+      onDone,
+    };
+  }
+
+  restoreCameraState(saved, { duration = 0.4, onDone = null } = {}) {
+    if (!saved) {
+      this.cameraTween = null;
+      this.tweenRasterScale = null;
+      if (onDone) onDone();
+      return;
+    }
+    this.cameraTarget = null;
+    this.refitTimer = 0;
+
+    if (this.reducedMotion.matches || duration <= 0) {
+      this.cameraTween = null;
+      this.tweenRasterScale = null;
+      this.zoom = saved.zoom;
+      this.panX = saved.panX;
+      this.panY = saved.panY;
+      this.hasManualCamera = Boolean(saved.hasManualCamera);
+      this.nudgeX = saved.nudgeX || 0;
+      this.nudgeY = saved.nudgeY || 0;
+      this.targetNudgeX = 0;
+      this.targetNudgeY = 0;
+      this.nudgeHold = 0;
+      if (onDone) onDone();
+      return;
+    }
+
+    if (this.tweenRasterScale == null) {
+      const res = saved.zoom * this.dpr;
+      this.tweenRasterScale = Math.min(2.5, Math.max(1, Math.ceil(res * 2) / 2));
+    }
+    this.cameraTween = {
+      mode: 'restore',
+      elapsed: 0,
+      duration,
+      startZoom: this.zoom,
+      endZoom: saved.zoom,
+      startPanX: this.panX,
+      startPanY: this.panY,
+      endPanX: saved.panX,
+      endPanY: saved.panY,
+      startNudgeX: this.nudgeX,
+      startNudgeY: this.nudgeY,
+      endNudgeX: saved.nudgeX || 0,
+      endNudgeY: saved.nudgeY || 0,
+      savedHasManual: Boolean(saved.hasManualCamera),
+      onDone,
+    };
   }
 
   setCardOpen(open) {
@@ -432,6 +569,7 @@ export class TownRenderer {
     });
 
     el.addEventListener('pointerdown', (e) => {
+      if (this.inputBlocked) return;
       try {
         el.setPointerCapture(e.pointerId);
       } catch {
@@ -471,6 +609,7 @@ export class TownRenderer {
     });
 
     el.addEventListener('pointermove', (e) => {
+      if (this.inputBlocked) return;
       if (!this.pointers.has(e.pointerId)) {
         if (e.pointerType === 'mouse' && !this.title) {
           const rect = this.canvas.getBoundingClientRect();
@@ -584,6 +723,7 @@ export class TownRenderer {
     el.addEventListener(
       'wheel',
       (e) => {
+        if (this.inputBlocked) return;
         e.preventDefault();
         this.cameraTarget = null;
         this.hasManualCamera = true;
@@ -598,7 +738,55 @@ export class TownRenderer {
     const stepDt = Math.min(dt, 0.08);
     this.clock += stepDt;
 
-    if (this.cameraTarget) {
+    if (this.cameraTween) {
+      const tw = this.cameraTween;
+      tw.elapsed += stepDt;
+      const rawT = Math.min(1, tw.elapsed / Math.max(0.001, tw.duration));
+      // Smooth cubic ease-in-out
+      const e = rawT < 0.5 ? 4 * rawT * rawT * rawT : 1 - Math.pow(-2 * rawT + 2, 3) / 2;
+      const zRatio = tw.endZoom / Math.max(0.05, tw.startZoom);
+      const curZoom = tw.startZoom * Math.pow(zRatio, e);
+      this.zoom = curZoom;
+      if (tw.mode === 'dive') {
+        const sx = tw.sx0 + (tw.sx1 - tw.sx0) * e;
+        const sy = tw.sy0 + (tw.sy1 - tw.sy0) * e;
+        this.nudgeX = tw.startNudgeX * (1 - e);
+        this.nudgeY = tw.startNudgeY * (1 - e);
+        this.panX = sx - this.width / 2 - this.nudgeX - (tw.u - tw.v) * (TILE_W / 2) * curZoom;
+        this.panY =
+          sy -
+          this.height / 2 -
+          this.nudgeY +
+          (GRID_SIZE * TILE_H * curZoom) / 2 -
+          (tw.u + tw.v) * (TILE_H / 2) * curZoom +
+          tw.z * FLOOR_PX * curZoom;
+      } else {
+        const panE = Math.abs(tw.endZoom - tw.startZoom) > 0.001
+          ? (curZoom - tw.startZoom) / (tw.endZoom - tw.startZoom)
+          : e;
+        this.panX = tw.startPanX + (tw.endPanX - tw.startPanX) * panE;
+        this.panY = tw.startPanY + (tw.endPanY - tw.startPanY) * panE;
+        this.nudgeX = tw.startNudgeX + (tw.endNudgeX - tw.startNudgeX) * e;
+        this.nudgeY = tw.startNudgeY + (tw.endNudgeY - tw.startNudgeY) * e;
+      }
+      if (rawT >= 1) {
+        this.zoom = tw.endZoom;
+        this.panX = tw.endPanX;
+        this.panY = tw.endPanY;
+        if (tw.mode === 'restore') {
+          this.nudgeX = tw.endNudgeX;
+          this.nudgeY = tw.endNudgeY;
+          this.hasManualCamera = tw.savedHasManual;
+        } else {
+          this.nudgeX = 0;
+          this.nudgeY = 0;
+        }
+        const cb = tw.onDone;
+        this.cameraTween = null;
+        this.tweenRasterScale = null;
+        if (cb) cb();
+      }
+    } else if (this.cameraTarget) {
       const k = 1 - Math.exp(-stepDt * 15);
       for (const key of ['zoom', 'panX', 'panY']) this[key] += (this.cameraTarget[key] - this[key]) * k;
       if (
@@ -674,7 +862,10 @@ export class TownRenderer {
     const light = dusk > 0.35 ? 0.6 : dusk > 0.2 ? 0.23 : 0;
     // Reuse the same raster during the camera glide, and cap GPU memory on phones.
     const resolution = (this.cameraTarget?.zoom ?? this.zoom) * this.dpr;
-    const scale = Math.min(2.5, Math.max(1, Math.ceil(resolution * 2) / 2));
+    const scale =
+      this.tweenRasterScale != null
+        ? this.tweenRasterScale
+        : Math.min(2.5, Math.max(1, Math.ceil(resolution * 2) / 2));
     const canopy = Boolean(state.flags.streetCanopy);
     const corpStreets = Boolean(state.flags.corpStreets);
     const muniFiber = Boolean(state.flags.muniFiber);
