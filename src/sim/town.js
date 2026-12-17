@@ -1207,6 +1207,21 @@ export function evolveTown(town, state, opts = {}) {
           spotTone = 'corp';
           spotLabel = 'River-Cooled Climate Hall';
         }
+      } else if (lot.slotIndex === 25 && flags.microHydroCompute) {
+        lot.level = 2;
+        lot.owner = 'coop';
+        lot.archetype = 'science_lab';
+        lot.condition = 'vibrant';
+        lot.solar = true;
+        lot.climateSolar = true;
+        lot.label = 'Mill Weir Hydro-Compute Shed';
+        lot.statusText = 'Run-of-river micro-hydro turbine & dry closed-loop co-op racks';
+        summary.activeBuildings++;
+        summary.solarRoofs++;
+        summary.landmarksBuilt++;
+        spotPriority = 9;
+        spotTone = 'coop';
+        spotLabel = 'Mill Weir Hydro Shed';
       } else if (lot.slotIndex === 26 && (hasEastVenue || flags.privateRiverSpa)) {
         if (flags.humanTheater) {
           lot.level = 2;

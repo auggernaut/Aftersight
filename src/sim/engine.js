@@ -581,6 +581,7 @@ export class GameEngine {
     if (s.flags.wetlandsRestored) envDrift += 0.10;
     if (s.flags.agrivoltaics) envDrift += 0.10;
     if (s.flags.streetCanopy) envDrift += 0.06;
+    if (s.flags.microHydroCompute) envDrift += 0.08;
     f.energyWater = clamp(f.energyWater + softLoss(f.energyWater, envDrift));
 
     // Monthly municipal cashflow & debt tension

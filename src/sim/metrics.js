@@ -102,6 +102,7 @@ export function computeCashflowBreakdown(state) {
   if (fl.regionalHosting) income += 0.12;
   if (fl.dataCoop) income += 0.05;
   if (fl.agriCoop) income += 0.04;
+  if (fl.microHydroCompute) income += 0.07;
 
   // Ongoing public services, infrastructure & civic programs carry real monthly upkeep
   if (fl.dividendActive) upkeep += fl.kidsTrust ? 0.30 : 0.44;
@@ -215,6 +216,9 @@ export function getMeterFactors(state, key, limit = 4) {
     }
     if (fl.streetCanopy) {
       factors.push({ label: 'Street trees', dir: '+', weight: 0.06 });
+    }
+    if (fl.microHydroCompute) {
+      factors.push({ label: 'Mill weir micro-hydro', dir: '+', weight: 0.08 });
     }
   } else if (key === 'wealthSpread') {
     const ownershipDividend = (f.localOwnership - 38) * 0.013;

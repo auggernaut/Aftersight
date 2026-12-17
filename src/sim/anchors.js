@@ -164,6 +164,14 @@ export const ANCHOR_AREAS = {
       [11, 8],
     ],
   },
+  river_weir: {
+    name: 'Old Mill Weir',
+    tiles: [
+      [15, 5],
+      [14, 6],
+      [15, 6],
+    ],
+  },
   river: {
     name: 'Cedar River',
     tiles: [
@@ -282,6 +290,7 @@ const FLAG_TO_ANCHOR = [
   ['privateRiverSpa', 'river_theater'],
   ['wetlandsRestored', 'river_wetlands'],
   ['riverBarges', 'river'],
+  ['microHydroCompute', 'river_weir'],
   ['corpRiverFreight', 'river'],
   ['kayakRiver', 'river'],
   ['agriCoop', 'farm_barn'],
@@ -484,7 +493,7 @@ export function inferPinIcon(card, anchorKey) {
   if (area === 'school' || area === 'school_wing') return 'school';
   if (area === 'clinic' || area === 'clinic_wing') return 'clinic';
   if (area === 'farm' || area === 'farm_barn') return 'farm';
-  if (area === 'river' || area === 'river_wetlands') return 'water';
+  if (area === 'river' || area === 'river_wetlands' || area === 'river_weir') return 'water';
   if (area === 'river_arts' || area === 'river_theater') return 'arts';
   if (area === 'main_road' || area === 'ridge_road' || area === 'bridge') return 'road';
   if (area === 'main_street' || area === 'main_market' || area === 'main_newsroom') return 'shop';
