@@ -685,11 +685,38 @@ export class TownRenderer {
       }
 
       if (wasSingleTap) {
+        const tapX = e.clientX;
+        const tapY = e.clientY;
+        const swallowGhostClick = () => {
+          const tapAt = performance.now();
+          let cleaned = false;
+          const cleanup = () => {
+            if (cleaned) return;
+            cleaned = true;
+            clearTimeout(timer);
+            window.removeEventListener('click', onGhostClick, true);
+          };
+          const onGhostClick = (ev) => {
+            cleanup();
+            if (
+              performance.now() - tapAt < 240 &&
+              Math.hypot(ev.clientX - tapX, ev.clientY - tapY) <= 10
+            ) {
+              ev.preventDefault();
+              ev.stopPropagation();
+            }
+          };
+          const timer = setTimeout(cleanup, 260);
+          window.addEventListener('click', onGhostClick, true);
+        };
+
         if (tappedPinId) {
+          swallowGhostClick();
           this.onTapPin(tappedPinId);
           return;
         }
         if (tappedHeadline) {
+          swallowGhostClick();
           this.onTapHeadline();
           return;
         }
@@ -699,6 +726,7 @@ export class TownRenderer {
         const hitRadius = e.pointerType === 'touch' || e.pointerType === 'pen' ? WALKER_HIT_TOUCH_PX : WALKER_HIT_MOUSE_PX;
         const hitWalker = this.hitTestResidentWalker(sx, sy, hitRadius);
         if (hitWalker) {
+          swallowGhostClick();
           this.selectedTile = null;
           this.onTapWalker(hitWalker.id, e.clientX, e.clientY);
           return;
@@ -708,6 +736,7 @@ export class TownRenderer {
         const u = Math.floor(hit.u);
         const v = Math.floor(hit.v);
         if (u >= 0 && v >= 0 && u < GRID_SIZE && v < GRID_SIZE) {
+          swallowGhostClick();
           this.selectedTile = { u, v };
           this.onTapTile(u, v, e.clientX, e.clientY);
         } else {
