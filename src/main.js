@@ -10,7 +10,7 @@ import { PinLayer } from './ui/pinLayer.js';
 import { HeadlineLayer } from './ui/headlineLayer.js';
 import { computeVitality, formatMonth } from './sim/state.js';
 import { computeCashflowBreakdown, getMeterFactors } from './sim/metrics.js';
-import { auditRoads } from './sim/town.js';
+import { auditRoads, evolveTown } from './sim/town.js';
 import { getAmbientSummary, syncAgentCounts, syncResidentWalkers } from './sim/agents.js';
 import { getResidentAtTile, getResidentById } from './sim/residents.js';
 
@@ -428,6 +428,13 @@ window.__AS = {
   choose: (optionId, pinId) => engine.chooseOption(optionId, pinId),
   setDaylight: (sunnyOnly = true) => {
     renderer.autoDayCycle = !sunnyOnly;
+  },
+  setFlag: (flag, val = true) => {
+    if (val) engine.state.flags[flag] = true;
+    else delete engine.state.flags[flag];
+    evolveTown(engine.town, engine.state, { isInit: true });
+    renderer.landKey = '';
+    hud.update(engine.state, engine.speed);
   },
   roadAudit: (stage = null) => auditRoads(engine.town, stage),
   snapshot: () => ({

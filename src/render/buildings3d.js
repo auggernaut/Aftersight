@@ -8,6 +8,7 @@ import {
   Vector3,
 } from 'three';
 import {
+  COOP_PAL,
   MeshBuilder,
   SHARED_EMISSIVE_VC,
   SHARED_GLASS_VC,
@@ -80,7 +81,7 @@ export class Buildings3D {
       const b = new MeshBuilder();
       const info = { heightZ: 0.4, isSolid: false };
 
-      buildLotGeometry(b, flatB, emissiveB, glassB, addLotTree, tile, env, info);
+      buildLotGeometry(b, flatB, emissiveB, glassB, addLotTree, tile, env, info, town);
 
       const key = `${u},${v}`;
       const baseY = z * Z_SCALE;
@@ -231,7 +232,7 @@ function addGroundBlob(flatB, u0, v0, u1, v1, z) {
   flatB.addGroundQuad(u0 - 0.03, v0 - 0.03, u1 + 0.05, v1 + 0.05, z + 0.016, '#5c6654');
 }
 
-function buildLotGeometry(b, flatB, emB, glassB, addTree, tile, env, info) {
+function buildLotGeometry(b, flatB, emB, glassB, addTree, tile, env, info, town) {
   const lot = tile.lot;
   const { u, v, elev: z } = tile;
   const { season, dusk, vitality } = env;
@@ -298,7 +299,7 @@ function buildLotGeometry(b, flatB, emB, glassB, addTree, tile, env, info) {
       buildClinicLot(b, flatB, emB, addTree, u, v, z, lot, season, dusk, info);
       break;
     case 'wetland_bank':
-      buildWetlandBankLot(b, flatB, emB, addTree, u, v, z, lot, season, info);
+      buildWetlandBankLot(b, flatB, emB, addTree, u, v, z, lot, season, info, town);
       break;
     case 'farm_barn':
     case 'farm_field':
@@ -1040,7 +1041,9 @@ function buildCivicSquareLot(b, flatB, emB, addTree, u, v, z, lot, season, dusk,
       info.isSolid = true;
       info.heightZ = 1.15;
     } else {
-      addTree(u + 0.5, z * Z_SCALE, v + 0.5, 0.84, false, lot.seed);
+      const treeU = lot.slotIndex === 2 ? u + 0.72 : u + 0.5;
+      const treeV = lot.slotIndex === 2 ? v + 0.68 : v + 0.5;
+      addTree(treeU, z * Z_SCALE, treeV, 0.84, false, lot.seed);
       // Park bench under the shade tree
       b.addBox(u + 0.22, v + 0.74, u + 0.48, v + 0.82, z + 0.02, z + 0.2, '#8c5e3c');
       info.isSolid = false;
@@ -1189,7 +1192,7 @@ function buildClinicLot(b, flatB, emB, addTree, u, v, z, lot, season, dusk, info
   info.heightZ = 1.55;
 }
 
-function buildWetlandBankLot(b, flatB, emB, addTree, u, v, z, lot, season, info) {
+function buildWetlandBankLot(b, flatB, emB, addTree, u, v, z, lot, season, info, town) {
   if (lot.archetype === 'music_theater') {
     info.isSolid = true;
     flatB.addGroundQuad(u + 0.04, v + 0.04, u + 0.96, v + 0.96, z + 0.01, '#7cb86c');
@@ -1236,6 +1239,130 @@ function buildWetlandBankLot(b, flatB, emB, addTree, u, v, z, lot, season, info)
 
   if (lot.archetype === 'arts_conservatory' || lot.archetype === 'science_lab') {
     info.isSolid = true;
+    const isHydroShed =
+      lot.archetype === 'science_lab' &&
+      (lot.slotIndex === 25 || (typeof lot.label === 'string' && lot.label.includes('Hydro')));
+
+    if (isHydroShed) {
+      // Mill Weir Hydro-Compute Shed: compact riverside co-op shed (warm-white + emerald + orange livery),
+      // sloped rooftop solar, dry closed-loop cooler bay, and micro-hydro waterwheel + penstock toward the river.
+      const waterWest = town?.get(u - 1, v)?.kind === 'water';
+      const waterEast = town?.get(u + 1, v)?.kind === 'water';
+      const riverOnWest = waterWest || !waterEast;
+
+      // Lush riverbank grass + stone weir deck
+      flatB.addGroundQuad(u + 0.02, v + 0.02, u + 0.98, v + 0.98, z + 0.01, '#6eb062');
+      flatB.addGroundQuad(u + 0.12, v + 0.1, u + 0.92, v + 0.9, z + 0.02, '#c8c0b0');
+      b.addBox(u + 0.16, v + 0.14, u + 0.9, v + 0.86, z, z + 0.16, '#b8b0a0');
+
+      // Main compact co-op hydro-compute shed body (offset slightly away from river bank so wheel & penstock sit cleanly on bank)
+      const sU0 = riverOnWest ? u + 0.3 : u + 0.12;
+      const sU1 = riverOnWest ? u + 0.88 : u + 0.7;
+      const sV0 = v + 0.18;
+      const sV1 = v + 0.82;
+      const wallH = 1.18;
+
+      // Warm-white co-op shed walls + emerald foundation trim + orange co-op livery accent band
+      b.addBox(sU0, sV0, sU1, sV1, z + 0.16, z + 0.16 + wallH, COOP_PAL.body, { noTop: true });
+      b.addBox(sU0 - 0.01, sV0 - 0.01, sU1 + 0.01, sV1 + 0.01, z + 0.16, z + 0.34, COOP_PAL.stripe);
+      b.addBox(sU0 - 0.012, sV0 - 0.012, sU1 + 0.012, sV1 + 0.012, z + 1.06, z + 1.2, COOP_PAL.accent);
+      b.addBox(sU0 - 0.015, sV0 - 0.015, sU1 + 0.015, sV1 + 0.015, z + 1.2, z + 1.34, COOP_PAL.stripeDark);
+
+      // Emerald gabled metal roof + sloped solar panel array directly on roof
+      b.addGable(sU0 - 0.04, sV0 - 0.04, sU1 + 0.04, sV1 + 0.04, z + 1.34, 0.56, COOP_PAL.stripeDark, COOP_PAL.body, 'u');
+      b.addSlopedSolarPanel(sU0 - 0.02, sV0 - 0.02, sU1 + 0.02, sV1 + 0.02, z + 1.34, 0.56, 'u');
+
+      // South facade (+Z): co-op timber door + glowing compute rack observation window with emerald/amber LED strips
+      b.addBox(sU0 + 0.08, sV1 - 0.01, sU0 + 0.24, sV1 + 0.025, z + 0.16, z + 0.88, '#286e58');
+      b.addBox(sU0 + 0.29, sV1 - 0.01, sU1 - 0.08, sV1 + 0.02, z + 0.38, z + 0.94, '#243a44');
+      emB.addBox(sU0 + 0.32, sV1 + 0.005, sU1 - 0.11, sV1 + 0.026, z + 0.44, z + 0.88, '#6ef0c8');
+      emB.addBox(sU0 + 0.35, sV1 + 0.012, sU0 + 0.43, sV1 + 0.032, z + 0.52, z + 0.62, COOP_PAL.accent);
+      emB.addBox(sU0 + 0.47, sV1 + 0.012, sU1 - 0.14, sV1 + 0.032, z + 0.68, z + 0.78, COOP_PAL.accent);
+
+      // Dry closed-loop air heat-exchanger / radiator fin bank on the land-facing side
+      const finU0 = riverOnWest ? sU1 : sU0 - 0.1;
+      const finU1 = riverOnWest ? sU1 + 0.1 : sU0;
+      b.addBox(finU0, sV0 + 0.1, finU1, sV1 - 0.1, z + 0.22, z + 0.92, '#cfd8dc');
+      b.addBox(finU0 - 0.005, sV0 + 0.14, finU1 + 0.005, sV1 - 0.14, z + 0.84, z + 0.95, COOP_PAL.stripe);
+      for (let r = 0; r < 3; r++) {
+        const rz = z + 0.34 + r * 0.16;
+        b.addBox(finU0 - 0.008, sV0 + 0.15, finU1 + 0.008, sV1 - 0.15, rz, rz + 0.06, '#48606d');
+      }
+
+      // Riverside micro-hydro weir abutment, turbine housing, iron penstock, and undershot waterwheel
+      const bankSign = riverOnWest ? -1 : 1;
+      const bankEdge = riverOnWest ? u : u + 1;
+      const turbU0 = riverOnWest ? u + 0.08 : u + 0.7;
+      const turbU1 = riverOnWest ? u + 0.3 : u + 0.92;
+
+      // Stone weir abutment & emerald/orange turbine powerhouse annex
+      b.addBox(turbU0, v + 0.24, turbU1, v + 0.74, z - 0.34, z + 0.26, '#968f80');
+      b.addBox(turbU0 + 0.02, v + 0.3, turbU1 - 0.01, v + 0.68, z + 0.26, z + 0.84, COOP_PAL.stripe);
+      b.addBox(turbU0 + 0.01, v + 0.28, turbU1, v + 0.7, z + 0.84, z + 0.94, COOP_PAL.accent);
+
+      // Penstock intake pipe angling smoothly from river headwater into the turbine housing
+      const penOutU = bankEdge + bankSign * 0.24;
+      const penInU = riverOnWest ? turbU0 + 0.06 : turbU1 - 0.06;
+      b.addCylinder(penOutU, v + 0.24, 0.055, 0.048, z - 0.36, z - 0.08, '#3c4d59', 8);
+      b.addBeam([penOutU, v + 0.24, z - 0.14], [penInU, v + 0.42, z + 0.56], 0.04, '#4f6270');
+      // Orange-copper hydro power conduit feeding into the compute shed
+      b.addBeam([penInU, v + 0.49, z + 0.68], [riverOnWest ? sU0 + 0.06 : sU1 - 0.06, v + 0.49, z + 0.78], 0.028, COOP_PAL.accent);
+
+      // Undershot timber & emerald waterwheel dipping cleanly toward the river
+      const wheelU = bankEdge + bankSign * 0.03;
+      const wheelV = v + 0.52;
+      const wheelCenterY = (z + 0.14) * Z_SCALE;
+      const wheelR = 0.21;
+      const wheelHalfW = 0.055;
+      b.addBeam([wheelU - bankSign * 0.14, wheelV, z + 0.14], [wheelU + bankSign * 0.09, wheelV, z + 0.14], 0.024, '#36434d');
+      const SPOKES = 8;
+      for (let s = 0; s < SPOKES; s++) {
+        const a0 = (s / SPOKES) * Math.PI * 2;
+        const a1 = ((s + 1) / SPOKES) * Math.PI * 2;
+        const dy0 = Math.sin(a0) * wheelR;
+        const dv0 = Math.cos(a0) * wheelR;
+        const dy1 = Math.sin(a1) * wheelR;
+        const dv1 = Math.cos(a1) * wheelR;
+        b.addBeam(
+          [wheelU, wheelV, wheelCenterY],
+          [wheelU, wheelV + dv0, wheelCenterY + dy0],
+          0.013,
+          '#7a4f2d',
+          true,
+        );
+        b.addBeam(
+          [wheelU, wheelV + dv0 * 0.86, wheelCenterY + dy0 * 0.86],
+          [wheelU, wheelV + dv1 * 0.86, wheelCenterY + dy1 * 0.86],
+          0.016,
+          '#5e3b20',
+          true,
+        );
+        const pMidV = wheelV + dv0 * 0.98;
+        const pMidY = wheelCenterY + dy0 * 0.98;
+        b.addBox(
+          wheelU - wheelHalfW,
+          pMidV - 0.028,
+          wheelU + wheelHalfW,
+          pMidV + 0.028,
+          pMidY - 0.018,
+          pMidY + 0.018,
+          s % 2 === 0 ? '#a86b3a' : COOP_PAL.stripe,
+          { rawY: true },
+        );
+      }
+
+      // Frothy cyan-white tailrace foam below the waterwheel on the river surface
+      if (waterWest || waterEast) {
+        const foamU0 = riverOnWest ? u - 0.28 : u + 1.02;
+        const foamU1 = riverOnWest ? u - 0.01 : u + 1.28;
+        flatB.addGroundQuad(foamU0, v + 0.34, foamU1, v + 0.86, -0.33, '#d7ffff');
+        flatB.addGroundQuad(foamU0 + 0.04, v + 0.22, foamU1 - 0.04, v + 0.38, -0.335, '#8eeaf5');
+      }
+
+      info.heightZ = 2.02;
+      return;
+    }
+
     const isScience = lot.archetype === 'science_lab';
     flatB.addGroundQuad(u + 0.04, v + 0.04, u + 0.96, v + 0.96, z + 0.01, '#76b56d');
     flatB.addGroundQuad(u + 0.1, v + 0.1, u + 0.9, v + 0.9, z + 0.018, '#ddd5c5');

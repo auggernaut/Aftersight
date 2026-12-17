@@ -31,7 +31,7 @@ import { Z_SCALE, mixColorHex } from './shared3d.js';
 
 const TILE_W = 64;
 const TILE_H = 32;
-const TOWN_FOV = 28;
+const TOWN_FOV = 30;
 const STREET_FOV = 46;
 const TOWN_PITCH = (38 * Math.PI) / 180;
 const COS_PITCH = Math.cos(TOWN_PITCH);
@@ -75,6 +75,34 @@ const _fogColor = new Color();
 
 function easeInOutCubic(t) {
   return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+}
+
+/**
+ * Swallow a mobile browser's delayed synthesized click after a touch pointerup
+ * so a single tap on a pin, headline, walker, building, or "← Town" button
+ * cannot fall through to a newly opened sheet, choice button, or canvas beneath it.
+ */
+export function swallowGhostClick(tapX, tapY) {
+  const tapAt = performance.now();
+  let cleaned = false;
+  const cleanup = () => {
+    if (cleaned) return;
+    cleaned = true;
+    clearTimeout(timer);
+    window.removeEventListener('click', onGhostClick, true);
+  };
+  const onGhostClick = (ev) => {
+    cleanup();
+    if (
+      performance.now() - tapAt < 240 &&
+      Math.hypot(ev.clientX - tapX, ev.clientY - tapY) <= 10
+    ) {
+      ev.preventDefault();
+      ev.stopPropagation();
+    }
+  };
+  const timer = setTimeout(cleanup, 260);
+  window.addEventListener('click', onGhostClick, true);
 }
 
 export class TownRenderer {
@@ -173,7 +201,7 @@ export class TownRenderer {
       });
       this.glRenderer.outputColorSpace = SRGBColorSpace;
       this.glRenderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-      this.glRenderer.setClearColor('#87d0de', 1);
+      this.glRenderer.setClearColor('#f2dfc0', 1);
     } catch {
       this.webglFailed = true;
       this._showWebGLFallback();
@@ -181,7 +209,7 @@ export class TownRenderer {
     }
 
     this.scene = new Scene();
-    this.scene.fog = new Fog('#d8ebe6', 44, 128);
+    this.scene.fog = new Fog('#f2dfc0', 48, 120);
 
     this.camera = new PerspectiveCamera(TOWN_FOV, 1, 0.05, 220);
 
@@ -542,6 +570,9 @@ export class TownRenderer {
 
   /**
    * Compute an unobstructed eye-level vantage point across the street facing a building's facade.
+   * Performs center + left/right-edge raycasts and near-foreground frustum checks against all
+   * neighboring lot colliders so nearby shops/walls never intrude into the frame, and frames
+   * the full building height (including spires/towers) with sky headroom above.
    */
   _pickBuildingVantage(u, v, town) {
     const tile = town?.get(u, v);
@@ -554,30 +585,51 @@ export class TownRenderer {
     const cx = u + 0.5;
     const cz = v + 0.5;
 
-    // Frame whole building height cleanly above bottom pill with generous sky headroom!
-    const halfFovTan = Math.tan(((STREET_FOV * Math.PI) / 180) * 0.5);
-    const neededByHeight = (heightY * (isPhone ? 0.84 : 0.78)) / halfFovTan;
-    const neededByWidth = (0.72 / Math.max(0.48, aspect)) / halfFovTan;
-    const idealDist = Math.max(1.55, Math.min(3.55, Math.max(neededByHeight, neededByWidth) * (isPhone ? 1.12 : 1.04)));
+    // Slight FOV widening for tall landmarks (like Town Hall spire) so full tower + sky fit comfortably from the road
+    const bldgFov = heightY > 1.7 ? (isPhone ? 52 : 50) : STREET_FOV;
+    const halfFovRad = ((bldgFov * Math.PI) / 180) * 0.5;
+    const halfFovTan = Math.tan(halfFovRad);
+    const halfHFovTan = halfFovTan * aspect;
 
-    const lookY = baseY + Math.max(0.28, heightY * (isPhone ? 0.44 : 0.45));
+    // Frame whole building height cleanly above bottom pill with generous sky headroom
+    const neededByHeight = (heightY * (isPhone ? 0.92 : 0.88)) / halfFovTan;
+    const neededByWidth = (0.78 / Math.max(0.5, aspect)) / halfFovTan;
+    const idealDist = Math.max(1.68, Math.min(3.65, Math.max(neededByHeight, neededByWidth) * (isPhone ? 1.14 : 1.08)));
+
+    const lookY = baseY + Math.max(0.24, heightY * (isPhone ? 0.41 : 0.43));
     const lookTarget = new Vector3(cx, lookY, cz);
     const losTarget = new Vector3(cx, baseY + Math.min(0.42, heightY * 0.4), cz);
     const camY = baseY + 0.28;
 
-    // Check cardinal & diagonal directions around the building
+    const bordersWater =
+      town?.get(u - 1, v)?.kind === 'water' ||
+      town?.get(u + 1, v)?.kind === 'water' ||
+      town?.get(u, v - 1)?.kind === 'water' ||
+      town?.get(u, v + 1)?.kind === 'water';
+
+    // 16 directions around the building so we can always find an unobstructed open road or riverside angle
     const dirs = [
-      { dx: 0, dz: 1, pref: 12 }, // South (main street-facing facade)
-      { dx: -1, dz: 0, pref: 10 }, // West (e.g. Cross Ave for Town Hall 9,6)
-      { dx: -0.45, dz: 0.89, pref: 11 }, // Slight south-southwest (frames corner cleanly)
-      { dx: 0.45, dz: 0.89, pref: 10 }, // Slight south-southeast
-      { dx: -0.707, dz: 0.707, pref: 8 }, // Southwest corner
-      { dx: 0.707, dz: 0.707, pref: 7.5 }, // Southeast corner
-      { dx: 1, dz: 0, pref: 6 }, // East
-      { dx: 0, dz: -1, pref: 5 }, // North
+      { dx: 0, dz: 1, pref: 13 }, // South (main street-facing facade)
+      { dx: -0.383, dz: 0.924, pref: 13 }, // South-southwest (frames Town Hall south + west porticos cleanly!)
+      { dx: 0.383, dz: 0.924, pref: 11 }, // South-southeast
+      { dx: -0.707, dz: 0.707, pref: 11.5 }, // Southwest corner
+      { dx: -0.924, dz: 0.383, pref: 10.5 }, // West-southwest
+      { dx: -1, dz: 0, pref: 10 }, // West
+      { dx: 0.707, dz: 0.707, pref: 9 }, // Southeast corner
+      { dx: 0.924, dz: 0.383, pref: 7.5 }, // East-southeast
+      { dx: 1, dz: 0, pref: 7 }, // East
+      { dx: -0.924, dz: -0.383, pref: 7 }, // West-northwest
+      { dx: -0.707, dz: -0.707, pref: 6.5 }, // Northwest
+      { dx: -0.383, dz: -0.924, pref: 6 }, // North-northwest
+      { dx: 0, dz: -1, pref: 5.5 }, // North
+      { dx: 0.383, dz: -0.924, pref: 5 }, // North-northeast
+      { dx: 0.707, dz: -0.707, pref: 4.5 }, // Northeast
+      { dx: 0.924, dz: -0.383, pref: 4.5 }, // East-northeast
     ];
 
+    const edgePt = new Vector3();
     const distScales = [1.0, 0.88, 1.15, 0.76, 1.3];
+    const meshes = this.buildings3d?.buildingMeshes || [];
     let bestPos = null;
     let bestScore = -Infinity;
 
@@ -596,33 +648,100 @@ export class TownRenderer {
 
         if (!this.checkLineOfSight(candPos, losTarget, u, v)) continue;
 
-        // Penalize positions immediately adjacent to another solid building (prevents foreground wall clipping!)
-        let fgPenalty = 0;
-        if (this.buildings3d?.buildingMeshes) {
-          for (let m = 0; m < this.buildings3d.buildingMeshes.length; m++) {
-            const bm = this.buildings3d.buildingMeshes[m];
-            const ud = bm.userData;
-            if (!ud || (ud.u === u && ud.v === v)) continue;
-            const dNear = Math.hypot(px - (ud.u + 0.5), pz - (ud.v + 0.5));
-            if (dNear < 1.15) {
-              fgPenalty += (1.15 - dNear) * 26;
+        // Forward (unit horizontal from camera to building) & Right horizontal unit vectors
+        const fwdX = -d.dx;
+        const fwdZ = -d.dz;
+        const rightX = -fwdZ;
+        const rightZ = fwdX;
+
+        // 1. Check left & right building edge rays (low & mid height) so neighbors don't clip the target facade
+        let edgePenalty = 0;
+        const edgeSamples = [
+          [-0.4, baseY + 0.16],
+          [0.4, baseY + 0.16],
+          [-0.4, baseY + Math.min(0.46, heightY * 0.5)],
+          [0.4, baseY + Math.min(0.46, heightY * 0.5)],
+        ];
+        for (let es = 0; es < edgeSamples.length; es++) {
+          const [lat, ey] = edgeSamples[es];
+          edgePt.set(cx + rightX * lat, ey, cz + rightZ * lat);
+          _losDir.subVectors(edgePt, candPos);
+          const eDist = _losDir.length();
+          if (eDist < 0.1) continue;
+          _losDir.divideScalar(eDist);
+          _raycaster.set(candPos, _losDir);
+          _raycaster.near = 0.02;
+          _raycaster.far = eDist;
+          const hits = _raycaster.intersectObjects(meshes, false);
+          if (hits.length > 0) {
+            const hud = hits[0].object.userData;
+            if (hud && (hud.u !== u || hud.v !== v) && hits[0].distance < eDist - 0.08) {
+              edgePenalty += 58;
             }
           }
         }
 
-        let score = d.pref - ds * 3 - fgPenalty;
-        if (adjTile && (adjTile.kind === 'road' || adjTile.kind === 'bridge')) score += 30;
-        else if (adjTile && (adjTile.kind === 'grass' || adjTile.lot?.role === 'civic_square')) score += 22;
-        if (standTile && (standTile.kind === 'road' || standTile.kind === 'bridge')) score += 24;
+        // 2. Frustum foreground check: reject/heavily penalize any other solid building intruding into the
+        // near foreground left/right thirds between camera and the target building!
+        let fgPenalty = 0;
+        for (let m = 0; m < meshes.length; m++) {
+          const bm = meshes[m];
+          const ud = bm.userData;
+          if (!ud || (ud.u === u && ud.v === v)) continue;
+          const bx = ud.u + 0.5;
+          const bz = ud.v + 0.5;
+          const relX = bx - px;
+          const relZ = bz - pz;
+          const dNear = Math.hypot(relX, relZ);
+          if (dNear < 1.25) {
+            fgPenalty += (1.25 - dNear) * 42;
+          }
+          const zFwd = relX * fwdX + relZ * fwdZ;
+          if (zFwd > -0.3 && zFwd < dist - 0.18) {
+            const xLat = Math.abs(relX * rightX + relZ * rightZ);
+            const halfW = Math.max(0.25, zFwd) * halfHFovTan;
+            // Building footprint radius ~0.55; check if it intrudes inside the visible horizontal frustum
+            const intrusion = halfW + 0.56 - xLat;
+            if (intrusion > 0) {
+              const closeness = 1 + (dist - zFwd) / Math.max(0.5, dist);
+              fgPenalty += intrusion * 95 * closeness;
+            }
+          }
+        }
+
+        // 3. Avoid foreground plaza statues/fountains or dense woods sitting right on the sightline to the door
+        let midPenalty = 0;
+        for (const frac of [0.3, 0.55, 0.76]) {
+          const mx = px + (cx - px) * frac;
+          const mz = pz + (cz - pz) * frac;
+          const mu = Math.floor(mx);
+          const mv = Math.floor(mz);
+          if (mu === u && mv === v) continue;
+          const midTile = town?.get(mu, mv);
+          if (!midTile) continue;
+          if (midTile.lot?.role === 'civic_square' && midTile.lot.slotIndex === 3) {
+            // Fountain / plinth directly in front of doorway
+            midPenalty += 55;
+          } else if (midTile.kind === 'trees') {
+            midPenalty += 24;
+          }
+        }
+
+        let score = d.pref - ds * 3.5 - edgePenalty - fgPenalty - midPenalty;
+        if (adjTile && (adjTile.kind === 'road' || adjTile.kind === 'bridge')) score += 32;
+        else if (adjTile && (adjTile.kind === 'grass' || adjTile.lot?.role === 'civic_square')) score += 18;
+        else if (bordersWater && adjTile?.kind === 'water') score += 26; // Show river-facing waterwheel/penstock cleanly!
+
+        if (standTile && (standTile.kind === 'road' || standTile.kind === 'bridge')) score += 28;
         else if (standTile && (standTile.kind === 'grass' || standTile.lot?.role === 'civic_square')) score += 14;
-        else if (standTile?.kind === 'water') score -= 20;
+        else if (standTile?.kind === 'water') score += bordersWater ? 8 : -20;
 
         if (score > bestScore) {
           bestScore = score;
           bestPos = candPos;
         }
       }
-      if (bestPos && bestScore >= 40) break;
+      if (bestPos && bestScore >= 52) break;
     }
 
     // Elevated fallback if tightly surrounded
@@ -630,7 +749,7 @@ export class TownRenderer {
       bestPos = new Vector3(cx - 1.3, baseY + 0.95, cz + 1.3);
     }
 
-    return { pos: bestPos, target: lookTarget, fov: STREET_FOV };
+    return { pos: bestPos, target: lookTarget, fov: bldgFov };
   }
 
   /**
@@ -1358,11 +1477,15 @@ export class TownRenderer {
       }
 
       if (wasSingleTap && this.cameraMode === 'town') {
+        const tapX = e.clientX;
+        const tapY = e.clientY;
         if (tappedPinId) {
+          swallowGhostClick(tapX, tapY);
           this.onTapPin(tappedPinId);
           return;
         }
         if (tappedHeadline) {
+          swallowGhostClick(tapX, tapY);
           this.onTapHeadline();
           return;
         }
@@ -1372,12 +1495,14 @@ export class TownRenderer {
         const hitRadius = e.pointerType === 'touch' || e.pointerType === 'pen' ? WALKER_HIT_TOUCH_PX : WALKER_HIT_MOUSE_PX;
         const hitWalker = this.hitTestResidentWalker(sx, sy, hitRadius);
         if (hitWalker) {
+          swallowGhostClick(tapX, tapY);
           this.selectedTile = null;
           this.onTapWalker(hitWalker.id, e.clientX, e.clientY);
           return;
         }
         const hitTile = this._pickTileAtScreen(sx, sy);
         if (hitTile) {
+          swallowGhostClick(tapX, tapY);
           this.selectedTile = { u: hitTile.u, v: hitTile.v };
           this.onTapTile(hitTile.u, hitTile.v, e.clientX, e.clientY);
         } else {
@@ -1566,12 +1691,20 @@ export class TownRenderer {
     this.hemiLight.groundColor.set(mixColorHex('#7ca07a', '#3a455e', dusk));
 
     const fogHex = hazeFactor > 0.3
-      ? mixColorHex('#d8ebe6', '#c9bfa8', Math.min(0.6, (hazeFactor - 0.25) * 0.7))
-      : mixColorHex('#d8ebe6', '#4a456e', dusk * 0.8);
+      ? mixColorHex('#f2dfc0', '#cfbda2', Math.min(0.6, (hazeFactor - 0.25) * 0.7))
+      : mixColorHex('#f2dfc0', '#5a5073', dusk * 0.85);
     _fogColor.set(fogHex);
     this.scene.fog.color.copy(_fogColor);
-    this.scene.fog.near = this.cameraMode === 'town' ? 48 : 26;
-    this.scene.fog.far = this.cameraMode === 'town' ? 132 : 98;
+    this.glRenderer.setClearColor(_fogColor, 1);
+    if (this.cameraMode === 'town') {
+      const camDist = this._distanceForZoom(this.zoom);
+      // Keep the entire 18x18 town crisp while outer valley meadows & layered pine ridges fade into warm golden haze
+      this.scene.fog.near = Math.max(28, camDist + 11);
+      this.scene.fog.far = Math.max(66, camDist + 36);
+    } else {
+      this.scene.fog.near = 24;
+      this.scene.fog.far = 82;
+    }
 
     // 4. Rebuild static terrain & buildings when town state, season, flags, or dusk lighting bucket changes
     const canopy = Boolean(state.flags.streetCanopy);
@@ -1584,7 +1717,8 @@ export class TownRenderer {
       (muniFiber ? 4 : 0) |
       (state.flags.noiseCapped ? 8 : 0) |
       (state.flags.commonsCharter || state.flags.postLaborCharter ? 16 : 0) |
-      (darkSky ? 32 : 0);
+      (darkSky ? 32 : 0) |
+      (state.flags.microHydroCompute ? 64 : 0);
     const key = [state.month, state.decisionsMade, lightBucket, envBits, season].join('/');
     if (town !== this.lastTownRebuilt || this.landKey !== key) {
       this.landKey = key;

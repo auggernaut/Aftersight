@@ -88,6 +88,48 @@ function addSmoothSphereToBuilder(b, cx, cy, cz, rx, ry, rz, hex, latSeg = 12, l
   }
 }
 
+// Helper to append a smooth-shaded oval cylinder into MeshBuilder (rounded torsos & limbs!)
+function addSmoothCylinderToBuilder(b, cx, cz, rxBot, rzBot, rxTop, rzTop, y0, y1, hex, segs = 10, capTop = false, capBot = false) {
+  _col.set(hex);
+  const cr = _col.r;
+  const cg = _col.g;
+  const cb = _col.b;
+  const pushSmoothTri = (p0, p1, p2, n0, n1, n2) => {
+    b.pos.push(p0[0], p0[1], p0[2], p1[0], p1[1], p1[2], p2[0], p2[1], p2[2]);
+    b.norm.push(n0[0], n0[1], n0[2], n1[0], n1[1], n1[2], n2[0], n2[1], n2[2]);
+    b.col.push(cr, cg, cb, cr, cg, cb, cr, cg, cb);
+  };
+  for (let i = 0; i < segs; i++) {
+    const a0 = (i / segs) * Math.PI * 2;
+    const a1 = ((i + 1) / segs) * Math.PI * 2;
+    const c0 = Math.cos(a0);
+    const s0 = Math.sin(a0);
+    const c1 = Math.cos(a1);
+    const s1 = Math.sin(a1);
+    const p00 = [cx + c0 * rxBot, y0, cz + s0 * rzBot];
+    const p10 = [cx + c1 * rxBot, y0, cz + s1 * rzBot];
+    const p11 = [cx + c1 * rxTop, y1, cz + s1 * rzTop];
+    const p01 = [cx + c0 * rxTop, y1, cz + s0 * rzTop];
+    const n0 = [c0, 0, s0];
+    const n1 = [c1, 0, s1];
+    pushSmoothTri(p00, p01, p11, n0, n0, n1);
+    pushSmoothTri(p00, p11, p10, n0, n1, n1);
+    if (capTop) {
+      pushSmoothTri([cx, y1, cz], p11, p01, [0, 1, 0], [0, 1, 0], [0, 1, 0]);
+    }
+    if (capBot) {
+      pushSmoothTri([cx, y0, cz], p00, p10, [0, -1, 0], [0, -1, 0], [0, -1, 0]);
+    }
+  }
+}
+
+// Smooth rounded capsule (cylinder + hemispherical caps) for charming organic torso & limbs
+function addSmoothCapsuleToBuilder(b, cx, cz, rxBot, rzBot, rxTop, rzTop, y0, y1, hex, segs = 10) {
+  addSmoothCylinderToBuilder(b, cx, cz, rxBot, rzBot, rxTop, rzTop, y0, y1, hex, segs, false, false);
+  addSmoothSphereToBuilder(b, cx, y1, cz, rxTop, Math.min(rxTop, rzTop) * 0.72, rzTop, hex, 4, segs, 0, Math.PI * 0.5);
+  addSmoothSphereToBuilder(b, cx, y0, cz, rxBot, Math.min(rxBot, rzBot) * 0.65, rzBot, hex, 4, segs, Math.PI * 0.5, Math.PI * 0.5);
+}
+
 /**
  * Build a charming stylized articulated 3D character for a named resident.
  * Coordinate frame: origin at feet (y=0), facing +Z, height ~0.31 world units.
@@ -108,44 +150,46 @@ function buildResidentRig(walker) {
 
   const disposables = [];
 
-  // 1. Torso + outfit + role props (pivoted around hips so idle breathing feels natural)
+  // 1. Rounded capsule torso + soft tailored outfit details & role props
   const torsoB = new MeshBuilder();
-  // Main jacket/shirt torso (y: 0.095..0.195)
-  torsoB.addCylinder(0, 0, 0.044, 0.038, 0.095, 0.198, app.outfit, 8, true);
-  // Warm collar/neck
-  torsoB.addCylinder(0, 0, 0.02, 0.018, 0.192, 0.214, app.skin, 7, true);
-  // Belt / hem line
-  torsoB.addCylinder(0, 0, 0.045, 0.045, 0.092, 0.108, shadeHex(app.outfit, 0.65), 8, true);
+  // Smooth oval torso (y: 0.10..0.192 with soft dome shoulders & hip rounding)
+  addSmoothCapsuleToBuilder(torsoB, 0, 0, 0.043, 0.034, 0.039, 0.031, 0.104, 0.184, app.outfit, 12);
+  // Warm rounded neck
+  addSmoothCylinderToBuilder(torsoB, 0, 0, 0.017, 0.017, 0.016, 0.016, 0.186, 0.214, app.skin, 10, true, false);
+  // Soft rounded waist belt / jacket hem
+  addSmoothCylinderToBuilder(torsoB, 0, 0, 0.045, 0.036, 0.044, 0.035, 0.098, 0.112, shadeHex(app.outfit, 0.68), 12, true, true);
 
   if (prop === 'apron') {
-    // Mei / Baker: crisp white diner apron across front + pocket
-    torsoB.addBox(-0.034, 0.032, 0.034, 0.048, 0.088, 0.175, app.accent, { rawY: true });
-    torsoB.addBox(-0.018, 0.042, 0.018, 0.052, 0.11, 0.135, shadeHex(app.accent, 0.92), { rawY: true });
+    // Mei / Baker: curved crisp white diner apron hugging front of torso
+    addSmoothCylinderToBuilder(torsoB, 0, 0.005, 0.041, 0.034, 0.037, 0.031, 0.095, 0.172, app.accent, 10, true, true);
+    addSmoothSphereToBuilder(torsoB, 0, 0.125, 0.036, 0.018, 0.014, 0.006, shadeHex(app.accent, 0.92), 4, 8);
   } else if (prop === 'nurse_cross') {
-    // Rosa / Nurse: white chest badge with red cross + draped dark stethoscope
-    torsoB.addBox(-0.022, 0.034, 0.022, 0.047, 0.135, 0.178, '#ffffff', { rawY: true });
-    torsoB.addBox(-0.005, 0.042, 0.005, 0.05, 0.142, 0.172, app.accent, { rawY: true });
-    torsoB.addBox(-0.014, 0.042, 0.014, 0.05, 0.152, 0.162, app.accent, { rawY: true });
-    // Stethoscope collar tubing
-    torsoB.addBeam([-0.024, 0.026, 0.19], [-0.022, 0.038, 0.145], 0.0045, '#2b3440', true);
-    torsoB.addBeam([0.024, 0.026, 0.19], [0.022, 0.038, 0.145], 0.0045, '#2b3440', true);
+    // Rosa / Nurse: rounded white chest badge with cross + curved stethoscope tubing
+    addSmoothSphereToBuilder(torsoB, 0, 0.156, 0.032, 0.017, 0.017, 0.006, '#ffffff', 4, 8);
+    torsoB.addBox(-0.004, 0.036, 0.004, 0.04, 0.145, 0.167, app.accent, { rawY: true });
+    torsoB.addBox(-0.011, 0.036, 0.011, 0.04, 0.152, 0.16, app.accent, { rawY: true });
+    torsoB.addBeam([-0.021, 0.022, 0.192], [-0.02, 0.033, 0.142], 0.004, '#2b3440', true);
+    torsoB.addBeam([0.021, 0.022, 0.192], [0.02, 0.033, 0.142], 0.004, '#2b3440', true);
   } else if (prop === 'trucker_cap') {
-    // Dale / Mechanic: rugged jacket lapels & cream undershirt V
-    torsoB.addBox(-0.014, 0.032, 0.014, 0.046, 0.13, 0.195, '#efe7d6', { rawY: true });
-    torsoB.addBox(-0.032, 0.033, -0.014, 0.046, 0.125, 0.194, shadeHex(app.outfit, 0.82), { rawY: true });
-    torsoB.addBox(0.014, 0.033, 0.032, 0.046, 0.125, 0.194, shadeHex(app.outfit, 0.82), { rawY: true });
+    // Dale / Mechanic: clean slim crew-neck tee peek + tailored jacket collar & subtle center placket
+    addSmoothCylinderToBuilder(torsoB, 0, 0.008, 0.02, 0.026, 0.017, 0.024, 0.156, 0.194, '#f2ead9', 10, true, false);
+    // Soft rounded collar around neck
+    addSmoothCylinderToBuilder(torsoB, 0, -0.002, 0.027, 0.024, 0.024, 0.021, 0.184, 0.198, shadeHex(app.outfit, 0.8), 10, true, false);
+    // Slim subtle vertical zip seam & chest pocket detail flush with torso
+    torsoB.addBeam([0, 0.0345, 0.112], [0, 0.032, 0.158], 0.0022, shadeHex(app.outfit, 0.65), true);
   } else if (prop === 'straw_hat') {
-    // Tessa / Farmer: denim overalls straps + warm shirt collar
-    torsoB.addBox(-0.024, 0.032, -0.012, 0.046, 0.11, 0.192, '#3a5d7c', { rawY: true });
-    torsoB.addBox(0.012, 0.032, 0.024, 0.046, 0.11, 0.192, '#3a5d7c', { rawY: true });
-    torsoB.addBox(-0.028, 0.034, 0.028, 0.047, 0.105, 0.152, '#3a5d7c', { rawY: true });
+    // Tessa / Farmer: rounded denim overalls bib & soft shoulder straps
+    addSmoothCylinderToBuilder(torsoB, 0, 0.003, 0.042, 0.035, 0.038, 0.032, 0.104, 0.154, '#3a5d7c', 10, true, false);
+    torsoB.addBeam([-0.018, 0.028, 0.148], [-0.018, 0.022, 0.192], 0.006, '#3a5d7c', true);
+    torsoB.addBeam([0.018, 0.028, 0.148], [0.018, 0.022, 0.192], 0.006, '#3a5d7c', true);
   } else if (prop === 'book') {
-    // Jaylen / Student: varsity jacket cream stripes
-    torsoB.addBox(-0.01, 0.034, 0.01, 0.046, 0.11, 0.192, app.accent, { rawY: true });
+    // Jaylen / Student: soft varsity collar & cream center stripe
+    addSmoothSphereToBuilder(torsoB, 0, 0.15, 0.028, 0.013, 0.036, 0.01, app.accent, 5, 8);
+    addSmoothCylinderToBuilder(torsoB, 0, 0, 0.026, 0.024, 0.024, 0.022, 0.184, 0.197, app.accent, 10, true, false);
   } else if (prop === 'laptop') {
-    // Priya / Tech: cozy hood collar & accent zipper
-    torsoB.addBox(-0.006, 0.034, 0.006, 0.046, 0.11, 0.192, app.accent, { rawY: true });
-    torsoB.addCylinder(0, -0.01, 0.035, 0.032, 0.185, 0.205, shadeHex(app.outfit, 0.85), 8, true);
+    // Priya / Tech: cozy rounded hoodie collar & subtle center zipper
+    addSmoothSphereToBuilder(torsoB, 0, 0.148, 0.029, 0.007, 0.034, 0.008, app.accent, 4, 8);
+    addSmoothCylinderToBuilder(torsoB, 0, -0.006, 0.032, 0.029, 0.029, 0.026, 0.182, 0.202, shadeHex(app.outfit, 0.86), 10, true, false);
   }
 
   const torsoGeo = torsoB.build();
@@ -153,51 +197,62 @@ function buildResidentRig(walker) {
   disposables.push(torsoGeo);
   root.add(torsoMesh);
 
-  // 2. Head + smooth stylized face (expressive eyes, rosy cheeks, warm curved smile) + hair + signature hat
+  // 2. Head + expressive face (clear eyes with sclera & catchlights, brows, ears, warm smile) + snug hair/hat
   const headGroup = new Group();
   headGroup.position.set(0, 0.244, 0);
   const headB = new MeshBuilder();
 
-  // Smooth rounded warm head
-  addSmoothSphereToBuilder(headB, 0, 0, 0, 0.049, 0.051, 0.048, app.skin, 9, 12);
+  // Smooth rounded warm head + cute small rounded ears
+  addSmoothSphereToBuilder(headB, 0, 0, 0, 0.048, 0.05, 0.047, app.skin, 10, 14);
+  addSmoothSphereToBuilder(headB, -0.046, -0.002, 0, 0.009, 0.011, 0.008, shadeHex(app.skin, 0.94), 4, 6);
+  addSmoothSphereToBuilder(headB, 0.046, -0.002, 0, 0.009, 0.011, 0.008, shadeHex(app.skin, 0.94), 4, 6);
 
-  // Expressive eyes + tiny white highlights + soft rosy cheeks + warm smile
-  addSmoothSphereToBuilder(headB, -0.016, 0.005, 0.044, 0.0052, 0.0058, 0.004, '#1e1b18', 4, 6);
-  addSmoothSphereToBuilder(headB, 0.016, 0.005, 0.044, 0.0052, 0.0058, 0.004, '#1e1b18', 4, 6);
-  addSmoothSphereToBuilder(headB, -0.014, 0.007, 0.0475, 0.0018, 0.0018, 0.0015, '#ffffff', 3, 5);
-  addSmoothSphereToBuilder(headB, 0.018, 0.007, 0.0475, 0.0018, 0.0018, 0.0015, '#ffffff', 3, 5);
-  // Subtle warm cheeks
-  addSmoothSphereToBuilder(headB, -0.026, -0.006, 0.039, 0.008, 0.005, 0.003, '#e89b8a', 4, 5);
-  addSmoothSphereToBuilder(headB, 0.026, -0.006, 0.039, 0.008, 0.005, 0.003, '#e89b8a', 4, 5);
-  // Subtle rounded nose & curved friendly smile
-  addSmoothSphereToBuilder(headB, 0, -0.004, 0.047, 0.0042, 0.0038, 0.004, shadeHex(app.skin, 0.92), 4, 5);
-  headB.addBeam([-0.011, 0.0465, -0.0155], [0, 0.0488, -0.0185], 0.0022, '#7d473a', true);
-  headB.addBeam([0, 0.0488, -0.0185], [0.011, 0.0465, -0.0155], 0.0022, '#7d473a', true);
+  // Warm expressive eyes: glossy dark espresso eyes with crisp bright catchlights + gentle brows
+  addSmoothSphereToBuilder(headB, -0.016, 0.0045, 0.0435, 0.0062, 0.0068, 0.0042, '#1f1916', 6, 8);
+  addSmoothSphereToBuilder(headB, 0.016, 0.0045, 0.0435, 0.0062, 0.0068, 0.0042, '#1f1916', 6, 8);
+  addSmoothSphereToBuilder(headB, -0.014, 0.0068, 0.0472, 0.0024, 0.0024, 0.0018, '#ffffff', 4, 6);
+  addSmoothSphereToBuilder(headB, 0.018, 0.0068, 0.0472, 0.0024, 0.0024, 0.0018, '#ffffff', 4, 6);
+  addSmoothSphereToBuilder(headB, -0.0178, 0.0024, 0.0468, 0.0011, 0.0011, 0.001, '#fff5e4', 3, 5);
+  addSmoothSphereToBuilder(headB, 0.0142, 0.0024, 0.0468, 0.0011, 0.0011, 0.001, '#fff5e4', 3, 5);
+  // Soft expressive eyebrows
+  headB.addBeam([-0.023, 0.043, 0.0165], [-0.01, 0.045, 0.0175], 0.002, shadeHex(app.hair, 0.95), true);
+  headB.addBeam([0.01, 0.045, 0.0175], [0.023, 0.043, 0.0165], 0.002, shadeHex(app.hair, 0.95), true);
+  // Soft rosy cheeks + cute button nose + warm curved smile
+  addSmoothSphereToBuilder(headB, -0.027, -0.0065, 0.0375, 0.0082, 0.0052, 0.0035, '#e89b8a', 4, 6);
+  addSmoothSphereToBuilder(headB, 0.027, -0.0065, 0.0375, 0.0082, 0.0052, 0.0035, '#e89b8a', 4, 6);
+  addSmoothSphereToBuilder(headB, 0, -0.004, 0.0465, 0.0042, 0.0038, 0.0042, shadeHex(app.skin, 0.91), 4, 6);
+  headB.addBeam([-0.0115, 0.0455, -0.0155], [0, 0.048, -0.0188], 0.0021, '#7a4538', true);
+  headB.addBeam([0, 0.048, -0.0188], [0.0115, 0.0455, -0.0155], 0.0021, '#7a4538', true);
 
-  // Hair & headwear per role (smooth shaded!)
+  // Snug hair & headwear per role
   if (prop === 'trucker_cap') {
-    addSmoothSphereToBuilder(headB, 0, 0.005, -0.006, 0.051, 0.048, 0.049, app.hair, 6, 10, 0, Math.PI * 0.62);
-    addSmoothSphereToBuilder(headB, 0, 0.013, 0.002, 0.053, 0.045, 0.053, app.accent, 6, 10, 0, Math.PI * 0.54);
-    headB.addCylinder(0, 0.038, 0.046, 0.044, 0.014, 0.021, '#203c58', 8, true);
+    // Hair hugging the back & sides snugly
+    addSmoothSphereToBuilder(headB, 0, 0.003, -0.007, 0.05, 0.047, 0.048, app.hair, 6, 12, 0, Math.PI * 0.64);
+    // Snug rounded cap dome sitting cleanly above the eyebrows
+    addSmoothSphereToBuilder(headB, 0, 0.014, 0.001, 0.051, 0.042, 0.05, app.accent, 7, 12, 0, Math.PI * 0.5);
+    // Top cap button
+    addSmoothSphereToBuilder(headB, 0, 0.055, 0.001, 0.006, 0.004, 0.006, '#23405c', 3, 6);
+    // Sculpted curved cap brim projecting forward above the brow (never cuts across forehead!)
+    addSmoothSphereToBuilder(headB, 0, 0.021, 0.036, 0.042, 0.0055, 0.034, '#23405c', 4, 10);
   } else if (prop === 'straw_hat') {
-    addSmoothSphereToBuilder(headB, 0, 0.0, -0.012, 0.051, 0.047, 0.047, app.hair, 6, 10, 0, Math.PI * 0.68);
-    headB.addCylinder(0, 0, 0.095, 0.092, 0.026, 0.035, app.accent, 12, true);
-    headB.addCylinder(0, 0, 0.054, 0.045, 0.035, 0.068, shadeHex(app.accent, 0.95), 10, true);
-    headB.addCylinder(0, 0, 0.056, 0.055, 0.034, 0.044, '#8a5024', 10, true);
+    addSmoothSphereToBuilder(headB, 0, 0.0, -0.01, 0.05, 0.046, 0.047, app.hair, 6, 12, 0, Math.PI * 0.68);
+    addSmoothCylinderToBuilder(headB, 0, 0, 0.092, 0.09, 0.09, 0.088, 0.026, 0.034, app.accent, 14, true, true);
+    addSmoothCylinderToBuilder(headB, 0, 0, 0.052, 0.05, 0.044, 0.042, 0.034, 0.064, shadeHex(app.accent, 0.95), 12, true, false);
+    addSmoothCylinderToBuilder(headB, 0, 0, 0.054, 0.052, 0.053, 0.051, 0.033, 0.042, '#8a5024', 12, false, false);
   } else if (prop === 'nurse_cross') {
-    addSmoothSphereToBuilder(headB, 0, 0.006, -0.004, 0.053, 0.051, 0.051, app.hair, 6, 10, 0, Math.PI * 0.62);
-    addSmoothSphereToBuilder(headB, 0, 0.005, -0.049, 0.022, 0.022, 0.02, app.hair, 5, 7);
-    headB.addBox(-0.032, -0.012, 0.032, 0.02, 0.044, 0.072, '#ffffff', { rawY: true });
-    headB.addBox(-0.005, 0.018, 0.005, 0.024, 0.049, 0.067, app.accent, { rawY: true });
-    headB.addBox(-0.012, 0.018, 0.012, 0.024, 0.055, 0.061, app.accent, { rawY: true });
+    addSmoothSphereToBuilder(headB, 0, 0.006, -0.004, 0.052, 0.05, 0.05, app.hair, 7, 12, 0, Math.PI * 0.62);
+    addSmoothSphereToBuilder(headB, 0, 0.004, -0.048, 0.021, 0.021, 0.019, app.hair, 5, 8);
+    addSmoothCylinderToBuilder(headB, 0, 0.004, 0.03, 0.014, 0.026, 0.012, 0.044, 0.068, '#ffffff', 10, true, false);
+    headB.addBox(-0.004, 0.014, 0.004, 0.02, 0.049, 0.064, app.accent, { rawY: true });
+    headB.addBox(-0.01, 0.014, 0.01, 0.02, 0.054, 0.059, app.accent, { rawY: true });
   } else if (prop === 'apron') {
-    addSmoothSphereToBuilder(headB, 0, 0.005, -0.004, 0.054, 0.053, 0.053, app.hair, 6, 10, 0, Math.PI * 0.68);
-    headB.addCylinder(0, 0, 0.055, 0.054, 0.022, 0.032, '#fff5df', 10, true);
+    addSmoothSphereToBuilder(headB, 0, 0.005, -0.004, 0.052, 0.051, 0.051, app.hair, 7, 12, 0, Math.PI * 0.68);
+    addSmoothCylinderToBuilder(headB, 0, 0, 0.053, 0.052, 0.052, 0.051, 0.023, 0.032, '#fff5df', 12, false, false);
   } else {
-    addSmoothSphereToBuilder(headB, 0, 0.008, -0.004, 0.053, 0.051, 0.052, app.hair, 6, 10, 0, Math.PI * 0.64);
+    addSmoothSphereToBuilder(headB, 0, 0.007, -0.004, 0.052, 0.05, 0.051, app.hair, 7, 12, 0, Math.PI * 0.64);
     if (prop === 'laptop') {
-      addSmoothSphereToBuilder(headB, -0.036, -0.008, -0.012, 0.024, 0.032, 0.026, app.hair, 5, 7);
-      addSmoothSphereToBuilder(headB, 0.036, -0.008, -0.012, 0.024, 0.032, 0.026, app.hair, 5, 7);
+      addSmoothSphereToBuilder(headB, -0.035, -0.008, -0.012, 0.023, 0.032, 0.025, app.hair, 5, 8);
+      addSmoothSphereToBuilder(headB, 0.035, -0.008, -0.012, 0.023, 0.032, 0.025, app.hair, 5, 8);
     }
   }
 
@@ -207,29 +262,36 @@ function buildResidentRig(walker) {
   headGroup.add(headMesh);
   root.add(headGroup);
 
-  // 3. Articulated Legs (pivoted at hips y = 0.095)
+  // 3. Rounded Articulated Legs + charming rounded shoes (pivoted at hips y = 0.095)
   const pantsCol = prop === 'straw_hat' ? '#3a5572' : '#2c3947';
-  const bootCol = prop === 'straw_hat' ? '#7a4b2a' : '#232830';
+  const bootCol = prop === 'straw_hat' ? '#7a4b2a' : '#262d36';
   const makeLeg = () => {
     const lb = new MeshBuilder();
-    lb.addCylinder(0, 0, 0.016, 0.018, -0.072, 0, pantsCol, 6, true);
-    lb.addBox(-0.016, -0.014, 0.016, 0.028, -0.095, -0.068, bootCol, { rawY: true });
+    // Smooth tapered trouser leg
+    addSmoothCapsuleToBuilder(lb, 0, 0, 0.0145, 0.0155, 0.017, 0.017, -0.074, -0.004, pantsCol, 10);
+    // Charming rounded shoe/boot (smooth ellipsoid + clean sole)
+    addSmoothSphereToBuilder(lb, 0, -0.084, 0.009, 0.016, 0.012, 0.025, bootCol, 5, 10);
+    addSmoothCylinderToBuilder(lb, 0, 0.008, 0.0155, 0.023, 0.0155, 0.023, -0.095, -0.088, shadeHex(bootCol, 0.72), 10, false, true);
     const g = lb.build();
     disposables.push(g);
     return new Mesh(g, SHARED_LAMBERT_VC);
   };
   const leftLeg = makeLeg();
-  leftLeg.position.set(-0.02, 0.095, 0);
+  leftLeg.position.set(-0.019, 0.095, 0);
   const rightLeg = makeLeg();
-  rightLeg.position.set(0.02, 0.095, 0);
+  rightLeg.position.set(0.019, 0.095, 0);
   root.add(leftLeg, rightLeg);
 
-  // 4. Articulated Arms (pivoted at shoulders y = 0.186) + held props (book / laptop)
+  // 4. Rounded Articulated Arms + small hands (pivoted at shoulders y = 0.184) + held props
   const makeArm = (side) => {
     const ab = new MeshBuilder();
-    addSmoothSphereToBuilder(ab, 0, 0, 0, 0.015, 0.015, 0.015, shadeHex(app.outfit, 0.96), 5, 7);
-    ab.addCylinder(0, 0, 0.012, 0.015, -0.066, 0.002, shadeHex(app.outfit, 0.94), 8, true);
-    addSmoothSphereToBuilder(ab, 0, -0.074, 0, 0.012, 0.012, 0.012, app.skin, 6, 8);
+    // Smooth rounded capsule sleeve tucked snugly at the shoulder
+    addSmoothCapsuleToBuilder(ab, 0, 0, 0.0115, 0.0115, 0.014, 0.014, -0.064, -0.002, shadeHex(app.outfit, 0.94), 10);
+    // Subtle sleeve cuff
+    addSmoothCylinderToBuilder(ab, 0, 0, 0.0122, 0.0122, 0.0122, 0.0122, -0.065, -0.058, shadeHex(app.outfit, 0.78), 10, false, true);
+    // Small rounded hand + subtle thumb
+    addSmoothSphereToBuilder(ab, 0, -0.074, 0.001, 0.0105, 0.012, 0.01, app.skin, 6, 8);
+    addSmoothSphereToBuilder(ab, -side * 0.007, -0.072, 0.007, 0.0045, 0.0055, 0.0045, app.skin, 4, 6);
     if (side === 1 && prop === 'book') {
       // Textbook held under right arm
       ab.addBox(0.006, -0.018, 0.026, 0.036, -0.068, -0.022, app.accent, { rawY: true });
@@ -244,9 +306,11 @@ function buildResidentRig(walker) {
     return new Mesh(g, SHARED_LAMBERT_VC);
   };
   const leftArm = makeArm(-1);
-  leftArm.position.set(-0.048, 0.186, 0);
+  leftArm.position.set(-0.041, 0.181, 0);
+  leftArm.rotation.z = -0.1;
   const rightArm = makeArm(1);
-  rightArm.position.set(0.048, 0.186, 0);
+  rightArm.position.set(0.041, 0.181, 0);
+  rightArm.rotation.z = 0.1;
   root.add(leftArm, rightArm);
 
   return {

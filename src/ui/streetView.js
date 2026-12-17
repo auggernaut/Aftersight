@@ -5,6 +5,7 @@
  */
 
 import { formatMonth } from '../sim/state.js';
+import { swallowGhostClick } from '../render/renderer.js';
 
 const STATUS_META = {
   thriving: { label: 'Thriving', tone: 'thriving' },
@@ -326,9 +327,31 @@ export class StreetViewController {
     if (!this.host) return;
 
     if (this.backBtn) {
+      let backPtrId = null;
+      this.backBtn.addEventListener('pointerdown', (e) => {
+        if (this.phase !== 'open') return;
+        e.stopPropagation();
+        backPtrId = e.pointerId;
+      });
+      this.backBtn.addEventListener('pointerup', (e) => {
+        if (backPtrId !== e.pointerId) return;
+        backPtrId = null;
+        e.stopPropagation();
+        if (this.phase === 'open') {
+          swallowGhostClick(e.clientX, e.clientY);
+          this.close();
+        }
+      });
+      this.backBtn.addEventListener('pointercancel', () => {
+        backPtrId = null;
+      });
       this.backBtn.addEventListener('click', (e) => {
         e.stopPropagation();
-        if (this.phase === 'open') this.close();
+        e.preventDefault();
+        if (this.phase === 'open') {
+          swallowGhostClick(e.clientX, e.clientY);
+          this.close();
+        }
       });
     }
 

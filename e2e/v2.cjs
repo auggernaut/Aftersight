@@ -2513,6 +2513,77 @@ async function run() {
     await mPage.waitForTimeout(80);
     assert.strictEqual(await mPage.evaluate(() => window.__AS.snapshot().openPinId), null, 'Closing pin sheet after post-pinch tap should clear openPinId');
 
+    // Mobile ghost-click swallow check: touch-tap a pin, then immediately dispatch a synthesized
+    // mobile click at the exact tap coordinates onto a choice button in the newly opened sheet.
+    // The capture-phase swallow must cancel it so the sheet stays open and no choice is made!
+    await mPage.evaluate(() => window.__AS.renderer.resetCamera());
+    await mPage.waitForTimeout(100);
+    const ghostCheck = await mPage.evaluate(async () => {
+      const pinEl = document.querySelector('.map-pin[data-card-id="keystone_arrival"]');
+      if (!pinEl) return { missingPin: true };
+      const rect = pinEl.getBoundingClientRect();
+      const tapX = rect.left + rect.width / 2;
+      const tapY = rect.top + rect.height / 2;
+      const beforeDecisions = window.__AS.snapshot().decisionsMade;
+
+      pinEl.dispatchEvent(
+        new PointerEvent('pointerdown', {
+          bubbles: true,
+          cancelable: true,
+          pointerId: 77,
+          pointerType: 'touch',
+          clientX: tapX,
+          clientY: tapY,
+          isPrimary: true,
+        }),
+      );
+      pinEl.dispatchEvent(
+        new PointerEvent('pointerup', {
+          bubbles: true,
+          cancelable: true,
+          pointerId: 77,
+          pointerType: 'touch',
+          clientX: tapX,
+          clientY: tapY,
+          isPrimary: true,
+        }),
+      );
+
+      // Simulate mobile browser's delayed synthetic click (~40ms later) falling through onto a choice button
+      await new Promise((r) => setTimeout(r, 40));
+      const choiceBtn = document.querySelector('.decision-card .choice-btn');
+      const ghostEv = new MouseEvent('click', {
+        bubbles: true,
+        cancelable: true,
+        clientX: tapX + 2,
+        clientY: tapY - 2,
+      });
+      const notCancelled = (choiceBtn || document.body).dispatchEvent(ghostEv);
+
+      // Also check a second synthetic click on the stage backdrop cannot dismiss the sheet
+      await new Promise((r) => setTimeout(r, 30));
+      const snapAfterGhost = window.__AS.snapshot();
+      const cardVisible = Boolean(
+        document.querySelector('.decision-card[data-card-id="keystone_arrival"]')?.offsetParent !== null,
+      );
+      return {
+        beforeDecisions,
+        afterDecisions: snapAfterGhost.decisionsMade,
+        openPinId: snapAfterGhost.openPinId,
+        cardVisible,
+        ghostPrevented: !notCancelled || ghostEv.defaultPrevented,
+      };
+    });
+    assert(!ghostCheck.missingPin, 'Expected keystone_arrival pin for ghost-click swallow check');
+    assert(ghostCheck.ghostPrevented, `Expected synthesized ghost click to be swallowed: ${JSON.stringify(ghostCheck)}`);
+    assert(ghostCheck.openPinId !== null && ghostCheck.cardVisible, `Pin sheet must remain open after synthesized ghost click: ${JSON.stringify(ghostCheck)}`);
+    assert.strictEqual(ghostCheck.afterDecisions, ghostCheck.beforeDecisions, `Ghost click must not trigger a choice button: ${JSON.stringify(ghostCheck)}`);
+    // Wait past the 260ms swallow window and close cleanly
+    await mPage.waitForTimeout(280);
+    await mPage.locator('.card-close').tap();
+    await mPage.waitForTimeout(80);
+    assert.strictEqual(await mPage.evaluate(() => window.__AS.snapshot().openPinId), null, 'Closing pin sheet after ghost-click window should succeed');
+
     // Reset camera, then real touch .tap() on the pin opens the compact bottom sheet + leader line
     await mPage.evaluate(() => window.__AS.renderer.resetCamera());
     await mPage.waitForTimeout(100);
