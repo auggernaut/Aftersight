@@ -359,9 +359,7 @@ function frame(now) {
   const dt = Math.min(0.1, (now - lastTime) / 1000);
   lastTime = now;
   engine.tickVisual(dt);
-  if (!streetView?.isOpaque()) {
-    renderer.render(engine.town, engine.agents, engine.state, dt);
-  }
+  renderer.render(engine.town, engine.agents, engine.state, dt);
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
@@ -414,6 +412,8 @@ window.__AS = {
   openStreetBuilding: (u, v) => openStreetBuilding(u, v),
   closeStreet: () => streetView.close(),
   streetState: () => streetView.getState(),
+  cameraState: () => renderer.cameraState(),
+  renderStats: () => renderer.renderStats(),
   hasResidentNews: (id) => engine.hasResidentNews(id),
   projectTile: (u, v) => renderer.projectTile(u, v, engine.town),
   lastImpact: () => (lastImpact ? { deltas: { ...lastImpact.deltas }, source: lastImpact.source } : null),
