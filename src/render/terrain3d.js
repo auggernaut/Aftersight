@@ -1,6 +1,4 @@
 import {
-  BackSide,
-  BufferAttribute,
   Color,
   CylinderGeometry,
   DoubleSide,
@@ -12,11 +10,9 @@ import {
   MeshBasicMaterial,
   MeshLambertMaterial,
   PlaneGeometry,
-  SphereGeometry,
-  Vector3,
 } from 'three';
 import { GRID_SIZE, isRoadTile } from '../sim/town.js';
-import { createRng, hash2 } from '../sim/rng.js';
+import { hash2 } from '../sim/rng.js';
 import {
   MeshBuilder,
   SEASON_GRASS,
@@ -27,193 +23,11 @@ import {
   shadeHex,
 } from './shared3d.js';
 
+export const SLAB_BOTTOM_Z = -4.35;
+export const SLAB_BOTTOM_INSET = 0.38;
+
 const _mat4 = new Matrix4();
-const _pos = new Vector3();
 const _col = new Color();
-
-// Fast vertex-colored sky dome geometry (zero per-pixel texture sampling overhead!)
-function makeSkyDomeGeo(dusk = 0) {
-  const geo = new SphereGeometry(130, 18, 14);
-  const pos = geo.attributes.position;
-  const colors = new Float32Array(pos.count * 3);
-
-  const zenith = mixColorHex('#76c5dc', '#232854', dusk);
-  const upper = mixColorHex('#bce5e0', '#45437a', dusk);
-  const mid = mixColorHex('#faeac4', '#a8697c', dusk);
-  const horiz = mixColorHex('#f2dfc0', '#d48668', dusk);
-  const lower = mixColorHex('#e8d5b7', '#5a5073', dusk);
-
-  const stops = [
-    [1.0, zenith],
-    [0.42, upper],
-    [0.14, mid],
-    [0.01, horiz],
-    [-0.18, lower],
-    [-1.0, lower],
-  ];
-
-  for (let i = 0; i < pos.count; i++) {
-    const ny = pos.getY(i) / 130;
-    let hex = stops[stops.length - 1][1];
-    for (let s = 0; s < stops.length - 1; s++) {
-      const [y0, c0] = stops[s];
-      const [y1, c1] = stops[s + 1];
-      if (ny <= y0 && ny >= y1) {
-        const t = (y0 - ny) / Math.max(0.0001, y0 - y1);
-        hex = mixColorHex(c0, c1, t);
-        break;
-      }
-    }
-    _col.set(hex);
-    colors[i * 3] = _col.r;
-    colors[i * 3 + 1] = _col.g;
-    colors[i * 3 + 2] = _col.b;
-  }
-  geo.setAttribute('color', new BufferAttribute(colors, 3));
-  return geo;
-}
-
-// Surrounding warm sunlit valley meadow & patchwork farmland extending past the 18x18 town edges
-// into warm atmospheric haze (replaces the old teal lake ocean — single merged draw call!).
-function buildValleyFloorMesh(town, season, vitality, riverCol) {
-  const b = new MeshBuilder();
-  const pal = SEASON_GRASS[season] || SEASON_GRASS.spring;
-  const meadowBase = mixColorHex(pal.lush, pal.dry, (65 - vitality) / 50);
-  const meadowWarm = season === 'winter' ? '#d8e6ea' : mixColorHex(meadowBase, '#cbb968', 0.34);
-  const meadowSage = season === 'winter' ? '#cedfe4' : mixColorHex(meadowBase, '#7ba463', 0.36);
-  const meadowGold = season === 'winter' ? '#dde9ed' : mixColorHex(meadowBase, '#d4bc6c', 0.52);
-  const n = GRID_SIZE;
-
-  // Coarser grid aligned to x=14,15,16 so the extended Cedar River channel cuts cleanly through without z-fighting
-  const xs = [-64, -46, -32, -20, -10, 0, 6, 12, 14, 15, 16, 18, 24, 34, 48, 66, 84];
-  const zs = [-64, -46, -32, -20, -10, -4, 0, 6, 12, 18, 22, 28, 38, 52, 68, 84];
-
-  // Smooth vertex-colored continuous valley floor (soft rolling meadow/farmland fields, no harsh checkerboard!)
-  const sampleMeadowHex = (x, z) => {
-    const w1 = Math.sin(x * 0.09 + z * 0.05) * 0.5 + 0.5;
-    const w2 = Math.cos(x * 0.06 - z * 0.08 + 1.2) * 0.5 + 0.5;
-    const base = mixColorHex(meadowSage, meadowWarm, w1);
-    const farmland = mixColorHex(base, meadowGold, Math.max(0, w2 - 0.48) * 1.1);
-    // Gently blend outer edges toward soft sunlit valley green so there is no abrupt seam at town border
-    const dx = x < 0 ? -x : x > n ? x - n : 0;
-    const dz = z < 0 ? -z : z > n ? z - n : 0;
-    const edgeDist = Math.hypot(dx, dz);
-    return mixColorHex(meadowBase, farmland, Math.min(1, edgeDist / 10));
-  };
-
-  const pushSmoothQuad = (x0, y0, z0, c0, x1, y1, z1, c1, x2, y2, z2, c2, x3, y3, z3, c3) => {
-    const [r0, g0, b0] = (() => { _col.set(c0); return [_col.r, _col.g, _col.b]; })();
-    const [r1, g1, b1] = (() => { _col.set(c1); return [_col.r, _col.g, _col.b]; })();
-    const [r2, g2, b2] = (() => { _col.set(c2); return [_col.r, _col.g, _col.b]; })();
-    const [r3, g3, b3] = (() => { _col.set(c3); return [_col.r, _col.g, _col.b]; })();
-    b.pos.push(x0, y0, z0, x1, y1, z1, x2, y2, z2, x0, y0, z0, x2, y2, z2, x3, y3, z3);
-    b.norm.push(0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0);
-    b.col.push(r0, g0, b0, r1, g1, b1, r2, g2, b2, r0, g0, b0, r2, g2, b2, r3, g3, b3);
-  };
-
-  const getOuterY = (x, z) => {
-    const dx = x < 0 ? -x : x > n ? x - n : 0;
-    const dz = z < 0 ? -z : z > n ? z - n : 0;
-    const edgeDist = Math.hypot(dx, dz);
-    if (edgeDist <= 0.01) return -0.004;
-    // Keep highway corridors flat so extended valley roads never clip under meadow
-    if (Math.abs(z - 8.5) < 2.5 || Math.abs(x - 8.5) < 2.5) return -0.008;
-    // Keep near-town surround flat and roll very gently further out
-    if (edgeDist < 16) return -0.008;
-    const roll = Math.sin(x * 0.06 + z * 0.05) * 0.22 + Math.cos(x * 0.05 - z * 0.07) * 0.16;
-    const t = Math.min(1, (edgeDist - 16) / 20);
-    return -0.008 + roll * t;
-  };
-
-  for (let ix = 0; ix < xs.length - 1; ix++) {
-    const x0 = xs[ix];
-    const x1 = xs[ix + 1];
-    for (let iz = 0; iz < zs.length - 1; iz++) {
-      const z0 = zs[iz];
-      const z1 = zs[iz + 1];
-      // Leave the 18x18 town footprint open so town terrain/river never z-fights
-      if (x0 >= 0 && x1 <= n && z0 >= 0 && z1 <= n) continue;
-      // Leave clean channel cutouts for the Cedar River north (x: 14..15, z <= 0) and south (x: 15..16, z >= 18)
-      if (x0 === 14 && x1 === 15 && z1 <= 0) continue;
-      if (x0 === 15 && x1 === 16 && z0 >= n) continue;
-
-      pushSmoothQuad(
-        x0, getOuterY(x0, z0), z0, sampleMeadowHex(x0, z0),
-        x0, getOuterY(x0, z1), z1, sampleMeadowHex(x0, z1),
-        x1, getOuterY(x1, z1), z1, sampleMeadowHex(x1, z1),
-        x1, getOuterY(x1, z0), z0, sampleMeadowHex(x1, z0),
-      );
-    }
-  }
-
-  // Subtle sunlit farmland field strips nestled beyond the outer edges (low-contrast painterly rows)
-  const fieldColA = season === 'winter' ? '#d4e2e6' : '#cfb866';
-  const fieldColB = season === 'winter' ? '#c8dae0' : '#9dbb5a';
-  const fields = [
-    [-16, -2, -2, 6, fieldColA],
-    [-16, 11, -2, 22, fieldColB],
-    [19, 10, 32, 22, fieldColA],
-    [20, -14, 34, -2, fieldColB],
-    [2, -16, 12, -3, fieldColA],
-    [-12, 20, 12, 32, fieldColB],
-  ];
-  for (const [fx0, fz0, fx1, fz1, fCol] of fields) {
-    b.addQuadRaw([fx0, 0.002, fz0], [fx0, 0.002, fz1], [fx1, 0.002, fz1], [fx1, 0.002, fz0], fCol);
-  }
-
-  // Seamless Cedar River extensions north (u=14..15, v=-64..0) and south (u=15..16, v=18..84) with banks!
-  const riverY = -0.35 * Z_SCALE;
-  const bankY = -0.006;
-  const bankCol = '#8a7a5c';
-  // North river channel
-  b.addQuadRaw([14, riverY, -64], [14, riverY, 0], [15, riverY, 0], [15, riverY, -64], riverCol);
-  b.addQuadRaw([14, riverY, -64], [14, riverY, 0], [14, bankY, 0], [14, bankY, -64], bankCol);
-  b.addQuadRaw([15, riverY, 0], [15, riverY, -64], [15, bankY, -64], [15, bankY, 0], shadeHex(bankCol, 0.9));
-  // South river channel
-  b.addQuadRaw([15, riverY, n], [15, riverY, 84], [16, riverY, 84], [16, riverY, n], riverCol);
-  b.addQuadRaw([15, riverY, n], [15, riverY, 84], [15, bankY, 84], [15, bankY, n], bankCol);
-  b.addQuadRaw([16, riverY, 84], [16, riverY, n], [16, bankY, n], [16, bankY, 84], shadeHex(bankCol, 0.9));
-
-  // Continue any border road smoothly out into the valley highway (with cream curb + center dashes!)
-  const roadCol = '#586070';
-  const curbCol = '#e7d4ad';
-  const dashCol = '#ffc856';
-  const roadY = 0.015 * Z_SCALE;
-  const curbY = 0.006 * Z_SCALE;
-  const dashY = 0.025 * Z_SCALE;
-  const addRoadExt = (x0, z0, x1, z1, alongU) => {
-    b.addQuadRaw([x0, curbY, z0], [x0, curbY, z1], [x1, curbY, z1], [x1, curbY, z0], curbCol);
-    const rx0 = alongU ? x0 : x0 + 0.1;
-    const rx1 = alongU ? x1 : x1 - 0.1;
-    const rz0 = alongU ? z0 + 0.1 : z0;
-    const rz1 = alongU ? z1 - 0.1 : z1;
-    b.addQuadRaw([rx0, roadY, rz0], [rx0, roadY, rz1], [rx1, roadY, rz1], [rx1, roadY, rz0], roadCol);
-    if (alongU) {
-      const zm = (z0 + z1) * 0.5;
-      for (let x = Math.min(x0, x1) + 0.3; x < Math.max(x0, x1) - 0.5; x += 1.2) {
-        b.addQuadRaw([x, dashY, zm - 0.02], [x, dashY, zm + 0.02], [x + 0.45, dashY, zm + 0.02], [x + 0.45, dashY, zm - 0.02], dashCol);
-      }
-    } else {
-      const xm = (x0 + x1) * 0.5;
-      for (let z = Math.min(z0, z1) + 0.3; z < Math.max(z0, z1) - 0.5; z += 1.2) {
-        b.addQuadRaw([xm - 0.02, dashY, z], [xm - 0.02, dashY, z + 0.45], [xm + 0.02, dashY, z + 0.45], [xm + 0.02, dashY, z], dashCol);
-      }
-    }
-  };
-  for (let k = 0; k < n; k++) {
-    if (town?.get(0, k)?.kind === 'road') addRoadExt(-46, k, 0, k + 1, true);
-    if (town?.get(n - 1, k)?.kind === 'road') addRoadExt(n, k, n + 46, k + 1, true);
-    if (town?.get(k, 0)?.kind === 'road') addRoadExt(k, -46, k + 1, 0, false);
-    if (town?.get(k, n - 1)?.kind === 'road') addRoadExt(k, n, k + 1, n + 46, false);
-  }
-
-  const geo = b.build();
-  const mat = new MeshLambertMaterial({ vertexColors: true, fog: true });
-  const mesh = new Mesh(geo, mat);
-  mesh.name = 'ValleyFloor';
-  mesh.renderOrder = 2;
-  return { mesh, geo, mat };
-}
 
 function createPineCrownGeo() {
   const b = new MeshBuilder();
@@ -226,10 +40,9 @@ function createPineCrownGeo() {
 
 function createLeafCrownGeo() {
   const b = new MeshBuilder();
-  // Painterly clustered canopy built from 3 crisp low-poly puffs (24 tris total per tree!)
+  // Painterly clustered canopy built from 2 crisp low-poly puffs
   const baseOct = new IcosahedronGeometry(1, 0);
   const posAttr = baseOct.attributes.position;
-  // Main crown + 1 side puff = 40 tris, crisp faceted painterly silhouette
   const puffs = [
     [0.0, 0.43, 0.0, 0.23, '#ffffff'],
     [-0.1, 0.35, 0.07, 0.15, '#e2ece0'],
@@ -252,92 +65,199 @@ function createTrunkGeo() {
   return geo;
 }
 
-function createCloudGeo() {
-  const b = new MeshBuilder();
-  const baseIco = new IcosahedronGeometry(1, 0);
-  const posAttr = baseIco.attributes.position;
-  const puffs = [
-    [0, 0.1, 0, 1.4, 0.62, 0.88, '#fffdf0'],
-    [-1.1, -0.04, 0.15, 0.95, 0.48, 0.72, '#fff7dc'],
-    [1.05, -0.05, -0.1, 1.0, 0.5, 0.76, '#fff5d6'],
-    [0.25, 0.28, 0.15, 0.85, 0.48, 0.65, '#fffffa'],
-    [-0.5, 0.22, -0.2, 0.78, 0.44, 0.62, '#fffbe8'],
+/**
+ * Append the tactile floating diorama cutaway slab around all 4 sides of the 18x18 island,
+ * including per-tile grass/road lips, layered geological strata tapering slightly inward
+ * underneath, river cross-section notches, and a south-edge waterfall.
+ * Merged straight into `terrainB` = 0 extra draw calls!
+ */
+function buildDioramaSlab(terrainB, town, baseGrass, riverCol, season, waterfallTiles) {
+  const n = GRID_SIZE;
+  const lipBotZ = -0.42;
+  const lipBotY = lipBotZ * Z_SCALE;
+
+  const turfSun = season === 'winter'
+    ? mixColorHex(baseGrass, '#b5cad2', 0.32)
+    : mixColorHex(baseGrass, '#5c8332', 0.48);
+  const turfShade = season === 'winter'
+    ? mixColorHex(baseGrass, '#8da7b3', 0.45)
+    : mixColorHex(baseGrass, '#3b663f', 0.56);
+
+  // 1. Top lip around all 4 edges (per tile so roads & river notches cut cleanly)
+  const pushEdgeLip = (side, k, tile) => {
+    const kind = tile?.kind || 'grass';
+    const topZ = tile ? Math.max(0, tile.elev) : 0;
+    const topY = topZ * Z_SCALE;
+
+    if (kind === 'water') {
+      const waterY = -0.35 * Z_SCALE;
+      const bedY = -0.58 * Z_SCALE;
+      if (side === 'south') {
+        // River cross-section cutaway + cascading waterfall ribbons off the south edge
+        const riverCross = shadeHex(riverCol, 1.06);
+        terrainB.addQuadRaw([k, bedY, n], [k + 1, bedY, n], [k + 1, waterY, n], [k, waterY, n], riverCross);
+
+        const wfTopY = waterY;
+        const wfBotY = -4.52 * Z_SCALE;
+        const wfTopZ = n + 0.03;
+        const wfBotZ = n + 0.12;
+        const strips = 6;
+        for (let i = 0; i < strips; i++) {
+          const u0 = k + (i / strips) + 0.01;
+          const u1 = k + ((i + 1) / strips) - 0.01;
+          const tint = i % 2 === 0 ? mixColorHex(riverCol, '#d8ffff', 0.34) : mixColorHex(riverCol, '#ffffff', 0.52);
+          terrainB.addQuadRaw(
+            [u0, wfBotY, wfBotZ],
+            [u1, wfBotY, wfBotZ],
+            [u1, wfTopY, wfTopZ],
+            [u0, wfTopY, wfTopZ],
+            tint,
+          );
+          // Back face of waterfall ribbon so it stays crisp from oblique angles
+          terrainB.addQuadRaw(
+            [u1, wfBotY, wfBotZ - 0.02],
+            [u0, wfBotY, wfBotZ - 0.02],
+            [u0, wfTopY, wfTopZ - 0.02],
+            [u1, wfTopY, wfTopZ - 0.02],
+            shadeHex(riverCol, 0.92),
+          );
+        }
+        // Crest foam lip at top of waterfall & mist ledge at bottom
+        terrainB.addBox(k + 0.02, n - 0.02, k + 0.98, n + 0.06, -0.37, -0.30, '#ecffff');
+        terrainB.addBox(k + 0.04, n + 0.02, k + 0.96, n + 0.22, -4.60, -4.36, '#dffeff');
+        waterfallTiles.push({ u: k, v: n - 1 });
+      } else if (side === 'north') {
+        // Clean river water cross-section notch on north face
+        const riverCross = shadeHex(riverCol, 0.92);
+        terrainB.addQuadRaw([k + 1, bedY, 0], [k, bedY, 0], [k, waterY, 0], [k + 1, waterY, 0], riverCross);
+        // Stone riverbed lip directly below water cross-section
+        terrainB.addQuadRaw([k + 1, lipBotY - 0.08, 0], [k, lipBotY - 0.08, 0], [k, bedY, 0], [k + 1, bedY, 0], '#5a4a3f');
+      }
+      return;
+    }
+
+    const isSunFace = side === 'south' || side === 'west';
+    const turfCol = isSunFace ? turfSun : turfShade;
+    const soilSubCol = isSunFace ? '#7b542f' : '#584038';
+
+    if (kind === 'road') {
+      const roadBotY = -0.2 * Z_SCALE;
+      const curbCol = isSunFace ? '#d9c69f' : '#bfb08d';
+      const asphCol = isSunFace ? '#4b5362' : '#3d4552';
+      const addRoadBand = (a0, a1, col) => {
+        if (side === 'south') {
+          terrainB.addQuadRaw([a0, roadBotY, n], [a1, roadBotY, n], [a1, topY + 0.015 * Z_SCALE, n], [a0, topY + 0.015 * Z_SCALE, n], col);
+        } else if (side === 'north') {
+          terrainB.addQuadRaw([a1, roadBotY, 0], [a0, roadBotY, 0], [a0, topY + 0.015 * Z_SCALE, 0], [a1, topY + 0.015 * Z_SCALE, 0], col);
+        } else if (side === 'east') {
+          terrainB.addQuadRaw([n, roadBotY, a1], [n, roadBotY, a0], [n, topY + 0.015 * Z_SCALE, a0], [n, topY + 0.015 * Z_SCALE, a1], col);
+        } else {
+          terrainB.addQuadRaw([0, roadBotY, a0], [0, roadBotY, a1], [0, topY + 0.015 * Z_SCALE, a1], [0, topY + 0.015 * Z_SCALE, a0], col);
+        }
+      };
+      addRoadBand(k, k + 0.12, curbCol);
+      addRoadBand(k + 0.12, k + 0.88, asphCol);
+      addRoadBand(k + 0.88, k + 1, curbCol);
+      // Sub-base soil below road cutaway
+      if (side === 'south') {
+        terrainB.addQuadRaw([k, lipBotY, n], [k + 1, lipBotY, n], [k + 1, roadBotY, n], [k, roadBotY, n], soilSubCol);
+      } else if (side === 'north') {
+        terrainB.addQuadRaw([k + 1, lipBotY, 0], [k, lipBotY, 0], [k, roadBotY, 0], [k + 1, roadBotY, 0], soilSubCol);
+      } else if (side === 'east') {
+        terrainB.addQuadRaw([n, lipBotY, k + 1], [n, lipBotY, k], [n, roadBotY, k], [n, roadBotY, k + 1], soilSubCol);
+      } else {
+        terrainB.addQuadRaw([0, lipBotY, k], [0, lipBotY, k + 1], [0, roadBotY, k + 1], [0, roadBotY, k], soilSubCol);
+      }
+      return;
+    }
+
+    // Standard grass/turf lip
+    if (side === 'south') {
+      terrainB.addQuadRaw([k, lipBotY, n], [k + 1, lipBotY, n], [k + 1, topY, n], [k, topY, n], turfCol);
+    } else if (side === 'north') {
+      terrainB.addQuadRaw([k + 1, lipBotY, 0], [k, lipBotY, 0], [k, topY, 0], [k + 1, topY, 0], turfCol);
+    } else if (side === 'east') {
+      terrainB.addQuadRaw([n, lipBotY, k + 1], [n, lipBotY, k], [n, topY, k], [n, topY, k + 1], turfCol);
+    } else {
+      terrainB.addQuadRaw([0, lipBotY, k], [0, lipBotY, k + 1], [0, topY, k + 1], [0, topY, k], turfCol);
+    }
+  };
+
+  for (let k = 0; k < n; k++) {
+    pushEdgeLip('south', k, town.get(k, n - 1));
+    pushEdgeLip('north', k, town.get(k, 0));
+    pushEdgeLip('east', k, town.get(n - 1, k));
+    pushEdgeLip('west', k, town.get(0, k));
+  }
+
+  // 2. Layered geological strata tapering gently inward toward bedrock (matches old 2D cutaway palette)
+  const strata = [
+    { z0: -0.42, z1: -1.12, in0: 0.0, in1: 0.03, sun: '#855a33', shade: '#61463c' },
+    { z0: -1.12, z1: -2.22, in0: 0.03, in1: 0.10, sun: '#c98b59', shade: '#946252' },
+    { z0: -2.22, z1: -3.32, in0: 0.10, in1: 0.21, sun: '#a36549', shade: '#744e51' },
+    { z0: -3.32, z1: SLAB_BOTTOM_Z, in0: 0.21, in1: SLAB_BOTTOM_INSET, sun: '#664d4c', shade: '#413e4a' },
   ];
-  for (const [ox, oy, oz, rx, ry, rz, col] of puffs) {
-    for (let i = 0; i < posAttr.count; i += 3) {
-      const p0 = [posAttr.getX(i) * rx + ox, posAttr.getY(i) * ry + oy, posAttr.getZ(i) * rz + oz];
-      const p1 = [posAttr.getX(i + 1) * rx + ox, posAttr.getY(i + 1) * ry + oy, posAttr.getZ(i + 1) * rz + oz];
-      const p2 = [posAttr.getX(i + 2) * rx + ox, posAttr.getY(i + 2) * ry + oy, posAttr.getZ(i + 2) * rz + oz];
-      b.addTriRaw(p0, p1, p2, col);
+
+  for (const band of strata) {
+    const yTop = band.z0 * Z_SCALE;
+    const yBot = band.z1 * Z_SCALE;
+    const a0 = band.in0;
+    const b0 = n - band.in0;
+    const a1 = band.in1;
+    const b1 = n - band.in1;
+
+    // South (+Z)
+    terrainB.addQuadRaw([a1, yBot, b1], [b1, yBot, b1], [b0, yTop, b0], [a0, yTop, b0], band.sun);
+    // East (+X)
+    terrainB.addQuadRaw([b1, yBot, b1], [b1, yBot, a1], [b0, yTop, a0], [b0, yTop, b0], band.shade);
+    // North (-Z)
+    terrainB.addQuadRaw([b1, yBot, a1], [a1, yBot, a1], [a0, yTop, a0], [b0, yTop, a0], band.shade);
+    // West (-X)
+    terrainB.addQuadRaw([a1, yBot, a1], [a1, yBot, b1], [a0, yTop, b0], [a0, yTop, a0], band.sun);
+  }
+
+  // Watertight dark bedrock underside cap
+  const botY = SLAB_BOTTOM_Z * Z_SCALE;
+  const bi = SLAB_BOTTOM_INSET;
+  terrainB.addQuadRaw([bi, botY, bi], [n - bi, botY, bi], [n - bi, botY, n - bi], [bi, botY, n - bi], '#2c2934');
+
+  // 3. Subtle geological stone flecks along the south & east cutaway faces (tactile strata texture, 0 extra draw calls)
+  const insetAtZ = (zVal) => {
+    for (const band of strata) {
+      if (zVal <= band.z0 && zVal >= band.z1) {
+        const f = (band.z0 - zVal) / Math.max(0.01, band.z0 - band.z1);
+        return band.in0 + (band.in1 - band.in0) * f;
+      }
+    }
+    return SLAB_BOTTOM_INSET;
+  };
+
+  for (let i = 0; i < 110; i++) {
+    const zMid = -0.72 - hash2(i, 9, 3) * 3.25;
+    const hHalf = 0.045 + hash2(i, 8, 5) * 0.05;
+    const zTop = zMid + hHalf;
+    const zBot = zMid - hHalf;
+    const inTop = insetAtZ(zTop);
+    const inBot = insetAtZ(zBot);
+    const len = 0.22 + hash2(i, 6, 2) * 0.42;
+    const pos = 0.65 + hash2(i, 7, 1) * (n - 1.3 - len);
+    const isSouth = i % 2 === 0;
+    const col = i % 3 === 0 ? '#dfb579' : '#4a3135';
+    const yTop = zTop * Z_SCALE;
+    const yBot = zBot * Z_SCALE;
+
+    if (isSouth) {
+      // Skip directly behind the waterfall column (u=15..16)
+      if (pos + len > 14.85 && pos < 16.15) continue;
+      const zFaceTop = n - inTop + 0.014;
+      const zFaceBot = n - inBot + 0.014;
+      terrainB.addQuadRaw([pos, yBot, zFaceBot], [pos + len, yBot, zFaceBot], [pos + len, yTop, zFaceTop], [pos, yTop, zFaceTop], col);
+    } else {
+      const xFaceTop = n - inTop + 0.014;
+      const xFaceBot = n - inBot + 0.014;
+      terrainB.addQuadRaw([xFaceBot, yBot, pos + len], [xFaceBot, yBot, pos], [xFaceTop, yTop, pos], [xFaceTop, yTop, pos + len], shadeHex(col, 0.88));
     }
   }
-  baseIco.dispose();
-  return b.build();
-}
-
-function buildValleyRidgesMesh() {
-  const b = new MeshBuilder();
-  const rng = createRng(428);
-  const cx = GRID_SIZE * 0.5;
-  const cz = GRID_SIZE * 0.5;
-
-  // 3 concentric layered pine ridge ranges framing Cedar Valley, fading gracefully into warm horizon haze
-  const rings = [
-    { radius: 28, baseH: -0.35, minH: 2.4, maxH: 5.8, segs: 64, topCol: '#4c8868', baseCol: '#7ca96c' },
-    { radius: 41, baseH: -0.6, minH: 4.8, maxH: 10.6, segs: 72, topCol: '#6e9d8d', baseCol: '#98b79e' },
-    { radius: 58, baseH: -0.9, minH: 8.2, maxH: 16.0, segs: 80, topCol: '#aabfb9', baseCol: '#dfd2bc' },
-  ];
-
-  for (let rIdx = 0; rIdx < rings.length; rIdx++) {
-    const ring = rings[rIdx];
-    const pts = [];
-    for (let i = 0; i < ring.segs; i++) {
-      const a = (i / ring.segs) * Math.PI * 2;
-      const wave =
-        Math.sin(a * 5 + rIdx * 1.9) * 0.45 +
-        Math.cos(a * 11 + rIdx * 3.1) * 0.25 +
-        Math.sin(a * 19 + rIdx * 0.7) * 0.14 +
-        (rng() - 0.5) * 0.14;
-      const t = Math.max(0, Math.min(1, 0.5 + wave * 0.55));
-      const h = ring.minH + (ring.maxH - ring.minH) * t;
-      const rad = ring.radius + (rng() - 0.5) * 2.5;
-      pts.push({
-        x: cx + Math.cos(a) * rad,
-        z: cz + Math.sin(a) * rad,
-        bx: cx + Math.cos(a) * (rad - 6.5),
-        bz: cz + Math.sin(a) * (rad - 6.5),
-        h,
-      });
-    }
-
-    for (let i = 0; i < ring.segs; i++) {
-      const p0 = pts[i];
-      const p1 = pts[(i + 1) % ring.segs];
-      const col = mixColorHex(ring.baseCol, ring.topCol, (p0.h - ring.minH) / Math.max(0.1, ring.maxH - ring.minH));
-      // Gentle inner sunlit slope facing Cedar Valley
-      b.addQuadRaw(
-        [p0.bx, ring.baseH, p0.bz],
-        [p1.bx, ring.baseH, p1.bz],
-        [p1.x, p1.h, p1.z],
-        [p0.x, p0.h, p0.z],
-        col,
-      );
-      // Outer back face to keep horizon solid
-      b.addQuadRaw(
-        [p1.x, ring.baseH, p1.z],
-        [p0.x, ring.baseH, p0.z],
-        [p0.x, p0.h, p0.z],
-        [p1.x, p1.h, p1.z],
-        shadeHex(col, 0.92),
-      );
-    }
-  }
-
-  const geo = b.build();
-  const mat = new MeshLambertMaterial({ vertexColors: true, fog: true });
-  const mesh = new Mesh(geo, mat);
-  mesh.name = 'ValleyRidges';
-  return mesh;
 }
 
 export class Terrain3D {
@@ -345,63 +265,12 @@ export class Terrain3D {
     this.group = new Group();
     this.group.name = 'TerrainRoot';
 
-    // Static backdrop elements (sky dome, sun, clouds, valley ridges, lake)
-    this.backdropGroup = new Group();
-    this.group.add(this.backdropGroup);
-
-    this.daySkyGeo = makeSkyDomeGeo(0);
-    this.duskSkyGeo = makeSkyDomeGeo(0.75);
-    this.skyMat = new MeshBasicMaterial({ vertexColors: true, side: BackSide, depthTest: true, depthWrite: false, fog: false });
-    this.skyDome = new Mesh(this.daySkyGeo, this.skyMat);
-    this.skyDome.position.set(GRID_SIZE * 0.5, 0, GRID_SIZE * 0.5);
-    this.skyDome.renderOrder = 20;
-    this.backdropGroup.add(this.skyDome);
-
-    // Warm sun disc in the sky
-    this.sunMat = new MeshBasicMaterial({ color: '#fff8d4', fog: false });
-    this.sunMesh = new Mesh(new SphereGeometry(3.6, 10, 8), this.sunMat);
-    this.sunMesh.position.set(-28, 34, -32);
-    this.sunMesh.renderOrder = 21;
-    this.backdropGroup.add(this.sunMesh);
-
-    // Distant pine ridges surrounding Cedar Valley (rendered after foreground town for early-Z!)
-    this.ridgesMesh = buildValleyRidgesMesh();
-    this.ridgesMesh.renderOrder = 8;
-    this.backdropGroup.add(this.ridgesMesh);
-
-    // Drifting stylized 3D clouds (single InstancedMesh = 1 draw call!)
-    this.cloudGeo = createCloudGeo();
-    this.cloudMat = new MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.92, fog: false });
-    this.clouds = [];
-    const CLOUD_COUNT = 10;
-    this.cloudInst = new InstancedMesh(this.cloudGeo, this.cloudMat, CLOUD_COUNT);
-    this.cloudInst.frustumCulled = false;
-    this.cloudInst.renderOrder = 22;
-    this.backdropGroup.add(this.cloudInst);
-    const rng = createRng(704);
-    for (let i = 0; i < CLOUD_COUNT; i++) {
-      const angle = (i / CLOUD_COUNT) * Math.PI * 2 + rng() * 0.35;
-      const dist = 52 + rng() * 24;
-      const sx = 2.0 + rng() * 2.4;
-      const sy = 0.9 + rng() * 0.65;
-      const sz = 1.4 + rng() * 1.5;
-      this.clouds.push({
-        speed: 0.22 + rng() * 0.28,
-        baseX: GRID_SIZE * 0.5 + Math.cos(angle) * dist,
-        baseY: 14.5 + rng() * 8.5,
-        baseZ: GRID_SIZE * 0.5 + Math.sin(angle) * dist,
-        sx,
-        sy,
-        sz,
-      });
-    }
-
-    // Dynamic town terrain container (rebuilt on town/season/flag changes)
+    // Dynamic 18x18 floating town island container (rebuilt on town/season/flag changes)
     this.townGroup = new Group();
     this.townGroup.name = 'TownTerrain';
     this.group.add(this.townGroup);
 
-    // Shared reusable geometries for trees, lamps & animated water glints
+    // Shared reusable geometries for trees, lamps & animated water/waterfall glints
     this.pineGeo = createPineCrownGeo();
     this.leafGeo = createLeafCrownGeo();
     this.trunkGeo = createTrunkGeo();
@@ -420,18 +289,17 @@ export class Terrain3D {
     this.glintMesh = null;
     this.waterTiles = [];
 
-    this.wfGlintGeo = new PlaneGeometry(0.07, 0.28);
+    this.wfGlintGeo = new PlaneGeometry(0.075, 0.28);
     this.wfGlintMat = new MeshBasicMaterial({
-      color: '#ecffff',
+      color: '#f2ffff',
       transparent: true,
-      opacity: 0.72,
+      opacity: 0.78,
       depthWrite: false,
       side: DoubleSide,
     });
     this.wfGlintMesh = null;
     this.waterfallTiles = [];
 
-    this.lastDuskBucket = -1;
     this.groundMesh = null;
     this.disposables = [];
   }
@@ -460,38 +328,14 @@ export class Terrain3D {
 
     const terrainB = new MeshBuilder();
     const emissiveB = new MeshBuilder();
-
     const n = GRID_SIZE;
-
-    // 1. Surrounding warm valley meadow/farmland floor + extended Cedar River & valley highways (1 draw call!)
-    const valleyFloor = buildValleyFloorMesh(town, season, vitality, riverCol);
-    this.townGroup.add(valleyFloor.mesh);
-    this.disposables.push(valleyFloor.geo, valleyFloor.mat);
 
     const pineInstances = [];
     const leafInstances = [];
     const trunkInstances = [];
 
-    // Scatter scenic valley pines & meadows around the perimeter outside the 18x18 town (reuses existing tree instancing = 0 extra draw calls!)
-    const outerRng = createRng(912);
-    for (let k = 0; k < 110; k++) {
-      const ang = (k / 110) * Math.PI * 2 + (outerRng() - 0.5) * 0.14;
-      const dist = 13.8 + outerRng() * 14.5;
-      const tx = n * 0.5 + Math.cos(ang) * dist;
-      const tz = n * 0.5 + Math.sin(ang) * dist;
-      // Keep clear of the 18x18 town footprint, extended Cedar River, and highway strips
-      if (tx > -0.6 && tx < n + 0.6 && tz > -0.6 && tz < n + 0.6) continue;
-      if (tx > 13.2 && tx < 16.8) continue;
-      if (Math.abs(tz - 8.5) < 1.6 || Math.abs(tx - 8.5) < 1.6) continue;
-      const ts = 0.88 + outerRng() * 0.78;
-      const r = outerRng();
-      trunkInstances.push({ x: tx, y: -0.008, z: tz, s: ts });
-      if (r > 0.22) {
-        pineInstances.push({ x: tx, y: -0.008, z: tz, s: ts, color: pickPineColor(season, r) });
-      } else {
-        leafInstances.push({ x: tx, y: -0.008, z: tz, s: ts, color: pickBroadleafColor(season, r) });
-      }
-    }
+    // 1. Build tactile floating diorama cutaway slab & south-edge waterfall
+    buildDioramaSlab(terrainB, town, baseGrass, riverCol, season, this.waterfallTiles);
 
     // 2. Build all 18x18 ground tiles, roads, river, bridges, lamps & collect tree instances
     for (let i = 0; i < town.tiles.length; i++) {
@@ -663,7 +507,7 @@ export class Terrain3D {
         terrainB.addGroundQuad(fx, fz, fx + 0.07, fz + 0.07, z + 0.012, season === 'winter' ? '#f3fbff' : '#fff8b8');
       }
 
-      // Collect instanced trees for trees/grass tiles
+      // Collect instanced trees for trees/grass tiles inside the 18x18 town
       if (kind === 'trees' || kind === 'grass') {
         const wooded = kind === 'trees';
         const count = wooded ? 3 + Math.floor(seed * 3) : seed > 0.55 ? 1 : 0;
@@ -684,7 +528,7 @@ export class Terrain3D {
       }
     }
 
-    // Add merged opaque terrain mesh (1 draw call!)
+    // Add merged opaque terrain + diorama slab mesh (1 draw call!)
     const terrainGeo = terrainB.build();
     if (terrainGeo) {
       const m = new Mesh(terrainGeo, SHARED_LAMBERT_VC);
@@ -757,7 +601,7 @@ export class Terrain3D {
       this.disposables.push(this.glintMesh);
     }
 
-    // Animated waterfall glints (1 draw call!)
+    // Animated south-edge waterfall glints (1 draw call!)
     const wfCount = this.waterfallTiles.length * 4;
     if (wfCount > 0) {
       this.wfGlintMesh = new InstancedMesh(this.wfGlintGeo, this.wfGlintMat, wfCount);
@@ -766,33 +610,8 @@ export class Terrain3D {
     }
   }
 
-  updateAnimation(clock, dusk, reducedMotion = false) {
+  updateAnimation(clock, reducedMotion = false) {
     const t = reducedMotion ? 0 : clock;
-
-    // Update sky dome gradient for day/dusk cycle
-    const duskBucket = dusk > 0.35 ? 1 : 0;
-    if (duskBucket !== this.lastDuskBucket) {
-      this.lastDuskBucket = duskBucket;
-      this.skyDome.geometry = duskBucket ? this.duskSkyGeo : this.daySkyGeo;
-    }
-    // Smooth warm-to-twilight sun & cloud tint
-    _col.set(mixColorHex('#ffffff', '#c7b8e6', dusk * 0.75));
-    this.cloudMat.color.copy(_col);
-    this.sunMesh.visible = dusk < 0.5;
-    this.sunMat.color.set(mixColorHex('#fff8d4', '#ffaa6e', Math.min(1, dusk * 2)));
-
-    // Gently drift instanced clouds across the valley sky
-    for (let i = 0; i < this.clouds.length; i++) {
-      const c = this.clouds[i];
-      _mat4.makeScale(c.sx, c.sy, c.sz);
-      _mat4.setPosition(
-        c.baseX + Math.sin(t * 0.03 * c.speed + i) * 6.5,
-        c.baseY,
-        c.baseZ + Math.cos(t * 0.025 * c.speed + i * 1.4) * 4.0,
-      );
-      this.cloudInst.setMatrixAt(i, _mat4);
-    }
-    this.cloudInst.instanceMatrix.needsUpdate = true;
 
     // Animate Cedar River shimmer glints
     if (this.glintMesh && this.waterTiles.length > 0) {
@@ -812,16 +631,18 @@ export class Terrain3D {
       this.glintMesh.instanceMatrix.needsUpdate = true;
     }
 
-    // Animate waterfall streaks
+    // Animate south-edge waterfall shimmer streaks
     if (this.wfGlintMesh && this.waterfallTiles.length > 0) {
       let idx = 0;
       for (let i = 0; i < this.waterfallTiles.length; i++) {
         const wt = this.waterfallTiles[i];
         for (let k = 0; k < 4; k++) {
+          const frac = (t * 1.35 + hash2(k, wt.u, 4)) % 1;
           const a = wt.u + 0.14 + k * 0.24;
-          const zFall = -0.5 - ((t * 1.6 + hash2(k, wt.u, 4)) % 1) * 3.1;
+          const zFall = -0.45 - frac * 3.9;
+          const zOut = GRID_SIZE + 0.05 + frac * 0.09;
           _mat4.makeScale(1, 1, 1);
-          _mat4.setPosition(a, zFall * Z_SCALE, GRID_SIZE + 0.04);
+          _mat4.setPosition(a, zFall * Z_SCALE, zOut);
           this.wfGlintMesh.setMatrixAt(idx++, _mat4);
         }
       }

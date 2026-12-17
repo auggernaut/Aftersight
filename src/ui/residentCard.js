@@ -15,6 +15,7 @@ export class ResidentCard {
     this.onClose = onClose || (() => {});
     this.activeResidentId = null;
     this.anchorPos = null;
+    this.highlightNewest = false;
     this.openedAt = 0;
 
     document.addEventListener('keydown', (e) => {
@@ -36,12 +37,13 @@ export class ResidentCard {
     return Boolean(this.activeResidentId && this.host && !this.host.classList.contains('hidden'));
   }
 
-  open(resident, state, anchorPos = null) {
+  open(resident, state, anchorPos = null, { highlightNewest = false } = {}) {
     if (!resident || !this.host) return;
     this.activeResidentId = resident.id;
     this.anchorPos = anchorPos ? { x: anchorPos.x, y: anchorPos.y } : null;
+    this.highlightNewest = Boolean(highlightNewest);
     this.openedAt = performance.now();
-    this.render(resident, state);
+    this.render(resident, state, { highlightNewest: this.highlightNewest });
     this.host.classList.remove('hidden');
     this.position(this.anchorPos);
   }
@@ -54,7 +56,7 @@ export class ResidentCard {
       return;
     }
     this.anchorPos = anchorPos || this.anchorPos;
-    this.render(resident, state);
+    this.render(resident, state, { highlightNewest: this.highlightNewest });
     this.position(this.anchorPos);
   }
 
@@ -62,6 +64,7 @@ export class ResidentCard {
     if (!this.activeResidentId && (!this.host || this.host.classList.contains('hidden'))) return;
     this.activeResidentId = null;
     this.anchorPos = null;
+    this.highlightNewest = false;
     if (this.host) {
       this.host.classList.add('hidden');
       this.host.innerHTML = '';
@@ -116,33 +119,11 @@ export class ResidentCard {
     this.host.dataset.layout = 'popover';
   }
 
-  render(resident) {
+  render(resident, _state, { highlightNewest = false } = {}) {
     const statusKey = resident.status || 'staying';
     const meta = STATUS_META[statusKey] || STATUS_META.staying;
     const app = getResidentAppearance(resident);
-    const recentEvents = Array.isArray(resident.history)
-      ? resident.history.slice(-3).reverse()
-      : [];
-
-    const historyHtml =
-      recentEvents.length > 0
-        ? `<ul class="resident-history">${recentEvents
-            .map((ev) => {
-              const dateStr = typeof ev.month === 'number' ? formatMonth(ev.month) : '';
-              const text = String(ev.text || '').trim();
-              return `
-                <li class="resident-event">
-                  <span class="resident-event-date">${escapeHtml(dateStr)}</span>
-                  <span class="resident-event-sep" aria-hidden="true">—</span>
-                  <span class="resident-event-text">${escapeHtml(text)}</span>
-                </li>`;
-            })
-            .join('')}</ul>`
-        : `<p class="resident-empty">${
-            statusKey === 'left'
-              ? 'Moved out of Cedar Valley.'
-              : 'Living in Cedar Valley since Mar 2026.'
-          }</p>`;
+    const historyHtml = renderResidentHistoryHtml(resident, { highlightNewest });
 
     const roleMeta = resident.placeName
       ? `${resident.job} · ${resident.placeName}`
@@ -217,6 +198,38 @@ function renderMiniWalkerAvatar(app, statusKey) {
       ${propSvg}
     </svg>
   `;
+}
+
+export function renderResidentHistoryHtml(resident, { highlightNewest = false } = {}) {
+  const statusKey = resident?.status || 'staying';
+  const recentEvents = Array.isArray(resident?.history)
+    ? resident.history.slice(-3).reverse()
+    : [];
+
+  if (recentEvents.length === 0) {
+    return `<p class="resident-empty">${
+      statusKey === 'left'
+        ? 'Moved out of Cedar Valley.'
+        : 'Living in Cedar Valley since Mar 2026.'
+    }</p>`;
+  }
+
+  return `<ul class="resident-history">${recentEvents
+    .map((ev, idx) => {
+      const isNewest = highlightNewest && idx === 0;
+      const dateStr = typeof ev.month === 'number' ? formatMonth(ev.month) : '';
+      const text = String(ev.text || '').trim();
+      const badge = isNewest
+        ? '<span class="resident-just-happened">Just happened</span>'
+        : '';
+      return `
+        <li class="resident-event${isNewest ? ' is-newest' : ''}"${isNewest ? ' data-newest="true"' : ''}>
+          ${badge}<span class="resident-event-date">${escapeHtml(dateStr)}</span>
+          <span class="resident-event-sep" aria-hidden="true">—</span>
+          <span class="resident-event-text">${escapeHtml(text)}</span>
+        </li>`;
+    })
+    .join('')}</ul>`;
 }
 
 function escapeHtml(str) {

@@ -1,10 +1,8 @@
 import {
   Box3,
-  Color,
   DirectionalLight,
   DoubleSide,
   EdgesGeometry,
-  Fog,
   Group,
   HemisphereLight,
   LineBasicMaterial,
@@ -21,9 +19,11 @@ import {
   Vector3,
   WebGLRenderer,
 } from 'three';
-import { GRID_SIZE, isRoadTile } from '../sim/town.js';
+import { GRID_SIZE } from '../sim/town.js';
+import { hash2 } from '../sim/rng.js';
 import { computeVitality, getSeason } from '../sim/state.js';
-import { Terrain3D } from './terrain3d.js';
+import { SLAB_BOTTOM_INSET, SLAB_BOTTOM_Z, Terrain3D } from './terrain3d.js';
+import { VALLEY_HORIZON_RATIO, drawBirds, paintValley } from './valley.js';
 import { Buildings3D } from './buildings3d.js';
 import { Characters3D } from './characters3d.js';
 import { Traffic3D } from './traffic3d.js';
@@ -73,7 +73,7 @@ const _padBox = new Box3();
 const _losDir = new Vector3();
 const _downDir = new Vector3(0, -1, 0);
 const _rayOrigin = new Vector3();
-const _fogColor = new Color();
+const _camFwd = new Vector3();
 
 function easeInOutCubic(t) {
   return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
@@ -110,16 +110,23 @@ export function swallowGhostClick(tapX, tapY) {
 export class TownRenderer {
   constructor(
     canvas,
-    { stageEl, onTapTile, onTapPin, onTapWalker, onTapHeadline, hasResidentNews, onFrameProject, cardHost } = {},
+    { backdropCanvas, stageEl, onTapTile, onTapPin, onTapResidentPin, onTapWalker, hasResidentNews, onFrameProject, cardHost } = {},
   ) {
     this.canvas = canvas;
+    this.backdropCanvas = backdropCanvas || document.getElementById('backdropCanvas');
+    this.backdropCtx = this.backdropCanvas ? this.backdropCanvas.getContext('2d') : null;
+    this.valleyCache = document.createElement('canvas');
+    this.backdropTopPad = 0;
+    this._backdropCacheKey = '';
+    this._lastBackdropDrawKey = '';
+    this.swoopT = 0;
     this.stageEl = stageEl || canvas;
     this.cardHost = cardHost;
     this.reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
     this.onTapTile = onTapTile || (() => {});
     this.onTapPin = onTapPin || (() => {});
+    this.onTapResidentPin = onTapResidentPin || (() => {});
     this.onTapWalker = onTapWalker || (() => {});
-    this.onTapHeadline = onTapHeadline || (() => {});
     this.hasResidentNews = hasResidentNews || (() => false);
     this.onFrameProject = onFrameProject || (() => {});
 
@@ -197,13 +204,13 @@ export class TownRenderer {
       this.glRenderer = new WebGLRenderer({
         canvas: this.canvas,
         antialias: true,
-        alpha: false,
+        alpha: true,
         powerPreference: 'high-performance',
         preserveDrawingBuffer: false,
       });
       this.glRenderer.outputColorSpace = SRGBColorSpace;
       this.glRenderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-      this.glRenderer.setClearColor('#f2dfc0', 1);
+      this.glRenderer.setClearColor(0x000000, 0);
     } catch {
       this.webglFailed = true;
       this._showWebGLFallback();
@@ -211,7 +218,6 @@ export class TownRenderer {
     }
 
     this.scene = new Scene();
-    this.scene.fog = new Fog('#f2dfc0', 48, 120);
 
     this.camera = new PerspectiveCamera(TOWN_FOV, 1, 0.05, 220);
 
@@ -416,10 +422,16 @@ export class TownRenderer {
   }
 
   renderStats() {
+    const attrs = this.glRenderer?.getContextAttributes ? this.glRenderer.getContextAttributes() : null;
     return {
       drawCalls: this.lastDrawCalls,
       triangles: this.lastTriangles,
       fps: Math.round(this.measuredFps),
+      webglAlpha: Boolean(attrs?.alpha),
+      clearAlpha: this.glRenderer ? this.glRenderer.getClearAlpha() : null,
+      swoopT: +this.swoopT.toFixed(3),
+      backdropWidth: this.backdropCanvas?.width || 0,
+      backdropHeight: this.backdropCanvas?.height || 0,
     };
   }
 
@@ -436,6 +448,7 @@ export class TownRenderer {
     }
     this.streetRig = null;
     this.cameraMode = 'town';
+    this.swoopT = 0;
     this._applyTownCamera();
   }
 
@@ -912,6 +925,7 @@ export class TownRenderer {
     if (this.reducedMotion.matches || duration <= 0) {
       this.flight = null;
       this.cameraMode = 'street';
+      this.swoopT = 1;
       this.camera.position.copy(vantage.pos);
       this.camera.fov = vantage.fov;
       this.camera.updateProjectionMatrix();
@@ -978,6 +992,7 @@ export class TownRenderer {
       this.flight = null;
       this.streetRig = null;
       this.cameraMode = 'town';
+      this.swoopT = 0;
       this._applyTownCamera();
       if (onDone) onDone();
     };
@@ -1036,8 +1051,8 @@ export class TownRenderer {
   getFitZoom() {
     const { width, height, title } = this;
     const top = width < 840 ? 80 : 112;
-    const availH = title ? height * 0.54 : Math.min(height * 0.78, (height - top) * 0.92);
-    const availW = width * (!title && width < 640 ? 1.46 : 0.97);
+    const availH = title ? height * 0.50 : width < 640 ? Math.min(height * 0.65, (height - top) * 0.78) : Math.min(height * 0.56, (height - top) * 0.69);
+    const availW = width * (!title && width < 640 ? 1.46 : 0.92);
     return Math.max(0.18, Math.min(availW / (GRID_SIZE * TILE_W), availH / (GRID_SIZE * TILE_H), 2.2));
   }
 
@@ -1187,9 +1202,162 @@ export class TownRenderer {
       this.camera.aspect = this.width / this.height;
       this.camera.updateProjectionMatrix();
     }
+    this._rebuildBackdropCache();
     if (this.cameraMode === 'town') {
       this.fitCamera();
     }
+  }
+
+  _rebuildBackdropCache() {
+    if (!this.backdropCanvas || !this.backdropCtx) return;
+    const cw = Math.max(1, Math.round(this.width * this.dpr));
+    const ch = Math.max(1, Math.round(this.height * this.dpr));
+    const cacheKey = `${cw}x${ch}x${this.dpr}`;
+    if (this._backdropCacheKey === cacheKey) return;
+    this._backdropCacheKey = cacheKey;
+    this._lastBackdropDrawKey = '';
+
+    this.backdropCanvas.width = cw;
+    this.backdropCanvas.height = ch;
+
+    this.backdropTopPad = Math.round(this.height * 0.52);
+    this.valleyCache.width = cw;
+    this.valleyCache.height = Math.max(1, Math.round((this.height + this.backdropTopPad) * this.dpr));
+    const cacheCtx = this.valleyCache.getContext('2d');
+    cacheCtx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    paintValley(cacheCtx, this.width, this.height, { topPad: this.backdropTopPad });
+  }
+
+  _drawBackdrop(dusk, hazeFactor, darkSky) {
+    const ctx = this.backdropCtx;
+    if (!ctx || !this.valleyCache.width || !this.valleyCache.height) return;
+
+    const w = this.width;
+    const h = this.height;
+    const t = this.swoopT;
+    const baseHorizonY = h * VALLEY_HORIZON_RATIO;
+
+    // Derive eye-level horizon Y continuously from the 3D camera forward direction
+    // so at street level the painted cedar ridgelines sit cleanly right at the true street horizon
+    let streetHorizonY = h * 0.56;
+    if (this.camera && t > 0.001) {
+      this.camera.getWorldDirection(_camFwd);
+      _camFwd.y = 0;
+      const horizLen = Math.hypot(_camFwd.x, _camFwd.z);
+      if (horizLen > 1e-4) {
+        _camFwd.multiplyScalar(180 / horizLen);
+        const hPt = this._projectRaw(
+          this.camera.position.x + _camFwd.x,
+          this.camera.position.y,
+          this.camera.position.z + _camFwd.z,
+        );
+        if (!hPt.behind && Number.isFinite(hPt.y)) {
+          streetHorizonY = Math.max(h * 0.48, Math.min(h * 0.84, hPt.y));
+        }
+      }
+    }
+
+    const curHorizonY = baseHorizonY + (streetHorizonY - baseHorizonY) * t;
+    const birdTick = this.reducedMotion.matches ? 0 : Math.floor(this.clock * 8);
+    const drawKey = [
+      this._backdropCacheKey,
+      Math.round(t * 200),
+      Math.round(curHorizonY * 2),
+      Math.round(this.zoom * 100),
+      Math.round(this.targetX * 40),
+      Math.round(this.targetZ * 40),
+      Math.round(dusk * 40),
+      Math.round(hazeFactor * 20),
+      darkSky ? 1 : 0,
+      birdTick,
+    ].join('|');
+    if (drawKey === this._lastBackdropDrawKey) return;
+    this._lastBackdropDrawKey = drawKey;
+    const bgScale = 1 + 0.18 * t;
+    const drawW = w * bgScale;
+    const drawH = (h + this.backdropTopPad) * bgScale;
+    const drawX = -0.5 * w * (bgScale - 1);
+    const drawY = curHorizonY - (this.backdropTopPad + baseHorizonY) * bgScale;
+
+    ctx.save();
+    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    ctx.drawImage(this.valleyCache, drawX, drawY, drawW, drawH);
+
+    // Subtle drifting birds across the sky
+    drawBirds(ctx, w, h, this.reducedMotion.matches ? 0 : this.clock, {
+      yOffset: (curHorizonY - baseHorizonY) * 0.45,
+      alpha: 1 - t * 0.35,
+    });
+
+    // Dusk wash & stars on the painted sky backdrop
+    if (dusk > 0.01) {
+      ctx.fillStyle = `rgba(38, 28, 78, ${(dusk * 0.72).toFixed(3)})`;
+      ctx.fillRect(0, 0, w, h);
+      const starCount = darkSky ? 140 : 80;
+      const starSkyH = Math.max(24, curHorizonY * (darkSky ? 0.62 : 0.46));
+      for (let i = 0; i < starCount; i++) {
+        const a = Math.min(1, dusk * (darkSky ? 0.85 : 0.62) + 0.25 * Math.cos(this.clock + i));
+        if (a <= 0.05) continue;
+        ctx.fillStyle = `rgba(255,249,200,${a.toFixed(2)})`;
+        ctx.fillRect(hash2(i, 1) * w, hash2(i, 2) * starSkyH, 1.5, 1.5);
+      }
+    }
+    if (hazeFactor > 0.25) {
+      ctx.fillStyle = `rgba(148, 134, 108, ${Math.min(0.2, (hazeFactor - 0.22) * 0.24).toFixed(3)})`;
+      ctx.fillRect(0, 0, w, h);
+    }
+
+    // Soft grounding shadow & water reflection beneath the floating 18x18 diorama island
+    const shadowFade = (1 - t) * (1 - t);
+    if (shadowFade > 0.01 && this.camera) {
+      const bi = SLAB_BOTTOM_INSET;
+      const n = GRID_SIZE;
+      const botY = SLAB_BOTTOM_Z * Z_SCALE;
+      const c0 = this._projectRaw(bi, botY, bi);
+      const c1 = this._projectRaw(n - bi, botY, bi);
+      const c2 = this._projectRaw(n - bi, botY, n - bi);
+      const c3 = this._projectRaw(bi, botY, n - bi);
+      if (!c0.behind && !c1.behind && !c2.behind && !c3.behind) {
+        const cx = (c0.x + c1.x + c2.x + c3.x) * 0.25;
+        const cy = (c0.y + c1.y + c2.y + c3.y) * 0.25;
+        const pts = [c0, c1, c2, c3];
+        const dropPx = Math.max(8, Math.min(34, 22 * this.zoom));
+        const layers = [
+          { scale: 1.09, dy: dropPx * 1.35, alpha: 0.13 },
+          { scale: 1.04, dy: dropPx * 0.9, alpha: 0.2 },
+          { scale: 0.99, dy: dropPx * 0.45, alpha: 0.28 },
+        ];
+        for (const layer of layers) {
+          ctx.fillStyle = `rgba(8, 46, 62, ${(layer.alpha * shadowFade).toFixed(3)})`;
+          ctx.beginPath();
+          for (let i = 0; i < 4; i++) {
+            const px = cx + (pts[i].x - cx) * layer.scale;
+            const py = cy + (pts[i].y - cy) * layer.scale + layer.dy;
+            if (i === 0) ctx.moveTo(px, py);
+            else ctx.lineTo(px, py);
+          }
+          ctx.closePath();
+          ctx.fill();
+        }
+
+        // Gentle aqua foam splash glow directly under the south-edge waterfall
+        const wfPt = this._projectRaw(15.5, botY - 0.12, n + 0.14);
+        if (!wfPt.behind) {
+          const rx = Math.max(10, 22 * this.zoom);
+          const ry = Math.max(4, 8 * this.zoom);
+          const grad = ctx.createRadialGradient(wfPt.x, wfPt.y + 4, 1, wfPt.x, wfPt.y + 4, rx);
+          grad.addColorStop(0, `rgba(218, 255, 255, ${(0.55 * shadowFade).toFixed(3)})`);
+          grad.addColorStop(0.55, `rgba(116, 224, 232, ${(0.22 * shadowFade).toFixed(3)})`);
+          grad.addColorStop(1, 'rgba(116, 224, 232, 0)');
+          ctx.fillStyle = grad;
+          ctx.beginPath();
+          ctx.ellipse(wfPt.x, wfPt.y + 4, rx, ry, 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+    }
+
+    ctx.restore();
   }
 
   fitCamera(animate = false) {
@@ -1199,9 +1367,19 @@ export class TownRenderer {
     const bottom = sheet ? this.cardHost?.offsetHeight || height * 0.5 : 0;
     const top = width < 840 ? 80 : 112;
     const centerX = side / 2;
-    const centerY = title ? height * 0.04 : sheet ? (top - bottom) / 2 - 4 : Math.min(36, 18 + Math.max(0, 760 - height) * 0.06);
-    const availH = title ? height * 0.54 : Math.min(height * 0.78, (height - top - bottom) * 0.92);
-    const availW = width * (!title && width < 640 ? 1.46 : 0.97) - side;
+    const centerY = title
+      ? height * 0.03
+      : sheet
+        ? (top - bottom) / 2 - 4
+        : width < 640
+          ? Math.min(24, 12 + Math.max(0, 760 - height) * 0.04)
+          : Math.min(16, 10 + Math.max(0, 760 - height) * 0.03);
+    const availH = title
+      ? height * 0.50
+      : width < 640
+        ? Math.min(height * 0.65, (height - top - bottom) * 0.78)
+        : Math.min(height * 0.56, (height - top - bottom) * 0.69);
+    const availW = width * (!title && width < 640 ? 1.46 : 0.92) - side;
     const fit = Math.min(availW / (GRID_SIZE * TILE_W), availH / (GRID_SIZE * TILE_H), 2.2);
 
     const prev = this.cameraTarget || this;
@@ -1472,8 +1650,9 @@ export class TownRenderer {
       if (this.pointers.size === 1) {
         const pinEl = e.target && typeof e.target.closest === 'function' ? e.target.closest('.map-pin') : null;
         const pinId = pinEl ? pinEl.dataset.pinId : null;
-        const hlEl = !pinEl && e.target && typeof e.target.closest === 'function' ? e.target.closest('.map-headline') : null;
-        if (!pinId) {
+        const resPinEl = !pinEl && e.target && typeof e.target.closest === 'function' ? e.target.closest('.resident-pin') : null;
+        const residentPinId = resPinEl ? resPinEl.dataset.residentId : null;
+        if (!pinId && !residentPinId) {
           this.cameraTarget = null;
         }
         this.dragStart = {
@@ -1482,7 +1661,7 @@ export class TownRenderer {
           panX: this.panX,
           panY: this.panY,
           pinId,
-          headlineHit: Boolean(hlEl),
+          residentPinId,
         };
       } else {
         this.cameraTarget = null;
@@ -1554,7 +1733,7 @@ export class TownRenderer {
         !this.movedDuringTap &&
         !this.multiTouchGesture;
       const tappedPinId = this.dragStart?.pinId || null;
-      const tappedHeadline = Boolean(this.dragStart?.headlineHit);
+      const tappedResidentPinId = this.dragStart?.residentPinId || null;
       this.pointers.delete(e.pointerId);
 
       if (this.pointers.size === 0) {
@@ -1562,7 +1741,7 @@ export class TownRenderer {
       } else if (this.pointers.size === 1) {
         this.pinchStartDist = 0;
         const [rem] = this.pointers.values();
-        this.dragStart = { x: rem.x, y: rem.y, panX: this.panX, panY: this.panY, pinId: null, headlineHit: false };
+        this.dragStart = { x: rem.x, y: rem.y, panX: this.panX, panY: this.panY, pinId: null, residentPinId: null };
         if (this.multiTouchGesture) {
           this.movedDuringTap = true;
         }
@@ -1582,9 +1761,9 @@ export class TownRenderer {
           this.onTapPin(tappedPinId);
           return;
         }
-        if (tappedHeadline) {
+        if (tappedResidentPinId) {
           swallowGhostClick(tapX, tapY);
-          this.onTapHeadline();
+          this.onTapResidentPin(tappedResidentPinId);
           return;
         }
         const rect = this.canvas.getBoundingClientRect();
@@ -1648,12 +1827,13 @@ export class TownRenderer {
     this.lastAgents = agents;
     this.lastTown = town;
 
-    // 1. Update camera rig (flight / street / town)
+    // 1. Update camera rig (flight / street / town) & continuous swoopT (0 = bird's-eye, 1 = street)
     if (this.flight) {
       const fl = this.flight;
       fl.elapsed += stepDt;
       const rawT = Math.min(1, fl.elapsed / Math.max(0.001, fl.duration));
       const e = easeInOutCubic(rawT);
+      this.swoopT = fl.dir === 'in' ? e : 1 - e;
 
       // Continuous position arc + look-at + FOV interpolation
       _v3.lerpVectors(fl.startPos, fl.endPos, e);
@@ -1679,15 +1859,18 @@ export class TownRenderer {
         if (fl.dir === 'in') {
           this.flight = null;
           this.cameraMode = 'street';
+          this.swoopT = 1;
           if (this.streetRig) {
             this.streetRig.curTarget.copy(fl.endTarget);
           }
           if (doneCb) doneCb();
         } else {
+          this.swoopT = 0;
           if (doneCb) doneCb();
         }
       }
     } else if (this.cameraMode === 'street' && this.streetRig && this.camera) {
+      this.swoopT = 1;
       this.streetClock += stepDt;
       const rig = this.streetRig;
       // Smoothly ease scroll-in zoom nudge (never exits)
@@ -1717,6 +1900,7 @@ export class TownRenderer {
       this.camera.lookAt(rig.curTarget);
       this.camera.updateMatrixWorld();
     } else {
+      this.swoopT = 0;
       // Town bird's-eye camera smoothing
       if (this.cameraTarget) {
         const k = 1 - Math.exp(-stepDt * 15);
@@ -1788,22 +1972,6 @@ export class TownRenderer {
     this.hemiLight.color.set(mixColorHex('#fffaf0', '#8d86c4', dusk));
     this.hemiLight.groundColor.set(mixColorHex('#7ca07a', '#3a455e', dusk));
 
-    const fogHex = hazeFactor > 0.3
-      ? mixColorHex('#f2dfc0', '#cfbda2', Math.min(0.6, (hazeFactor - 0.25) * 0.7))
-      : mixColorHex('#f2dfc0', '#5a5073', dusk * 0.85);
-    _fogColor.set(fogHex);
-    this.scene.fog.color.copy(_fogColor);
-    this.glRenderer.setClearColor(_fogColor, 1);
-    if (this.cameraMode === 'town') {
-      const camDist = this._distanceForZoom(this.zoom);
-      // Keep the entire 18x18 town crisp while outer valley meadows & layered pine ridges fade into warm golden haze
-      this.scene.fog.near = Math.max(28, camDist + 11);
-      this.scene.fog.far = Math.max(66, camDist + 36);
-    } else {
-      this.scene.fog.near = 24;
-      this.scene.fog.far = 82;
-    }
-
     // 4. Rebuild static terrain & buildings when town state, season, flags, or dusk lighting bucket changes
     const canopy = Boolean(state.flags.streetCanopy);
     const corpStreets = Boolean(state.flags.corpStreets);
@@ -1835,8 +2003,8 @@ export class TownRenderer {
       this.buildings3d.rebuild(town, env);
     }
 
-    // 5. Update per-frame animations (clouds, river shimmer, characters, traffic, bots, boats, drones)
-    this.terrain3d.updateAnimation(this.clock, dusk, this.reducedMotion.matches);
+    // 5. Update per-frame animations (river & waterfall shimmer, characters, traffic, bots, boats, drones)
+    this.terrain3d.updateAnimation(this.clock, this.reducedMotion.matches);
     const inStreet = this.cameraMode === 'street';
     const inTown = this.cameraMode === 'town';
     const nearStreetCam = inStreet || (this.flight?.dir === 'in' && this.flight.elapsed / Math.max(0.001, this.flight.duration) > 0.55);
@@ -1858,12 +2026,13 @@ export class TownRenderer {
     // 6. Update 3D ground highlights (only shown in town view)
     this._updateGroundEffects(town, inTown);
 
-    // 7. Render Three.js WebGL scene
+    // 7. Paint 2D valley backdrop behind transparent WebGL canvas, then render 3D diorama island
+    this._drawBackdrop(dusk, hazeFactor, darkSky);
     this.glRenderer.render(this.scene, this.camera);
     this.lastDrawCalls = this.glRenderer.info.render.calls;
     this.lastTriangles = this.glRenderer.info.render.triangles;
 
-    // 8. Project resident positions & update crisp DOM overlays (tags, news dots, pulse badges, pins, headlines)
+    // 8. Project resident positions & update crisp DOM overlays (tags, pulse badges, decision & resident pins)
     this._updateResidentProjections(agents, town);
     this._updateOverlayDOM(agents, town, inTown);
 
@@ -1941,7 +2110,7 @@ export class TownRenderer {
       const w = walkers[i];
       const rec = this.residentScreenPos.get(w.id);
       if (!rec || rec.behind) continue;
-      if (!showNameTag && !rec.hasNews) continue;
+      if (!showNameTag) continue;
 
       seen.add(w.id);
       let entry = this.walkerTagEls.get(w.id);
@@ -1951,26 +2120,17 @@ export class TownRenderer {
         wrap.dataset.residentId = w.id;
         const tag = document.createElement('span');
         tag.className = 'walker-name-tag';
-        const dot = document.createElement('span');
-        dot.className = 'walker-news-dot';
         wrap.appendChild(tag);
-        wrap.appendChild(dot);
         this.overlayLayer.appendChild(wrap);
-        entry = { wrap, tag, dot };
+        entry = { wrap, tag };
         this.walkerTagEls.set(w.id, entry);
       }
 
-      if (showNameTag) {
-        if (entry.tag.textContent !== w.name) entry.tag.textContent = w.name;
-        entry.tag.style.display = 'inline-block';
-      } else {
-        entry.tag.style.display = 'none';
-      }
-      entry.dot.style.display = rec.hasNews ? 'block' : 'none';
+      if (entry.tag.textContent !== w.name) entry.tag.textContent = w.name;
       entry.wrap.style.display = 'flex';
       entry.wrap.style.transform = `translate3d(${rec.px.toFixed(1)}px, ${(rec.hatTopY - 4).toFixed(1)}px, 0) translate(-50%, -100%)`;
 
-      rec.topY = showNameTag ? rec.hatTopY - 22 : rec.hasNews ? rec.hatTopY - 14 : rec.hatTopY;
+      rec.topY = rec.hatTopY - 22;
     }
 
     for (const [id, entry] of this.walkerTagEls.entries()) {

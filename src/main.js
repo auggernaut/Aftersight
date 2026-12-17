@@ -7,13 +7,14 @@ import { MeterPanel } from './ui/meterPanel.js';
 import { ResidentCard } from './ui/residentCard.js';
 import { StreetViewController } from './ui/streetView.js';
 import { PinLayer } from './ui/pinLayer.js';
-import { HeadlineLayer } from './ui/headlineLayer.js';
+import { ResidentPinLayer } from './ui/residentPinLayer.js';
 import { computeVitality, formatMonth } from './sim/state.js';
 import { computeCashflowBreakdown, getMeterFactors } from './sim/metrics.js';
 import { auditRoads, evolveTown } from './sim/town.js';
 import { getAmbientSummary, syncAgentCounts, syncResidentWalkers } from './sim/agents.js';
 import { getResidentAtTile, getResidentById } from './sim/residents.js';
 
+const backdropCanvas = document.getElementById('backdropCanvas');
 const canvas = document.getElementById('townCanvas');
 const mapStage = document.getElementById('mapStage');
 const titleScreen = document.getElementById('titleScreen');
@@ -27,21 +28,9 @@ let meterPanel;
 let residentCard;
 let streetView;
 let pinLayer;
-let headlineLayer;
+let residentPinLayer;
 let engine;
 let lastImpact = null;
-
-headlineLayer = new HeadlineLayer({
-  onHeadlineEnd: (item) => {
-    if (
-      item?.residentId &&
-      (!residentCard?.isOpen() || residentCard.activeResidentId !== item.residentId) &&
-      !streetView?.isResidentOpen(item.residentId)
-    ) {
-      engine?.markResidentNews(item.residentId);
-    }
-  },
-});
 
 meterPanel = new MeterPanel({
   onClose: () => {
@@ -81,22 +70,24 @@ function dismissOverlaysForStreet() {
     engine.closePin('dismiss');
   }
   hud.showLotTip(null);
-  headlineLayer.clearInspect();
   hud.menuPopover.classList.add('hidden');
 }
 
-function openStreetResident(residentOrId) {
+function openStreetResident(residentOrId, { highlightNewest = false } = {}) {
   const resident =
     typeof residentOrId === 'string'
       ? getResidentById(engine.state, residentOrId)
       : residentOrId;
   if (!resident || !streetView) return;
 
+  const hadNews = engine.hasResidentNews(resident.id);
   dismissOverlaysForStreet();
-  engine.clearResidentNews(resident.id);
+  engine.markResidentNewsRead(resident.id);
   const walker = (engine.agents?.residentWalkers || []).find((w) => w.id === resident.id);
   const walkerPos = walker ? { u: walker.u, v: walker.v } : null;
-  streetView.openResident(resident, engine.state, engine.town, walkerPos);
+  streetView.openResident(resident, engine.state, engine.town, walkerPos, {
+    highlightNewest: Boolean(highlightNewest || hadNews),
+  });
 }
 
 function openStreetBuilding(u, v) {
@@ -123,7 +114,6 @@ function toggleMeterPanel(metricKey, anchorEl = null) {
     engine.closePin('dismiss');
   }
   hud.showLotTip(null);
-  headlineLayer.clearInspect();
   hud.menuPopover.classList.add('hidden');
   engine.setMeterPanelOpen(true);
   hud.setActiveMetric(metricKey);
@@ -141,18 +131,8 @@ hud = new HudView({
     meterPanel.close();
     residentCard.close();
     engine.clearSave();
-    headlineLayer.clear();
     engine.newGame(Math.floor(Date.now() % 1000000));
     renderer.resetCamera();
-    headlineLayer.push({
-      text: 'A fresh term begins in Cedar Valley.',
-      u: 9,
-      v: 6,
-      placeName: 'Town Hall',
-      kind: 'choice',
-      source: 'choice',
-      priority: 1,
-    });
   },
 });
 
@@ -169,12 +149,18 @@ pinLayer = new PinLayer({
   onActivatePin: (pinId) => {
     residentCard.close();
     hud.showLotTip(null);
-    headlineLayer.clearInspect();
     engine.openPin(pinId);
   },
 });
 
+residentPinLayer = new ResidentPinLayer({
+  onActivateResident: (residentId) => {
+    openStreetResident(residentId);
+  },
+});
+
 renderer = new TownRenderer(canvas, {
+  backdropCanvas,
   stageEl: mapStage,
   cardHost: cardView.host,
   hasResidentNews: (id) => (engine ? engine.hasResidentNews(id) : false),
@@ -182,11 +168,10 @@ renderer = new TownRenderer(canvas, {
     meterPanel.close();
     residentCard.close();
     hud.showLotTip(null);
-    headlineLayer.clearInspect();
     engine.openPin(pinId);
   },
-  onTapHeadline: () => {
-    headlineLayer.dismissActive();
+  onTapResidentPin: (residentId) => {
+    openStreetResident(residentId);
   },
   onTapWalker: (residentId) => {
     openStreetResident(residentId);
@@ -209,7 +194,6 @@ renderer = new TownRenderer(canvas, {
     }
     if (u < 0 || v < 0) {
       hud.showLotTip(null);
-      headlineLayer.clearInspect();
       return;
     }
     const resident = getResidentAtTile(engine.state, u, v);
@@ -222,18 +206,13 @@ renderer = new TownRenderer(canvas, {
       openStreetBuilding(u, v);
       return;
     }
-    headlineLayer.clearInspect();
     hud.showLotTip(tile, cx, cy);
   },
   onFrameProject: (P, town) => {
     pinLayer.updatePositions(P, town);
-    headlineLayer.updatePositions(
-      P,
-      town,
-      cardView.host,
-      meterPanel.host,
-      residentCard.host,
+    residentPinLayer.updatePositions(
       (id) => renderer.getResidentScreenPos(id),
+      renderer.cameraMode === 'town' && !renderer.title,
     );
     const openPin = engine.getOpenPin();
     if (openPin) {
@@ -285,19 +264,8 @@ engine = new GameEngine({
   onPinExpired: (pin) => {
     renderer.spawnExpiryPuff(pin.u, pin.v, engine.agents, engine.town);
   },
-  onToast: (msg, kind) => {
-    headlineLayer.push({
-      text: msg,
-      u: 9,
-      v: 6,
-      placeName: 'Town Hall',
-      kind: kind || 'choice',
-      source: kind || 'choice',
-      priority: 1,
-    });
-  },
-  onHeadline: (headline) => {
-    headlineLayer.push(headline);
+  onResidentNewsChange: (newsIds, residents) => {
+    residentPinLayer.sync(newsIds, residents);
   },
   onSpotsChanged: (spots) => {
     renderer.focusAndPulse(spots);
@@ -340,14 +308,14 @@ function enterGame(continueSave) {
   renderer.clock = 0;
   hud.setVisible(true);
   pinLayer.setVisible(true);
-  headlineLayer.setVisible(true);
-  headlineLayer.clear();
+  residentPinLayer.setVisible(true);
   if (continueSave && engine.loadSavedGame()) {
     hud.update(engine.state, engine.speed);
   } else {
     engine.newGame(202603);
     hud.update(engine.state, engine.speed);
   }
+  residentPinLayer.sync(engine.getResidentNewsIds(), engine.state.residents);
   renderer.fitCamera(true);
 }
 
@@ -370,7 +338,7 @@ window.__AS = {
   renderer,
   hud,
   pinLayer,
-  headlineLayer,
+  residentPinLayer,
   cardView,
   meterPanel,
   residentCard,
@@ -383,15 +351,18 @@ window.__AS = {
     renderer.title = false;
     hud.setVisible(true);
     pinLayer.setVisible(true);
-    headlineLayer.setVisible(true);
-    headlineLayer.clear();
+    residentPinLayer.setVisible(true);
     lastImpact = null;
     engine.newGame(seed);
+    residentPinLayer.sync(engine.getResidentNewsIds(), engine.state.residents);
     hud.update(engine.state, engine.speed);
     renderer.resize();
   },
   fastForward: (months) => engine.fastForward(months),
   pins: () => engine.getPins(),
+  residentPins: () => residentPinLayer.getVisiblePins(),
+  triggerResidentEvent: (id = 'dale', opts = {}) => engine.triggerResidentEvent(id, opts),
+  markResidentNewsRead: (id) => engine.markResidentNewsRead(id),
   residents: () => (engine.state.residents || []).map((r) => ({ ...r, history: [...(r.history || [])] })),
   residentWalkers: () => {
     if (engine.agents && engine.town) {
@@ -484,7 +455,7 @@ window.__AS = {
       historyCount: (r.history || []).length,
     })),
     residentStats: { ...(engine.state.residentStats || {}) },
-    activeHeadline: headlineLayer.getActiveState(),
+    residentNewsIds: engine.getResidentNewsIds(),
     boats: (engine.agents.boats || []).map((b) => ({ id: b.id, kind: b.kind, u: +b.u.toFixed(2), v: +b.v.toFixed(2) })),
   }),
 };

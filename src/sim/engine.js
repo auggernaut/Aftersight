@@ -13,7 +13,6 @@ import {
   computeVitality,
   createInitialState,
   formatMonth,
-  formatPop,
   makeMeterPoint,
   recordImpactEntry,
   recordMeterSnapshot,
@@ -47,8 +46,7 @@ export class GameEngine {
     onPinOpen,
     onPinClose,
     onPinExpired,
-    onToast,
-    onHeadline,
+    onResidentNewsChange,
     onMilestone,
     onSpotsChanged,
     onImpact,
@@ -58,8 +56,7 @@ export class GameEngine {
     this.onPinOpen = onPinOpen || (() => {});
     this.onPinClose = onPinClose || (() => {});
     this.onPinExpired = onPinExpired || (() => {});
-    this.onToast = onToast || (() => {});
-    this.onHeadline = onHeadline || (() => {});
+    this.onResidentNewsChange = onResidentNewsChange || (() => {});
     this.onMilestone = onMilestone || (() => {});
     this.onSpotsChanged = onSpotsChanged || (() => {});
     this.onImpact = onImpact || (() => {});
@@ -82,21 +79,25 @@ export class GameEngine {
     this.state.monthlyNet = this.computeMonthlyCashflow(this.state);
   }
 
-  emitHeadline({ text, u = 9, v = 6, placeName = 'Town Hall', kind = 'choice', source = kind, priority = 2, residentId = null, status = '' }) {
-    if (!text) return;
-    const clean = String(text).trim().replace(/!+$/, '.');
-    if (!clean) return;
-    this.onHeadline({
-      text: clean,
-      u: Number.isFinite(u) ? u : 9,
-      v: Number.isFinite(v) ? v : 6,
-      placeName,
-      kind,
-      source,
-      priority,
-      residentId,
-      status,
-    });
+  _notifyResidentNewsChange() {
+    this.onResidentNewsChange([...this.residentNews], this.state?.residents || []);
+  }
+
+  _handleResidentEvents(events) {
+    if (!Array.isArray(events) || events.length === 0) return;
+    let changed = false;
+    for (const ev of events) {
+      if (!ev?.residentId) continue;
+      if (ev.status === 'left') {
+        if (this.residentNews.delete(ev.residentId)) changed = true;
+      } else {
+        this.residentNews.add(ev.residentId);
+        changed = true;
+      }
+    }
+    if (changed) {
+      this._notifyResidentNewsChange();
+    }
   }
 
   hasSavedGame() {
@@ -149,6 +150,7 @@ export class GameEngine {
     this.save();
     this.onPinClose('reset');
     this.onPinsChange(this.state.pins, this.openPinId, this.state);
+    this._notifyResidentNewsChange();
     this.onStateChange(this.state, this.town);
   }
 
@@ -233,6 +235,7 @@ export class GameEngine {
       this.save();
       this.onPinClose('reset');
       this.onPinsChange(this.state.pins, this.openPinId, this.state);
+      this._notifyResidentNewsChange();
       this.onStateChange(this.state, this.town);
       return true;
     } catch {
@@ -267,15 +270,52 @@ export class GameEngine {
   }
 
   markResidentNews(residentId) {
-    if (residentId) this.residentNews.add(residentId);
+    if (!residentId) return;
+    this.residentNews.add(residentId);
+    this._notifyResidentNewsChange();
+  }
+
+  markResidentNewsRead(residentId) {
+    if (!residentId) return;
+    if (this.residentNews.delete(residentId)) {
+      this._notifyResidentNewsChange();
+    }
   }
 
   clearResidentNews(residentId) {
-    if (residentId) this.residentNews.delete(residentId);
+    this.markResidentNewsRead(residentId);
   }
 
   hasResidentNews(residentId) {
     return Boolean(residentId && this.residentNews.has(residentId));
+  }
+
+  getResidentNewsIds() {
+    return [...this.residentNews];
+  }
+
+  triggerResidentEvent(residentId = 'dale', { text, situation, status, job } = {}) {
+    const res = (this.state.residents || []).find((r) => r.id === residentId);
+    if (!res || res.status === 'left') return null;
+    const headline =
+      text || `${res.name} picked up an extra morning run along Main Street after valley traffic picked up.`;
+    const line = situation || headline;
+    const events = applyResidentHooks(
+      this.state,
+      [
+        {
+          who: residentId,
+          headline,
+          line,
+          status: status || res.status,
+          job: job || res.job,
+        },
+      ],
+      { month: this.state.month, source: 'event' },
+    );
+    this._handleResidentEvents(events);
+    this.onStateChange(this.state, this.town);
+    return events[0] || null;
   }
 
   isClockPaused() {
@@ -444,21 +484,7 @@ export class GameEngine {
     if (s.history.length > 40) s.history.shift();
 
     this.onPinExpired(pin, card, { option: opt, toast });
-    if (resEvents.length > 0) {
-      for (const ev of resEvents) {
-        this.emitHeadline({ ...ev, source: 'expire' });
-      }
-    } else {
-      this.emitHeadline({
-        text: `${pin.placeName} · ${toast}`,
-        u: pin.u,
-        v: pin.v,
-        placeName: pin.placeName,
-        kind: 'expire',
-        source: 'expire',
-        priority: 2,
-      });
-    }
+    this._handleResidentEvents(resEvents);
   }
 
   advanceOneMonth() {
@@ -514,22 +540,7 @@ export class GameEngine {
         s.cardQueue.unshift(item.queueCard);
         s.nextPinMonth = Math.min(s.nextPinMonth, s.month);
       }
-      if (resEvents.length > 0) {
-        for (const ev of resEvents) {
-          this.emitHeadline({ ...ev, source: 'delayed' });
-        }
-      } else if (item.toast) {
-        const anchor = fuPin || item.origin || { u: 9, v: 6, placeName: 'Town Hall' };
-        this.emitHeadline({
-          text: item.toast,
-          u: anchor.u,
-          v: anchor.v,
-          placeName: anchor.placeName || 'Cedar Valley',
-          kind: 'delayed',
-          source: 'delayed',
-          priority: 2,
-        });
-      }
+      this._handleResidentEvents(resEvents);
     }
 
     // 1b. Expire any ignored pins whose window has passed
@@ -591,26 +602,8 @@ export class GameEngine {
 
     if (s.treasury <= -2 && !s.flags._inDeficit) {
       s.flags._inDeficit = true;
-      this.emitHeadline({
-        text: 'Town treasury slipped into deficit; municipal borrowing costs are rising.',
-        u: 9,
-        v: 6,
-        placeName: 'Town Hall',
-        kind: 'deficit',
-        source: 'deficit',
-        priority: 1,
-      });
     } else if (s.treasury >= 2 && s.flags._inDeficit) {
       delete s.flags._inDeficit;
-      this.emitHeadline({
-        text: 'Cedar Valley’s municipal treasury is back in the black.',
-        u: 9,
-        v: 6,
-        placeName: 'Town Hall',
-        kind: 'deficit',
-        source: 'deficit',
-        priority: 1,
-      });
     }
 
     const debtDepth = s.treasury < 0 ? Math.abs(s.treasury) : 0;
@@ -650,9 +643,7 @@ export class GameEngine {
 
     // 3b. Step named residents (meter thresholds, departures, newcomer move-ins)
     const driftResidentEvents = stepResidents(s, this.town);
-    for (const ev of driftResidentEvents) {
-      this.emitHeadline({ ...ev, source: 'drift' });
-    }
+    this._handleResidentEvents(driftResidentEvents);
 
     // 4. Recompute living town lots, expansion roads & agent network
     const { changedSpots } = evolveTown(this.town, s);
@@ -695,15 +686,6 @@ export class GameEngine {
       ) {
         s.highestMilestone = m.id;
         this.onMilestone(m);
-        this.emitHeadline({
-          text: `Cedar Valley passed ${formatPop(s.population)} residents, now a ${m.name}.`,
-          u: 9,
-          v: 6,
-          placeName: 'Town Hall',
-          kind: 'milestone',
-          source: 'milestone',
-          priority: 3,
-        });
       }
     }
   }
@@ -972,21 +954,7 @@ export class GameEngine {
     if (changedSpots.length > 0) {
       this.onSpotsChanged(changedSpots);
     }
-    if (resEvents.length > 0) {
-      for (const ev of resEvents) {
-        this.emitHeadline({ ...ev, source: 'choice' });
-      }
-    } else if (option.toast) {
-      this.emitHeadline({
-        text: option.toast,
-        u: pin.u,
-        v: pin.v,
-        placeName: pin.placeName,
-        kind: 'choice',
-        source: 'choice',
-        priority: 2,
-      });
-    }
+    this._handleResidentEvents(resEvents);
     this.onStateChange(s, this.town);
     return option;
   }
