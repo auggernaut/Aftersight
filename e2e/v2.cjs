@@ -144,6 +144,24 @@ const THRIVING_PICKS = {
   fu_transit_curb_jam: 'stagger_pickup_times',
   fu_makers_tool_wear: 'rotate_guild_cohorts',
   fu_pharmacy_audit: 'narrow_formulary',
+  river_hydro_compute: 'weir_hydro_closed',
+  automated_dentist_van: 'coop_mobile_clinic',
+  company_town_bundle: 'require_mixed_village',
+  self_repair_tractor_law: 'valley_right_to_repair',
+  ai_music_copyright_cafe: 'hybrid_front_back',
+  elder_youth_house_swap: 'fund_home_share_coop',
+  three_day_school_week: 'mentor_fridays',
+  valley_biotech_foundry: 'bio_geothermal_closed',
+  fu_bio_patents: 'open_seed_commons',
+  coop_inheritance_rule: 'residency_tied_shares',
+  robot_wilderness_trail: 'rewild_with_neighbors',
+  ai_hospice_companions: 'care_bots_plus_visitors',
+  regional_rail_pod_link: 'valley_rail_coop',
+  fu_rail_commuter_surge: 'resident_priority_deeds',
+  seasonal_battery_dome: 'town_iron_air_bank',
+  post_labor_craft_guild: 'open_craft_commons',
+  ai_civic_memory_library: 'valley_memory_vault',
+  next_generation_summit: 'young_builders_endowment',
 };
 
 const DECLINING_PICKS = {
@@ -233,6 +251,24 @@ const DECLINING_PICKS = {
   fu_transit_curb_jam: 'surge_curb_tolls',
   fu_makers_tool_wear: 'guild_member_dues',
   fu_pharmacy_audit: 'outsource_compounding',
+  river_hydro_compute: 'weir_river_grid',
+  automated_dentist_van: 'franchise_care_pods',
+  company_town_bundle: 'approve_private_village',
+  self_repair_tractor_law: 'leave_to_growers',
+  ai_music_copyright_cafe: 'allow_unmanned_kiosks',
+  elder_youth_house_swap: 'keep_single_family',
+  three_day_school_week: 'keep_five_day_bell',
+  valley_biotech_foundry: 'bio_river_grid_grant',
+  fu_bio_patents: 'sell_exclusive_seed',
+  coop_inheritance_rule: 'open_share_market',
+  robot_wilderness_trail: 'lease_quarry_fill',
+  ai_hospice_companions: 'ai_companion_subsidy',
+  regional_rail_pod_link: 'private_toll_pods',
+  fu_rail_commuter_surge: 'let_commuters_boom',
+  seasonal_battery_dome: 'regional_grid_lease',
+  post_labor_craft_guild: 'keep_small_club',
+  ai_civic_memory_library: 'public_regional_archive',
+  next_generation_summit: 'earn_your_way',
 };
 
 async function playYears(page, picks, targetMonths = 54, { onAfterChoice, useTouch = false } = {}) {
@@ -297,11 +333,16 @@ async function run() {
   const { CARDS, CARD_BY_ID } = await import('../src/data/cards.js');
   const { getDefaultOutcome } = await import('../src/sim/anchors.js');
   const { RESIDENT_DEFS, RESIDENT_DEF_BY_ID } = await import('../src/data/residents.js');
-  assert(CARDS.length >= 90, `Expected >=90 cards (75 base + 15+ follow-ups), got ${CARDS.length}`);
+  assert(CARDS.length >= 105, `Expected >=105 cards, got ${CARDS.length}`);
   assert(RESIDENT_DEFS.length >= 5 && RESIDENT_DEFS.length <= 6, `Expected 5-6 named residents, got ${RESIDENT_DEFS.length}`);
   const followUpParents = new Set();
   let residentHookOptions = 0;
   for (const card of CARDS) {
+    if (card.tag === 'Data Center') {
+      const combined = `${card.text} ${card.options.map((o) => `${o.label} ${o.hint || ''}`).join(' ')}`.toLowerCase();
+      assert(/cool|closed-loop|evaporative/.test(combined), `Data Center card ${card.id} must spell out cooling type`);
+      assert(/power|solar|gas|grid|hydro|geothermal/.test(combined), `Data Center card ${card.id} must spell out power source`);
+    }
     const def = getDefaultOutcome(card);
     const defTreasury = def.option ? (def.option.effects?.treasury ?? 0) : (def.effects?.treasury ?? 0);
     assert(defTreasury >= 0, `Card ${card.id} default outcome must never be blocked by affordability (got treasury=${defTreasury})`);
@@ -333,8 +374,8 @@ async function run() {
       }
     }
   }
-  assert(followUpParents.size >= 15, `Expected >=15 cards scheduling follow-up pins, got ${followUpParents.size}`);
-  assert(residentHookOptions >= 20, `Expected >=20 card options with resident hooks, got ${residentHookOptions}`);
+  assert(followUpParents.size >= 17, `Expected >=17 cards scheduling follow-up pins, got ${followUpParents.size}`);
+  assert(residentHookOptions >= 90, `Expected >=90 card options with resident hooks, got ${residentHookOptions}`);
   console.log(`Static card audit passed: ${CARDS.length} cards, ${followUpParents.size} follow-up parents, ${residentHookOptions} resident-hook options, 0 free-win options.`);
 
   const { server, url } = await startStaticServer(DIST_DIR);
