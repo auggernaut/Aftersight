@@ -12,6 +12,9 @@ export class CardView {
   constructor({ onChoose, onDismiss }) {
     this.host = document.getElementById('cardHost');
     this.leaderSvg = document.getElementById('pinLeader');
+    if (this.leaderSvg) {
+      this.leaderSvg.setAttribute('preserveAspectRatio', 'none');
+    }
     this.leaderGlow = this.leaderSvg?.querySelector('.leader-glow');
     this.leaderLine = this.leaderSvg?.querySelector('.leader-line');
     this.leaderDot = this.leaderSvg?.querySelector('.leader-dot');
@@ -141,6 +144,10 @@ export class CardView {
     this.host.dataset.side = side;
   }
 
+  hideLeader() {
+    this.leaderSvg?.classList.add('hidden');
+  }
+
   updateLeader(pinX, pinY, kind = 'request') {
     if (!this.leaderSvg || this.host.classList.contains('hidden') || pinX == null || pinY == null) {
       this.leaderSvg?.classList.add('hidden');
@@ -153,9 +160,30 @@ export class CardView {
       return;
     }
 
-    const rect = card.getBoundingClientRect();
-    const vw = window.innerWidth;
-    const vh = window.innerHeight;
+    const vw = this.leaderSvg.clientWidth || window.innerWidth;
+    const vh = this.leaderSvg.clientHeight || window.innerHeight;
+    if (
+      vw <= 0 ||
+      vh <= 0 ||
+      !Number.isFinite(pinX) ||
+      !Number.isFinite(pinY) ||
+      pinX < 0 ||
+      pinX > vw ||
+      pinY < 0 ||
+      pinY > vh
+    ) {
+      this.leaderSvg.classList.add('hidden');
+      return;
+    }
+
+    const svgRect = this.leaderSvg.getBoundingClientRect();
+    const rawRect = card.getBoundingClientRect();
+    const rect = {
+      left: rawRect.left - svgRect.left,
+      right: rawRect.right - svgRect.left,
+      top: rawRect.top - svgRect.top,
+      bottom: rawRect.bottom - svgRect.top,
+    };
     this.leaderSvg.setAttribute('viewBox', `0 0 ${vw} ${vh}`);
 
     let sx;

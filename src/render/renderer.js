@@ -2023,11 +2023,37 @@ export class TownRenderer {
     }
   }
 
+  _syncLayoutSize() {
+    const w =
+      this.stageEl?.clientWidth ||
+      this.canvas.clientWidth ||
+      this.canvas.getBoundingClientRect().width;
+    const h =
+      this.stageEl?.clientHeight ||
+      this.canvas.clientHeight ||
+      this.canvas.getBoundingClientRect().height;
+    const nextDpr = Math.min(window.devicePixelRatio || 1, 2);
+    if (
+      w > 0 &&
+      h > 0 &&
+      (Math.abs(w - this.width) >= 1 || Math.abs(h - this.height) >= 1 || nextDpr !== this.dpr)
+    ) {
+      this.resize();
+    }
+  }
+
   resize() {
-    const rect = this.canvas.getBoundingClientRect();
+    const w =
+      this.stageEl?.clientWidth ||
+      this.canvas.clientWidth ||
+      this.canvas.getBoundingClientRect().width;
+    const h =
+      this.stageEl?.clientHeight ||
+      this.canvas.clientHeight ||
+      this.canvas.getBoundingClientRect().height;
     this.dpr = Math.min(window.devicePixelRatio || 1, 2);
-    this.width = Math.max(1, rect.width);
-    this.height = Math.max(1, rect.height);
+    this.width = Math.max(1, w);
+    this.height = Math.max(1, h);
     if (this.glRenderer && this.camera) {
       this.glRenderer.setPixelRatio(this.dpr);
       this.glRenderer.setSize(this.width, this.height, false);
@@ -2506,6 +2532,13 @@ export class TownRenderer {
     };
 
     window.addEventListener('resize', () => this.resize());
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener('resize', () => this._syncLayoutSize());
+    }
+    if (typeof ResizeObserver !== 'undefined' && el) {
+      this._resizeObserver = new ResizeObserver(() => this._syncLayoutSize());
+      this._resizeObserver.observe(el);
+    }
     window.addEventListener('blur', () => {
       this.pointers.clear();
       resetGestureState();
@@ -3108,7 +3141,8 @@ export class TownRenderer {
     this.lastDrawCalls = this.glRenderer.info.render.calls;
     this.lastTriangles = this.glRenderer.info.render.triangles;
 
-    // 8. Project resident positions & update crisp DOM overlays (tags, pulse badges, decision & resident pins)
+    // 8. Keep projection size synced with stage layout, then project resident & pin overlays
+    this._syncLayoutSize();
     this._updateResidentProjections(agents, town);
     this._updateOverlayDOM(agents, town, inTown);
 

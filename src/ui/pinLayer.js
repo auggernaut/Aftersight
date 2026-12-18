@@ -49,13 +49,41 @@ export class PinLayer {
 
     this.tetherSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
     this.tetherSvg.setAttribute('class', 'pin-tethers');
+    this.tetherSvg.setAttribute('preserveAspectRatio', 'none');
     this.tetherSvg.setAttribute('aria-hidden', 'true');
     this.host.appendChild(this.tetherSvg);
     this.hadTethers = false;
   }
 
+  _clearTethers() {
+    if (this.hadTethers || this.tetherSvg.childNodes.length > 0) {
+      this.tetherSvg.innerHTML = '';
+      this.hadTethers = false;
+    }
+  }
+
+  _isElementVisible(el) {
+    if (!el || !el.isConnected) return false;
+    if (
+      el.classList.contains('hidden') ||
+      el.classList.contains('pin-obscured') ||
+      el.classList.contains('offscreen')
+    ) {
+      return false;
+    }
+    if (el.offsetWidth <= 0 || el.offsetHeight <= 0) return false;
+    const cs = getComputedStyle(el);
+    if (cs.display === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity) <= 0.01) {
+      return false;
+    }
+    return true;
+  }
+
   setVisible(visible) {
     this.host.classList.toggle('hidden', !visible);
+    if (!visible) {
+      this._clearTethers();
+    }
   }
 
   sync(pins, openPinId, state) {
@@ -72,9 +100,8 @@ export class PinLayer {
       }
     }
 
-    if (!this.pins.length && this.hadTethers) {
-      this.tetherSvg.innerHTML = '';
-      this.hadTethers = false;
+    if (!this.pins.length) {
+      this._clearTethers();
     }
 
     for (const pin of this.pins) {
@@ -141,10 +168,10 @@ export class PinLayer {
     const safeTop = isMobile ? 104 : 128;
     const safeBottom = vh - (isMobile ? 32 : 36);
 
-    // Avoid overlapping the bottom-right camera pill (audio / + / - / fit)
+    // Avoid overlapping the bottom-right camera pill (audio / rotate / + / - / fit)
     const camZone = isMobile
-      ? { left: vw - 208, top: vh - 82 }
-      : { left: vw - 92, top: vh - 226 };
+      ? { left: Math.max(safeLeft + 48, vw - 232), top: vh - 82 }
+      : { left: Math.max(safeLeft + 48, vw - 92), top: vh - 252 };
 
     return { safeLeft, safeRight, safeTop, safeBottom, camZone };
   }
@@ -167,17 +194,20 @@ export class PinLayer {
     return { x: cx, y: cy };
   }
 
-  updatePositions(project, town) {
-    if (!this.pins.length || this.host.classList.contains('hidden')) {
-      if (this.hadTethers) {
-        this.tetherSvg.innerHTML = '';
-        this.hadTethers = false;
-      }
+  updatePositions(project, town, showPins = true) {
+    if (!showPins || !this.pins.length || !this.host || !this.host.isConnected || this.host.classList.contains('hidden')) {
+      this._clearTethers();
       return;
     }
 
-    const vw = window.innerWidth;
-    const vh = window.innerHeight;
+    // Use the pin layer's own CSS layout dimensions so pin transforms and tether SVG share one coordinate space
+    const vw = this.host.clientWidth;
+    const vh = this.host.clientHeight;
+    if (vw <= 0 || vh <= 0) {
+      this._clearTethers();
+      return;
+    }
+
     const layout = this.getSafeLayout(vw, vh);
     const { safeLeft, safeRight, safeTop, safeBottom, camZone } = layout;
     const midX = (safeLeft + safeRight) / 2;
@@ -193,26 +223,35 @@ export class PinLayer {
       const tile = town?.get(pin.u, pin.v);
       const elev = tile ? tile.elev : 0;
       const heightOffset = tile?.lot && tile.lot.level > 0 ? Math.min(2.4, 0.75 + tile.lot.level * 0.45) : 0.4;
-      const [ax, ay] = project(pin.u + 0.5, pin.v + 0.5, elev + heightOffset);
+      const [rawAx, rawAy] = project(pin.u + 0.5, pin.v + 0.5, elev + heightOffset);
+      const validProj = Number.isFinite(rawAx) && Number.isFinite(rawAy) && rawAx > -9000 && rawAy > -9000;
+      const ax = validProj ? rawAx : -9999;
+      const ay = validProj ? rawAy : -9999;
       const rawCx = ax;
       const rawCy = ay - PIN_CENTER_Y_OFFSET;
       const isOpen = pin.id === this.openPinId;
 
       const outOfSafe =
+        !validProj ||
         rawCx < safeLeft ||
         rawCx > safeRight ||
         rawCy < safeTop ||
         rawCy > safeBottom;
-      const inCamZone = !hasOpen && rawCx > camZone.left && rawCy > camZone.top;
+      const inCamZone = validProj && !hasOpen && rawCx > camZone.left && rawCy > camZone.top;
 
       let cx = rawCx;
       let cy = rawCy;
       let offscreen = false;
       let hiddenBehindCard = false;
 
-      if (isOpen) {
-        // Active open pin stays anchored cleanly on its highlighted tile
+      if (!validProj) {
+        hiddenBehindCard = true;
+      } else if (isOpen) {
+        // Active open pin stays anchored cleanly on its highlighted tile; hide if panned completely off-screen
         offscreen = false;
+        if (rawCx < -24 || rawCx > vw + 24 || rawCy < -24 || rawCy > vh + 24) {
+          hiddenBehindCard = true;
+        }
       } else if (hasOpen) {
         // When another card is open, hide off-screen indicators so the sheet stays uncluttered
         if (rawCx < -24 || rawCx > vw + 24 || rawCy < -24 || rawCy > vh + 24) {
@@ -303,9 +342,15 @@ export class PinLayer {
       }
     }
 
-    // Apply transforms, off-screen pointer angles, and subtle callout tethers for nudged pins
+    // Apply transforms, off-screen pointer angles, and subtle callout tethers for nudged visible pins
     const tethers = [];
     for (const n of nodes) {
+      if (hasOpen && !n.locked && !n.hiddenBehindCard) {
+        if (n.cx < -16 || n.cx > vw + 16 || n.cy < -16 || n.cy > vh + 16) {
+          n.hiddenBehindCard = true;
+        }
+      }
+
       n.el.classList.toggle('offscreen', n.offscreen);
       n.el.classList.toggle('pin-obscured', n.hiddenBehindCard);
       n.el.dataset.offscreen = n.offscreen ? 'true' : 'false';
@@ -327,7 +372,9 @@ export class PinLayer {
         this.screenPositions.set(n.pin.id, { x: tipX, y: tipY, ax: n.ax, ay: n.ay, offscreen: false });
 
         const shift = Math.hypot(tipX - n.ax, tipY - n.ay);
-        if (!n.locked && shift > TETHER_MIN_PX) {
+        const anchorOnScreen = n.ax >= 0 && n.ax <= vw && n.ay >= 0 && n.ay <= vh;
+        const pinOnScreen = tipX >= 0 && tipX <= vw && tipY >= 0 && tipY <= vh;
+        if (!n.locked && shift > TETHER_MIN_PX && anchorOnScreen && pinOnScreen && this._isElementVisible(n.el)) {
           const color = KIND_COLORS[n.pin.kind] || KIND_COLORS.request;
           tethers.push(
             `<line class="tether-glow" x1="${tipX.toFixed(1)}" y1="${(tipY - 2).toFixed(1)}" x2="${n.ax.toFixed(1)}" y2="${n.ay.toFixed(1)}"/>` +
@@ -339,12 +386,16 @@ export class PinLayer {
     }
 
     if (tethers.length > 0) {
+      const hostCs = getComputedStyle(this.host);
+      if (hostCs.display === 'none' || hostCs.visibility === 'hidden' || parseFloat(hostCs.opacity) <= 0.01) {
+        this._clearTethers();
+        return;
+      }
       this.tetherSvg.setAttribute('viewBox', `0 0 ${vw} ${vh}`);
       this.tetherSvg.innerHTML = tethers.join('');
       this.hadTethers = true;
-    } else if (this.hadTethers) {
-      this.tetherSvg.innerHTML = '';
-      this.hadTethers = false;
+    } else {
+      this._clearTethers();
     }
   }
 

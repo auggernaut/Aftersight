@@ -993,7 +993,7 @@ async function verifyRotationAndStreetNav(page, { useTouch = false, label = 'des
 
   // 9. Click/tap another visible building in Street View -> switches #streetInfo building card and stays in Street View
   const findOtherBuilding = () =>
-    page.evaluate(() => {
+    page.evaluate((isTouch) => {
       const r = window.__AS.renderer;
       const curState = window.__AS.streetState();
       const w = window.innerWidth;
@@ -1007,7 +1007,7 @@ async function verifyRotationAndStreetNav(page, { useTouch = false, label = 'des
           const sx = Math.round(w * fx);
           const sy = Math.round(h * fy);
           if (inRect(infoRect, sx, sy) || inRect(backRect, sx, sy)) continue;
-          const hit = r.pickStreetTarget(sx, sy);
+          const hit = r.pickStreetTarget(sx, sy, { pointerType: isTouch ? 'touch' : 'mouse' });
           if (hit && hit.kind === 'building' && (hit.u !== curState.u || hit.v !== curState.v)) {
             const tile = window.__AS.engine.town.get(hit.u, hit.v);
             if (tile?.lot?.label) {
@@ -1017,7 +1017,7 @@ async function verifyRotationAndStreetNav(page, { useTouch = false, label = 'des
         }
       }
       return null;
-    });
+    }, useTouch);
 
   let otherBldg = await findOtherBuilding();
   for (let turn = 0; !otherBldg && turn < 6; turn++) {
@@ -1127,6 +1127,391 @@ async function verifyRotationAndStreetNav(page, { useTouch = false, label = 'des
   // Restore clean default fit before returning
   await page.evaluate(() => window.__AS.renderer.resetCamera({ instant: true }));
   console.log(`${label} 360° map rotation & Street View exploration checks passed.`);
+}
+
+async function verifyIosSafariZoomAndPinIntegrity(page) {
+  await page.setViewportSize({ width: 390, height: 664 });
+  await page.evaluate(() => {
+    window.__AS.startNew(202603);
+    window.__AS.setDaylight(true);
+    window.__AS.renderer.resetCamera({ instant: true });
+  });
+  await page.waitForTimeout(160);
+
+  // 1. iOS Safari gesturestart/gesturechange/gestureend & multi-touch touchmove/touchstart prevention
+  const zoomGuard = await page.evaluate(() => {
+    const gStart = new Event('gesturestart', { bubbles: true, cancelable: true });
+    document.dispatchEvent(gStart);
+    const gChange = new Event('gesturechange', { bubbles: true, cancelable: true });
+    document.dispatchEvent(gChange);
+    const gEnd = new Event('gestureend', { bubbles: true, cancelable: true });
+    document.dispatchEvent(gEnd);
+
+    const makeMultiTouchEvent = (type) => {
+      try {
+        if (typeof Touch === 'function' && typeof TouchEvent === 'function') {
+          const t0 = new Touch({ identifier: 1, target: document.body, clientX: 120, clientY: 260 });
+          const t1 = new Touch({ identifier: 2, target: document.body, clientX: 250, clientY: 380 });
+          return new TouchEvent(type, {
+            bubbles: true,
+            cancelable: true,
+            touches: [t0, t1],
+            targetTouches: [t0, t1],
+            changedTouches: [t0, t1],
+          });
+        }
+      } catch {
+        // Fall back to synthetic cancelable Event with 2 touches
+      }
+      const ev = new Event(type, { bubbles: true, cancelable: true });
+      Object.defineProperty(ev, 'touches', {
+        value: [
+          { identifier: 1, clientX: 120, clientY: 260 },
+          { identifier: 2, clientX: 250, clientY: 380 },
+        ],
+      });
+      return ev;
+    };
+
+    const ts2 = makeMultiTouchEvent('touchstart');
+    document.dispatchEvent(ts2);
+    const tm2 = makeMultiTouchEvent('touchmove');
+    document.dispatchEvent(tm2);
+
+    // Single-touch touchmove must NOT be cancelled globally (keeps scrollable panels scrollable)
+    const tm1 = new Event('touchmove', { bubbles: true, cancelable: true });
+    Object.defineProperty(tm1, 'touches', {
+      value: [{ identifier: 1, clientX: 180, clientY: 320 }],
+    });
+    document.dispatchEvent(tm1);
+
+    const htmlStyle = getComputedStyle(document.documentElement);
+    const bodyStyle = getComputedStyle(document.body);
+    const stageStyle = getComputedStyle(document.getElementById('mapStage'));
+    return {
+      gestureStartPrevented: gStart.defaultPrevented,
+      gestureChangePrevented: gChange.defaultPrevented,
+      gestureEndPrevented: gEnd.defaultPrevented,
+      multiTouchStartPrevented: ts2.defaultPrevented,
+      multiTouchMovePrevented: tm2.defaultPrevented,
+      singleTouchMovePrevented: tm1.defaultPrevented,
+      htmlTouchAction: htmlStyle.touchAction,
+      bodyPosition: bodyStyle.position,
+      bodyOverscroll: bodyStyle.overscrollBehavior,
+      stageTouchAction: stageStyle.touchAction,
+    };
+  });
+  assert.strictEqual(zoomGuard.gestureStartPrevented, true, `gesturestart must be prevented: ${JSON.stringify(zoomGuard)}`);
+  assert.strictEqual(zoomGuard.gestureChangePrevented, true, `gesturechange must be prevented: ${JSON.stringify(zoomGuard)}`);
+  assert.strictEqual(zoomGuard.gestureEndPrevented, true, `gestureend must be prevented: ${JSON.stringify(zoomGuard)}`);
+  assert.strictEqual(zoomGuard.multiTouchStartPrevented, true, `2-finger touchstart must be prevented: ${JSON.stringify(zoomGuard)}`);
+  assert.strictEqual(zoomGuard.multiTouchMovePrevented, true, `2-finger touchmove must be prevented: ${JSON.stringify(zoomGuard)}`);
+  assert.strictEqual(zoomGuard.singleTouchMovePrevented, false, `1-finger touchmove should remain unblocked for scrollable panels: ${JSON.stringify(zoomGuard)}`);
+  assert.strictEqual(zoomGuard.bodyPosition, 'fixed', `body must be position:fixed to prevent Safari scroll/rubber-band: ${JSON.stringify(zoomGuard)}`);
+
+  // Verify map two-finger pinch-to-zoom still works via pointer events despite multi-touch touchmove preventDefault
+  const zoomBeforePinch = await page.evaluate(() => window.__AS.cameraState().zoom);
+  const pinchCdp = await page.context().newCDPSession(page);
+  await pinchCdp.send('Input.dispatchTouchEvent', {
+    type: 'touchStart',
+    touchPoints: [
+      { x: 155, y: 330, id: 41 },
+      { x: 235, y: 330, id: 42 },
+    ],
+  });
+  for (let s = 1; s <= 6; s++) {
+    await pinchCdp.send('Input.dispatchTouchEvent', {
+      type: 'touchMove',
+      touchPoints: [
+        { x: 155 - s * 10, y: 330, id: 41 },
+        { x: 235 + s * 10, y: 330, id: 42 },
+      ],
+    });
+  }
+  await pinchCdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await pinchCdp.detach();
+  await page.waitForTimeout(80);
+  const zoomAfterPinch = await page.evaluate(() => window.__AS.cameraState().zoom);
+  assert(
+    zoomAfterPinch > zoomBeforePinch * 1.18,
+    `Map two-finger pinch-to-zoom must still zoom in (${zoomBeforePinch.toFixed(3)} -> ${zoomAfterPinch.toFixed(3)})`,
+  );
+
+  // 2. #camera pill fits inside 375px and 390px wide portrait viewports with >= 6px right margin & within bottom safe area
+  for (const vp of [
+    { width: 375, height: 667, shot: 'iosfix-phone-375.png' },
+    { width: 390, height: 664, shot: 'iosfix-phone-390.png' },
+  ]) {
+    await page.setViewportSize({ width: vp.width, height: vp.height });
+    await page.evaluate(() => {
+      window.__AS.startNew(202603);
+      window.__AS.setDaylight(true);
+      window.__AS.renderer.resetCamera({ instant: true });
+      window.__AS.spawnPin('tax_waiver_squeeze');
+      window.__AS.spawnPin('bond_crunch');
+    });
+    await page.waitForTimeout(180);
+    const camFit = await page.evaluate(() => {
+      const cam = document.getElementById('camera');
+      const r = cam.getBoundingClientRect();
+      const btns = [...cam.querySelectorAll('button')].map((b) => {
+        const br = b.getBoundingClientRect();
+        return { id: b.id, left: br.left, right: br.right, top: br.top, bottom: br.bottom, w: br.width, h: br.height };
+      });
+      return {
+        vw: window.innerWidth,
+        vh: window.innerHeight,
+        left: r.left,
+        right: r.right,
+        top: r.top,
+        bottom: r.bottom,
+        width: r.width,
+        height: r.height,
+        rightMargin: window.innerWidth - r.right,
+        bottomMargin: window.innerHeight - r.bottom,
+        overflowX: document.documentElement.scrollWidth > window.innerWidth,
+        btns,
+      };
+    });
+    assert.strictEqual(camFit.btns.length, 5, `#camera must contain all 5 buttons at ${vp.width}px: ${JSON.stringify(camFit)}`);
+    assert(!camFit.overflowX, `No horizontal overflow at ${vp.width}px: ${JSON.stringify(camFit)}`);
+    assert(
+      camFit.left >= 6 && camFit.rightMargin >= 6 && camFit.top >= 0 && camFit.bottomMargin >= 6,
+      `#camera must fit inside ${vp.width}x${vp.height} with >=6px right & bottom margin: ${JSON.stringify(camFit)}`,
+    );
+    for (const b of camFit.btns) {
+      assert(
+        b.left >= camFit.left - 0.5 && b.right <= camFit.right + 0.5 && b.top >= camFit.top - 0.5 && b.bottom <= camFit.bottom + 0.5,
+        `#camera button ${b.id} must sit inside pill at ${vp.width}px: ${JSON.stringify({ b, camFit })}`,
+      );
+    }
+    await saveShot(page, vp.shot);
+  }
+
+  // 3. Coordinate-space lock & hidden-pin tether guard (regression test for iOS visualViewport viewBox mismatch)
+  await page.setViewportSize({ width: 390, height: 664 });
+  await page.evaluate(() => {
+    window.__AS.startNew(202603);
+    window.__AS.setDaylight(true);
+    window.__AS.renderer.resetCamera({ instant: true });
+    window.__AS.spawnPin('tax_waiver_squeeze');
+    window.__AS.spawnPin('bond_crunch');
+    window.__AS.triggerResidentEvent('dale');
+  });
+  await page.waitForTimeout(200);
+
+  const mismatchGuard = await page.evaluate(async () => {
+    const origW = Object.getOwnPropertyDescriptor(window, 'innerWidth');
+    const origH = Object.getOwnPropertyDescriptor(window, 'innerHeight');
+    try {
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: 244 });
+      Object.defineProperty(window, 'innerHeight', { configurable: true, value: 415 });
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      const host = document.getElementById('pinLayer');
+      const svg = host.querySelector('.pin-tethers');
+      const viewBox = svg.getAttribute('viewBox');
+      const hostW = host.clientWidth;
+      const hostH = host.clientHeight;
+
+      // Also verify hiding all .map-pin elements clears every tether on next frame
+      const pinEls = [...host.querySelectorAll('.map-pin')];
+      for (const el of pinEls) el.style.opacity = '0';
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      const tethersWhenPinsHidden = svg.querySelectorAll('.tether-line, .tether-dot').length;
+      for (const el of pinEls) el.style.opacity = '';
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      return { viewBox, expectedViewBox: `0 0 ${hostW} ${hostH}`, tethersWhenPinsHidden };
+    } finally {
+      if (origW) Object.defineProperty(window, 'innerWidth', origW);
+      if (origH) Object.defineProperty(window, 'innerHeight', origH);
+    }
+  });
+  assert.strictEqual(
+    mismatchGuard.viewBox,
+    mismatchGuard.expectedViewBox,
+    `tetherSvg viewBox must track #pinLayer layout size even if window.innerWidth diverges: ${JSON.stringify(mismatchGuard)}`,
+  );
+  assert.strictEqual(
+    mismatchGuard.tethersWhenPinsHidden,
+    0,
+    `No tether lines or dots may render when their .map-pin elements have opacity 0: ${JSON.stringify(mismatchGuard)}`,
+  );
+
+  // 4. Every visible on-screen pin, resident pin, tether line, and tether dot must project inside the
+  // floating island's screen bounding box after rotating 90/180/270 deg and zooming in.
+  // Intentional off-screen edge indicators (.map-pin[data-offscreen="true"]) are verified separately:
+  // they must dock cleanly at viewport edges with zero tethers drawn for them.
+  const rotAnglesDeg = [90, 180, 270];
+  for (const deg of rotAnglesDeg) {
+    for (const zoomed of [false, true]) {
+      await page.evaluate(
+        ({ degVal, doZoom }) => {
+          const r = window.__AS.renderer;
+          r.resetCamera({ instant: true });
+          r.setYaw(Math.PI / 4 + (degVal * Math.PI) / 180, { preserveTarget: false });
+          if (doZoom) {
+            r.zoomBy(1.75, r.width * 0.5, r.height * 0.5);
+          }
+        },
+        { degVal: deg, doZoom: zoomed },
+      );
+      await page.waitForTimeout(160);
+
+      const check = await page.evaluate(() => {
+        const r = window.__AS.renderer;
+        const bounds = r._measureDioramaBounds(r.zoom, r.panX + r.nudgeX, r.panY + r.nudgeY, r.cameraYaw);
+        const host = document.getElementById('pinLayer');
+        const hostW = host.clientWidth;
+        const hostH = host.clientHeight;
+        const hostRect = host.getBoundingClientRect();
+        const svg = host.querySelector('.pin-tethers');
+        const viewBox = svg ? svg.getAttribute('viewBox') : null;
+
+        // Visible portion of island bounds in screen space, plus margin for pins floating above roofs & nudged by collision
+        const visMinX = Math.max(0, bounds.minX);
+        const visMaxX = Math.min(hostW, bounds.maxX);
+        const visMinY = Math.max(0, bounds.minY);
+        const visMaxY = Math.min(hostH, bounds.maxY);
+
+        const padX = 62;
+        const padTop = 96;
+        const padBottom = 56;
+        const dotPadX = 28;
+        const dotPadTop = 58;
+        const dotPadBottom = 28;
+
+        const inIsland = (x, y, px, pt, pb) =>
+          x >= bounds.minX - px && x <= bounds.maxX + px && y >= bounds.minY - pt && y <= bounds.maxY + pb;
+
+        const visibleOnScreenPins = [];
+        const offscreenEdgePins = [];
+        for (const el of document.querySelectorAll('.map-pin')) {
+          const cs = getComputedStyle(el);
+          if (cs.display === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity) <= 0.01) continue;
+          const rect = el.getBoundingClientRect();
+          const cx = rect.left + rect.width * 0.5 - hostRect.left;
+          const cy = rect.top + rect.height * 0.5 - hostRect.top;
+          const tipY = rect.top + rect.height * 0.86 - hostRect.top;
+          if (el.dataset.offscreen === 'true') {
+            offscreenEdgePins.push({ cardId: el.dataset.cardId, cx, cy, left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom });
+          } else {
+            visibleOnScreenPins.push({
+              cardId: el.dataset.cardId,
+              cx,
+              cy,
+              tipX: cx,
+              tipY,
+              inIsland: inIsland(cx, tipY, padX, padTop, padBottom),
+            });
+          }
+        }
+
+        const visibleResidentPins = [];
+        for (const el of document.querySelectorAll('.resident-pin')) {
+          const cs = getComputedStyle(el);
+          if (cs.display === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity) <= 0.01) continue;
+          const rect = el.getBoundingClientRect();
+          const cx = rect.left + rect.width * 0.5 - hostRect.left;
+          const tipY = rect.top + rect.height * 0.92 - hostRect.top;
+          visibleResidentPins.push({
+            residentId: el.dataset.residentId,
+            cx,
+            tipY,
+            inIsland: inIsland(cx, tipY, 36, 68, 36),
+          });
+        }
+
+        const tetherLines = [...(svg?.querySelectorAll('.tether-line') || [])].map((line) => {
+          const x1 = parseFloat(line.getAttribute('x1'));
+          const y1 = parseFloat(line.getAttribute('y1'));
+          const x2 = parseFloat(line.getAttribute('x2'));
+          const y2 = parseFloat(line.getAttribute('y2'));
+          const nearestPinDist = visibleOnScreenPins.reduce(
+            (best, p) => Math.min(best, Math.hypot(p.tipX - x1, p.tipY - 2 - y1)),
+            Infinity,
+          );
+          return {
+            x1,
+            y1,
+            x2,
+            y2,
+            nearestPinDist,
+            pinEndInIsland: inIsland(x1, y1, padX, padTop, padBottom),
+            anchorInIsland: inIsland(x2, y2, dotPadX, dotPadTop, dotPadBottom),
+          };
+        });
+
+        const tetherDots = [...(svg?.querySelectorAll('.tether-dot') || [])].map((dot) => {
+          const cx = parseFloat(dot.getAttribute('cx'));
+          const cy = parseFloat(dot.getAttribute('cy'));
+          return {
+            cx,
+            cy,
+            inIsland: inIsland(cx, cy, dotPadX, dotPadTop, dotPadBottom),
+          };
+        });
+
+        return {
+          hostW,
+          hostH,
+          viewBox,
+          bounds: {
+            minX: +bounds.minX.toFixed(1),
+            maxX: +bounds.maxX.toFixed(1),
+            minY: +bounds.minY.toFixed(1),
+            maxY: +bounds.maxY.toFixed(1),
+          },
+          visBounds: { minX: visMinX, maxX: visMaxX, minY: visMinY, maxY: visMaxY },
+          visibleOnScreenPins,
+          offscreenEdgePins,
+          visibleResidentPins,
+          tetherLines,
+          tetherDots,
+        };
+      });
+
+      const tag = `phone rot=${deg}deg ${zoomed ? 'zoomed' : 'fit'}`;
+      if (check.tetherLines.length > 0 || check.tetherDots.length > 0) {
+        assert.strictEqual(
+          check.viewBox,
+          `0 0 ${check.hostW} ${check.hostH}`,
+          `${tag}: tether SVG viewBox must match #pinLayer size: ${JSON.stringify(check)}`,
+        );
+      }
+      for (const p of check.visibleOnScreenPins) {
+        assert(p.inIsland, `${tag}: on-screen pin ${p.cardId} drifted outside island bounds: ${JSON.stringify({ p, bounds: check.bounds })}`);
+      }
+      for (const ep of check.offscreenEdgePins) {
+        assert(
+          ep.left >= 0 && ep.right <= check.hostW + 0.5 && ep.top >= 70 && ep.bottom <= check.hostH + 0.5,
+          `${tag}: off-screen edge indicator ${ep.cardId} must stay docked inside viewport: ${JSON.stringify(ep)}`,
+        );
+      }
+      for (const rp of check.visibleResidentPins) {
+        assert(rp.inIsland, `${tag}: resident pin ${rp.residentId} drifted outside island bounds: ${JSON.stringify({ rp, bounds: check.bounds })}`);
+      }
+      for (const tl of check.tetherLines) {
+        assert(
+          tl.nearestPinDist <= 5,
+          `${tag}: tether pin end must attach directly to a visible on-screen .map-pin (dist=${tl.nearestPinDist.toFixed(1)}px): ${JSON.stringify(tl)}`,
+        );
+        assert(
+          tl.pinEndInIsland && tl.anchorInIsland,
+          `${tag}: tether line drifted outside island bounds: ${JSON.stringify({ tl, bounds: check.bounds })}`,
+        );
+      }
+      for (const td of check.tetherDots) {
+        assert(
+          td.inIsland,
+          `${tag}: tether dot drifted outside island bounds: ${JSON.stringify({ td, bounds: check.bounds })}`,
+        );
+      }
+
+      if (zoomed) {
+        await saveShot(page, `iosfix-phone-rot${deg}-zoomed.png`);
+      }
+    }
+  }
 }
 
 async function run() {
@@ -1883,7 +2268,11 @@ async function run() {
       const s = window.__AS.streetState();
       return !s.open && !s.transitioning;
     }, null, { timeout: 2500 });
-    await page.waitForTimeout(260);
+    await page.waitForFunction(
+      () => parseFloat(getComputedStyle(document.getElementById('residentPinLayer')).opacity) > 0.9,
+      null,
+      { timeout: 1000 },
+    ).catch(() => {});
     const afterZoomOut = await page.evaluate(() => ({
       camMode: window.__AS.cameraState().mode,
       pinLayerOpacity: parseFloat(getComputedStyle(document.getElementById('residentPinLayer')).opacity),
@@ -3853,6 +4242,9 @@ async function run() {
 
     // Phone portrait (390x664, touch) 360° map rotation & Street View exploration checks
     await verifyRotationAndStreetNav(mPage, { useTouch: true, label: 'phone' });
+
+    // iOS Safari zoom prevention, #camera fit at 375/390px, and rotated/zoomed pin & tether integrity checks
+    await verifyIosSafariZoomAndPinIntegrity(mPage);
 
     await mobileCtx.close();
 
