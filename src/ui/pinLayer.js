@@ -402,4 +402,21 @@ export class PinLayer {
   getScreenPosition(pinId) {
     return this.screenPositions.get(pinId) || null;
   }
+
+  getObstaclePositions() {
+    const out = [];
+    for (const pin of this.pins) {
+      const el = this.elements.get(pin.id);
+      if (!el || el.classList.contains('pin-obscured')) continue;
+      const pos = this.screenPositions.get(pin.id);
+      if (!pos || !Number.isFinite(pos.x) || !Number.isFinite(pos.y)) continue;
+      out.push({
+        id: pin.id,
+        x: pos.x,
+        y: pos.offscreen ? pos.y : pos.y - PIN_CENTER_Y_OFFSET,
+        offscreen: Boolean(pos.offscreen),
+      });
+    }
+    return out;
+  }
 }

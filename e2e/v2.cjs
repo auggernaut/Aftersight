@@ -3925,6 +3925,93 @@ async function run() {
       return !s.open && !s.transitioning;
     }, null, { timeout: 2500 });
 
+    // Phone multi-resident story pin separation, role-matched icons & overlay yielding
+    await mPage.evaluate(() => {
+      window.__AS.startNew(202603);
+      window.__AS.setDaylight(true);
+      window.__AS.renderer.resetCamera();
+      window.__AS.spawnPin('ai_therapy_clinic');
+      window.__AS.triggerResidentEvent('dale', { text: 'Dale hauled solar panels down Main Street.' });
+      window.__AS.triggerResidentEvent('rosa', { text: 'Rosa expanded evening clinic hours.' });
+      window.__AS.triggerResidentEvent('mei', { text: 'Mei added sourdough to her morning menu.' });
+      window.__AS.triggerResidentEvent('jaylen', { text: 'Jaylen joined the high-school repair club.' });
+    });
+    await mPage.waitForTimeout(160);
+    const mResSpreadCheck = await mPage.evaluate(() => {
+      const resEls = [...document.querySelectorAll('#residentPinLayer .resident-pin:not(.resident-pin-hidden)')];
+      const decEls = [...document.querySelectorAll('#pinLayer .map-pin:not(.pin-obscured)')];
+      const resPts = resEls.map((el) => {
+        const r = el.getBoundingClientRect();
+        return {
+          id: el.dataset.residentId,
+          prop: el.dataset.prop || '',
+          text: el.textContent.trim(),
+          cx: r.left + r.width / 2,
+          cy: r.top + r.height / 2,
+          w: r.width,
+          h: r.height,
+        };
+      });
+      const decPts = decEls.map((el) => {
+        const r = el.getBoundingClientRect();
+        return { id: el.dataset.pinId, cx: r.left + r.width / 2, cy: r.top + r.height / 2 };
+      });
+      let minResDist = Infinity;
+      for (let i = 0; i < resPts.length; i++) {
+        for (let j = i + 1; j < resPts.length; j++) {
+          const d = Math.hypot(resPts[i].cx - resPts[j].cx, resPts[i].cy - resPts[j].cy);
+          if (d < minResDist) minResDist = d;
+        }
+      }
+      let minDecDist = Infinity;
+      for (const rp of resPts) {
+        for (const dp of decPts) {
+          const d = Math.hypot(rp.cx - dp.cx, rp.cy - dp.cy);
+          if (d < minDecDist) minDecDist = d;
+        }
+      }
+      const uniqueProps = new Set(resPts.map((p) => p.prop).filter(Boolean)).size;
+      return { count: resPts.length, uniqueProps, minResDist, minDecDist, resPts };
+    });
+    assert(mResSpreadCheck.count >= 4, `Expected >=4 visible resident story pins on phone, got ${mResSpreadCheck.count}`);
+    assert(mResSpreadCheck.uniqueProps >= 4, `Expected distinct role icons across resident pins, got ${mResSpreadCheck.uniqueProps}`);
+    assert(mResSpreadCheck.minResDist >= 28, `Phone resident story pins stacked too close: minResDist=${mResSpreadCheck.minResDist.toFixed(1)}px`);
+    assert(mResSpreadCheck.minDecDist >= 32, `Phone resident story pin collided with decision pin: minDecDist=${mResSpreadCheck.minDecDist.toFixed(1)}px`);
+    for (const rp of mResSpreadCheck.resPts) {
+      assert.strictEqual(rp.text, '', `Resident story pin ${rp.id} must have zero prose text`);
+      assert(rp.w >= 44 && rp.h >= 44, `Resident story pin ${rp.id} tap target must be >=44x44`);
+    }
+
+    // Opening a meter panel or decision card yields resident story pins so the map stays unobstructed
+    await mPage.evaluate(() => window.__AS.openMeter('mood'));
+    await mPage.waitForFunction(
+      () => parseFloat(getComputedStyle(document.getElementById('residentPinLayer')).opacity) < 0.05,
+      null,
+      { timeout: 1500 },
+    );
+    const mYieldMeter = await mPage.evaluate(() => ({
+      suppressed: document.getElementById('residentPinLayer')?.classList.contains('resident-pins-suppressed'),
+      opacity: parseFloat(getComputedStyle(document.getElementById('residentPinLayer')).opacity),
+      visiblePins: window.__AS.residentPins().length,
+    }));
+    assert.strictEqual(mYieldMeter.suppressed, true, 'Resident pin layer should yield when meter panel opens');
+    assert(mYieldMeter.opacity < 0.1, `Resident pin layer should fade out when meter panel opens, opacity=${mYieldMeter.opacity}`);
+    assert.strictEqual(mYieldMeter.visiblePins, 0, 'Resident pins should hide while meter panel is open');
+    await mPage.evaluate(() => window.__AS.closeMeter());
+    await mPage.waitForFunction(
+      () => parseFloat(getComputedStyle(document.getElementById('residentPinLayer')).opacity) > 0.9,
+      null,
+      { timeout: 1500 },
+    );
+    const mRestored = await mPage.evaluate(() => ({
+      suppressed: document.getElementById('residentPinLayer')?.classList.contains('resident-pins-suppressed'),
+      opacity: parseFloat(getComputedStyle(document.getElementById('residentPinLayer')).opacity),
+      visiblePins: window.__AS.residentPins().length,
+    }));
+    assert.strictEqual(mRestored.suppressed, false, 'Resident pin layer should restore after closing meter panel');
+    assert(mRestored.opacity > 0.9, `Resident pin layer should reappear after closing meter panel, opacity=${mRestored.opacity}`);
+    assert(mRestored.visiblePins >= 4, `Resident pins should reappear after closing meter panel, got ${mRestored.visiblePins}`);
+
     // Mobile pin expiry check
     await mPage.evaluate(() => {
       window.__AS.startNew(202603);
