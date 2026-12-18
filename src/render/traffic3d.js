@@ -202,6 +202,36 @@ function makeFanGeo() {
   return b.build();
 }
 
+export function getVehicleStreetPos(veh, town, streetDrift = 0) {
+  let u = veh.u;
+  let v = veh.v;
+  if (streetDrift > 0) {
+    const dStep = ((streetDrift * (veh.speed || 0.7) * 0.55) % 2.4) - 1.2;
+    const cu = u + (veh.du || 0) * dStep;
+    const cv = v + (veh.dv || 0) * dStep;
+    const checkTile = town?.get(Math.floor(cu), Math.floor(cv));
+    if (checkTile && (checkTile.kind === 'road' || checkTile.kind === 'bridge')) {
+      u = cu;
+      v = cv;
+    }
+  }
+  return { u, v };
+}
+
+export function vehicleStreetCullRadius(kind) {
+  switch (kind) {
+    case 'humanTruck':
+    case 'autoTruck':
+    case 'shuttle':
+    case 'fuelTanker':
+      return 2.2;
+    case 'serviceVan':
+      return 1.95;
+    default:
+      return 1.65;
+  }
+}
+
 export class Traffic3D {
   constructor() {
     this.group = new Group();
@@ -323,20 +353,9 @@ export class Traffic3D {
     const vehicles = agents.vehicles || [];
     for (let i = 0; i < vehicles.length; i++) {
       const veh = vehicles[i];
-      let u = veh.u;
-      let v = veh.v;
       // Non-mutating gentle visual cruise along road while sim is paused in street view
-      if (streetDrift > 0) {
-        const dStep = ((streetDrift * (veh.speed || 0.7) * 0.55) % 2.4) - 1.2;
-        const cu = u + (veh.du || 0) * dStep;
-        const cv = v + (veh.dv || 0) * dStep;
-        const checkTile = town?.get(Math.floor(cu), Math.floor(cv));
-        if (checkTile && (checkTile.kind === 'road' || checkTile.kind === 'bridge')) {
-          u = cu;
-          v = cv;
-        }
-      }
-      if (streetCam && Math.hypot(u - streetCam.x, v - streetCam.z) < 0.85) {
+      const { u, v } = getVehicleStreetPos(veh, town, streetDrift);
+      if (streetCam && Math.hypot(u - streetCam.x, v - streetCam.z) < vehicleStreetCullRadius(veh.kind)) {
         continue;
       }
       const tile = town?.get(Math.floor(u), Math.floor(v));
@@ -394,7 +413,7 @@ export class Traffic3D {
           }
         }
       }
-      if (streetCam && Math.hypot(u - streetCam.x, v - streetCam.z) < 0.65) {
+      if (streetCam && Math.hypot(u - streetCam.x, v - streetCam.z) < 1.25) {
         continue;
       }
       const tile = town?.get(Math.floor(u), Math.floor(v));
@@ -408,6 +427,9 @@ export class Traffic3D {
     for (let i = 0; i < siteAgents.length; i++) {
       const a = siteAgents[i];
       if (a.kind !== 'crewBot') continue;
+      if (streetCam && Math.hypot(a.u - streetCam.x, a.v - streetCam.z) < 0.95) {
+        continue;
+      }
       const tile = town?.get(Math.floor(a.tileU), Math.floor(a.tileV));
       const baseY = ((tile ? tile.elev : 0) + (a.zOff || 0.04)) * Z_SCALE;
       const phase = (a.phase || 0) + clock * 2.2;

@@ -28,7 +28,7 @@ import { SLAB_BOTTOM_INSET, SLAB_BOTTOM_Z, Terrain3D } from './terrain3d.js';
 import { VALLEY_HORIZON_RATIO, drawBirds, paintValley, paintValleyCorners } from './valley.js';
 import { Buildings3D } from './buildings3d.js';
 import { Characters3D } from './characters3d.js';
-import { Traffic3D } from './traffic3d.js';
+import { Traffic3D, getVehicleStreetPos } from './traffic3d.js';
 import { Z_SCALE, mixColorHex, sampleWalkSurfaceY } from './shared3d.js';
 
 const TILE_W = 64;
@@ -676,11 +676,55 @@ export class TownRenderer {
     }
   }
 
+  _nudgeOutOfVehicle(x, z, town = this.lastTown) {
+    const vehicles = this.lastAgents?.vehicles;
+    if (!vehicles || !vehicles.length) return { x, z };
+    let nx = x;
+    let nz = z;
+    for (let i = 0; i < vehicles.length; i++) {
+      const veh = vehicles[i];
+      const { u: vu, v: vv } = getVehicleStreetPos(veh, town, this.streetClock);
+      const dx = nx - vu;
+      const dz = nz - vv;
+      const d = Math.hypot(dx, dz);
+      if (d >= 0.45) continue;
+
+      // Try nudging laterally onto the sidewalk / road shoulder perpendicular to vehicle motion
+      const vx = veh.du || 0;
+      const vz = veh.dv || 0;
+      const vLen = Math.hypot(vx, vz);
+      const cands = [];
+      if (vLen > 0.01) {
+        const px = -vz / vLen;
+        const pz = vx / vLen;
+        cands.push([vu + px * 0.52, vv + pz * 0.52], [vu - px * 0.52, vv - pz * 0.52]);
+      }
+      if (d > 0.01) {
+        cands.push([vu + (dx / d) * 0.52, vv + (dz / d) * 0.52]);
+      } else {
+        cands.push([vu + 0.52, vv], [vu - 0.52, vv], [vu, vv + 0.52], [vu, vv - 0.52]);
+      }
+      for (let c = 0; c < cands.length; c++) {
+        const cx = Math.max(0.4, Math.min(GRID_SIZE - 0.4, cands[c][0]));
+        const cz = Math.max(0.4, Math.min(GRID_SIZE - 0.4, cands[c][1]));
+        if (this._isWalkablePoint(cx, cz, town)) {
+          nx = cx;
+          nz = cz;
+          break;
+        }
+      }
+    }
+    return { x: nx, z: nz };
+  }
+
   streetMoveTo(x, z) {
     if (this.cameraMode !== 'street' || !this.streetRig) return false;
-    const tx = Math.max(0.4, Math.min(GRID_SIZE - 0.4, x));
-    const tz = Math.max(0.4, Math.min(GRID_SIZE - 0.4, z));
-    if (!this._isWalkablePoint(tx, tz, this.lastTown)) return false;
+    const clampedX = Math.max(0.4, Math.min(GRID_SIZE - 0.4, x));
+    const clampedZ = Math.max(0.4, Math.min(GRID_SIZE - 0.4, z));
+    if (!this._isWalkablePoint(clampedX, clampedZ, this.lastTown)) return false;
+    const nudged = this._nudgeOutOfVehicle(clampedX, clampedZ, this.lastTown);
+    const tx = nudged.x;
+    const tz = nudged.z;
 
     const rig = this.streetRig;
     const surfaceY = this._sampleActualSurfaceY(tx, tz, this.lastTown);
@@ -714,7 +758,10 @@ export class TownRenderer {
   streetFocusBuilding(u, v, town = this.lastTown) {
     if (this.cameraMode !== 'street' || !this.streetRig) return false;
     const rig = this.streetRig;
-    const vantage = this._pickBuildingVantage(u, v, town);
+    const vantage = this._pickBuildingVantage(u, v, town, {
+      fromStreet: true,
+      currentPos: rig.pos,
+    });
     const { yaw, pitch } = this._dirToYawPitch(vantage.pos, vantage.target);
     const endYaw = rig.yaw + normalizeAngle(yaw - rig.yaw);
 
@@ -919,7 +966,7 @@ export class TownRenderer {
         if (!tile || tile.kind === 'water') return null;
 
         // If target lies on a lot with a solid building footprint, treat it as a building click instead
-        const insideBldg = this._isInsideSolidBuilding(hx, hz, 0.14);
+        const insideBldg = this._isInsideSolidBuilding(hx, hz, 0.16);
         if (insideBldg && Number.isInteger(insideBldg.u) && Number.isInteger(insideBldg.v)) {
           return { kind: 'building', u: insideBldg.u, v: insideBldg.v };
         }
@@ -1167,17 +1214,61 @@ export class TownRenderer {
   }
 
   /**
+   * Penalize terrain and lot tree instances sitting between the camera and the target building,
+   * especially large pines/broadleaves near the lens or intruding into the side thirds of the frame.
+   */
+  _computeTreeOcclusionPenalty(candPos, dist, fwdX, fwdZ, rightX, rightZ, halfHFovTan) {
+    let penalty = 0;
+    const scanTrees = (trees) => {
+      if (!trees || !trees.length) return;
+      for (let i = 0; i < trees.length; i++) {
+        const t = trees[i];
+        const relX = t.x - candPos.x;
+        const relZ = t.z - candPos.z;
+        const dNear = Math.hypot(relX, relZ);
+        if (dNear > dist + 0.6) continue;
+
+        // Camera inside or pressed right up against a tree trunk/canopy
+        const minClear = t.radius + 0.48;
+        if (dNear < minClear) {
+          penalty += (minClear - dNear) * 280;
+        }
+
+        const zFwd = relX * fwdX + relZ * fwdZ;
+        if (zFwd <= 0.02 || zFwd >= dist - 0.12) continue;
+        if (t.y + t.height < candPos.y - 0.12) continue;
+
+        const xLat = Math.abs(relX * rightX + relZ * rightZ);
+        const halfW = Math.max(0.18, zFwd * halfHFovTan);
+        const intrusion = halfW * 1.02 + t.radius - xLat;
+        if (intrusion > 0) {
+          const closeness = 1 + 2.0 * Math.max(0, 1 - zFwd / Math.max(0.7, dist));
+          const screenShare = Math.min(1.6, (t.radius * 2) / Math.max(0.22, 2 * halfW));
+          const centerWeight = xLat < t.radius + 0.18 ? 2.6 : xLat < halfW * 0.55 ? 1.55 : 1.05;
+          penalty += (intrusion * 55 + screenShare * 110) * closeness * centerWeight * Math.max(0.75, t.scale);
+        }
+      }
+    };
+    scanTrees(this.terrain3d?.trees);
+    scanTrees(this.buildings3d?.trees);
+    return penalty;
+  }
+
+  /**
    * Compute an unobstructed eye-level vantage point across the street facing a building's facade.
    * Performs center + left/right-edge raycasts and near-foreground frustum checks against all
-   * neighboring lot colliders so nearby shops/walls never intrude into the frame, and frames
-   * the full building height (including spires/towers) with sky headroom above.
+   * neighboring lot colliders and tree/foliage instances so nearby shops, walls, and pines
+   * never intrude into the frame, and frames the full building height with sky headroom above.
    */
-  _pickBuildingVantage(u, v, town) {
+  _pickBuildingVantage(u, v, town, { fromStreet = false, currentPos = null } = {}) {
     const tile = town?.get(u, v);
     const baseY = (tile ? tile.elev : 0) * Z_SCALE;
     const meta = this.buildings3d?.getLotMeta(u, v);
     const heightY = meta ? meta.heightY : 0.7;
-    const isPhone = this.width < 640;
+    const bounds = meta?.bounds || null;
+    const footprintRad = bounds
+      ? 0.5 * Math.hypot(bounds.max.x - bounds.min.x, bounds.max.z - bounds.min.z)
+      : 0.45;
     const aspect = this.width / Math.max(1, this.height);
     const isPortrait = aspect < 0.85;
 
@@ -1190,12 +1281,16 @@ export class TownRenderer {
     const halfFovTan = Math.tan(halfFovRad);
     const halfHFovTan = halfFovTan * aspect;
 
-    // Frame whole building height cleanly above bottom pill with generous sky headroom
-    const neededByHeight = (heightY * (isPortrait ? 0.94 : 0.88)) / halfFovTan;
-    const neededByWidth = (0.78 / Math.max(0.5, aspect)) / halfFovTan;
+    // Frame whole building cleanly above bottom pill with generous sky headroom.
+    // From inside Street View, ensure a comfortable street-level distance that never jams against a wall.
+    const neededByHeight = (heightY * (fromStreet ? (isPortrait ? 1.04 : 1.06) : isPortrait ? 0.94 : 0.88)) / halfFovTan;
+    const neededByWidth = ((fromStreet ? Math.max(0.92, footprintRad * 2.2) : 0.78) / Math.max(0.5, aspect)) / halfFovTan;
+    const minDist = fromStreet ? Math.max(2.15, footprintRad + 1.55) : 1.68;
+    const minAllowedDist = fromStreet ? Math.max(1.75, footprintRad + 1.25) : 1.1;
+    const maxIdealDist = fromStreet ? (isPortrait ? 4.2 : 3.9) : isPortrait ? 3.8 : 3.65;
     const idealDist = Math.max(
-      1.68,
-      Math.min(isPortrait ? 3.8 : 3.65, Math.max(neededByHeight, neededByWidth) * (isPortrait ? 1.16 : 1.08)),
+      minDist,
+      Math.min(maxIdealDist, Math.max(neededByHeight, neededByWidth) * (isPortrait ? 1.16 : fromStreet ? 1.12 : 1.08)),
     );
 
     // On portrait aspect, pitch slightly lower so the building base + street foreground sit above the bottom pill while the spire/flag still fits
@@ -1232,133 +1327,235 @@ export class TownRenderer {
     ];
 
     const edgePt = new Vector3();
-    const distScales = isPortrait ? [0.92, 1.0, 0.84, 1.12, 1.24] : [1.0, 0.88, 1.15, 0.76, 1.3];
+    const distScales = fromStreet
+      ? isPortrait
+        ? [1.0, 1.16, 0.9, 1.32, 1.5]
+        : [1.0, 1.18, 0.9, 1.38, 1.55]
+      : isPortrait
+        ? [0.92, 1.0, 0.84, 1.12, 1.24]
+        : [1.0, 0.88, 1.15, 0.76, 1.3];
     const meshes = this.buildings3d?.buildingMeshes || [];
     let bestPos = null;
     let bestScore = -Infinity;
+
+    const isOpenNonSolidLot = (t) => {
+      if (!t || t.kind !== 'lot') return false;
+      const lm = this.buildings3d?.getLotMeta(t.u, t.v);
+      return !lm?.isSolid;
+    };
+
+    const evaluateCandidate = (px, pz, { dirPref = null, ringPenalty = 0, isCurrentPos = false } = {}) => {
+      if (px < 0.35 || pz < 0.35 || px > GRID_SIZE - 0.35 || pz > GRID_SIZE - 0.35) return;
+      const relCamX = px - cx;
+      const relCamZ = pz - cz;
+      const dist = Math.hypot(relCamX, relCamZ);
+      if (dist < minAllowedDist) return;
+
+      const dx = relCamX / dist;
+      const dz = relCamZ / dist;
+
+      const standTile = town?.get(Math.floor(px), Math.floor(pz));
+      const adjTile = town?.get(u + Math.round(dx), v + Math.round(dz));
+      if (fromStreet && this._isInsideSolidBuilding(px, pz, 0.24)) return;
+
+      // Sample actual ground/sidewalk/plaza/slab height at camera position so lens always clears raised surfaces
+      const standSurfaceY = this._sampleActualSurfaceY(px, pz, town);
+      const standElevY = Math.max(baseY, standSurfaceY);
+      const candPos = new Vector3(px, Math.max(camY, standElevY + eyeClearance), pz);
+
+      if (!this.checkLineOfSight(candPos, losTarget, u, v)) return;
+
+      // Forward (unit horizontal from camera to building) & Right horizontal unit vectors
+      const fwdX = -dx;
+      const fwdZ = -dz;
+      const rightX = -fwdZ;
+      const rightZ = fwdX;
+
+      // 0. Near-foreground obstruction check: ensure no slab edge, curb lip, bench, or plinth sits within ~2 m blocking the lower frame
+      const nearObstructed = this._hasNearLowerObstruction(candPos, lookTarget, standSurfaceY);
+      const nearPenalty = nearObstructed ? 110 : 0;
+
+      // 1. Check left & right building edge rays (low & mid height) so neighbors don't clip the target facade
+      let edgePenalty = 0;
+      const edgeSamples = [
+        [-0.4, baseY + 0.16],
+        [0.4, baseY + 0.16],
+        [-0.4, baseY + Math.min(0.46, heightY * 0.5)],
+        [0.4, baseY + Math.min(0.46, heightY * 0.5)],
+      ];
+      for (let es = 0; es < edgeSamples.length; es++) {
+        const [lat, ey] = edgeSamples[es];
+        edgePt.set(cx + rightX * lat, ey, cz + rightZ * lat);
+        _losDir.subVectors(edgePt, candPos);
+        const eDist = _losDir.length();
+        if (eDist < 0.1) continue;
+        _losDir.divideScalar(eDist);
+        _raycaster.set(candPos, _losDir);
+        _raycaster.near = 0.02;
+        _raycaster.far = eDist;
+        const hits = _raycaster.intersectObjects(meshes, false);
+        if (hits.length > 0) {
+          const hud = hits[0].object.userData;
+          if (hud && (hud.u !== u || hud.v !== v) && hits[0].distance < eDist - 0.08) {
+            edgePenalty += 58;
+          }
+        }
+      }
+
+      // 2. Frustum foreground check: reject/heavily penalize any other solid building intruding into the
+      // near foreground left/right thirds between camera and the target building!
+      let fgPenalty = 0;
+      for (let m = 0; m < meshes.length; m++) {
+        const bm = meshes[m];
+        const ud = bm.userData;
+        if (!ud || (ud.u === u && ud.v === v)) continue;
+        const bx = ud.u + 0.5;
+        const bz = ud.v + 0.5;
+        const relX = bx - px;
+        const relZ = bz - pz;
+        const zFwd = relX * fwdX + relZ * fwdZ;
+        const dNear = Math.hypot(relX, relZ);
+        const nearThresh = zFwd < -0.15 ? 0.85 : 1.25;
+        if (dNear < nearThresh) {
+          fgPenalty += (nearThresh - dNear) * 42;
+        }
+        if (zFwd > -0.3 && zFwd < dist - 0.18) {
+          const xLat = Math.abs(relX * rightX + relZ * rightZ);
+          const halfW = Math.max(0.25, zFwd) * halfHFovTan;
+          const intrusion = halfW + 0.56 - xLat;
+          if (intrusion > 0) {
+            const closeness = 1 + (dist - zFwd) / Math.max(0.5, dist);
+            fgPenalty += intrusion * 95 * closeness;
+          }
+        }
+      }
+
+      // 3. Tree / foliage occlusion check when focusing from Street View (terrain pines/leaves + lot pines/leaves)
+      const treePenalty = fromStreet
+        ? this._computeTreeOcclusionPenalty(candPos, dist, fwdX, fwdZ, rightX, rightZ, halfHFovTan)
+        : 0;
+
+      // 4. Avoid foreground plaza statues/fountains or dense woods sitting right on the sightline to the door
+      let midPenalty = 0;
+      for (const frac of [0.3, 0.55, 0.76]) {
+        const mx = px + (cx - px) * frac;
+        const mz = pz + (cz - pz) * frac;
+        const mu = Math.floor(mx);
+        const mv = Math.floor(mz);
+        if (mu === u && mv === v) continue;
+        const midTile = town?.get(mu, mv);
+        if (!midTile) continue;
+        if (midTile.lot?.role === 'civic_square' && midTile.lot.slotIndex === 3) {
+          midPenalty += 55;
+        } else if (midTile.kind === 'trees') {
+          midPenalty += 24;
+        }
+      }
+
+      // Primary facades face South (+Z), secondary details face West (-X); North (-Z) is often a blank rear wall
+      const facadePref = fromStreet
+        ? 10 + dz * 11 - dx * 3.5 + (dz > 0.35 ? 4 : 0)
+        : dirPref != null
+          ? dirPref
+          : 8 + dz * 5 - dx * 1.5;
+
+      const distPenalty = fromStreet
+        ? Math.abs(dist - idealDist) * 14 + (dist < idealDist * 0.85 ? (idealDist * 0.85 - dist) * 45 : 0)
+        : ringPenalty;
+
+      let score = facadePref - distPenalty - nearPenalty - edgePenalty - fgPenalty - treePenalty - midPenalty;
+
+      if (adjTile && (adjTile.kind === 'road' || adjTile.kind === 'bridge')) score += 32;
+      else if (adjTile && (adjTile.kind === 'grass' || adjTile.lot?.role === 'civic_square')) score += 18;
+      else if (bordersWater && adjTile?.kind === 'water') score += 26; // Show river-facing waterwheel/penstock cleanly!
+      else if (fromStreet && isOpenNonSolidLot(adjTile)) score += 10;
+
+      if (standTile && (standTile.kind === 'road' || standTile.kind === 'bridge')) score += 28;
+      else if (standTile && (standTile.kind === 'grass' || standTile.lot?.role === 'civic_square')) score += 14;
+      else if (standTile?.kind === 'water') score += fromStreet ? (bordersWater ? -15 : -45) : bordersWater ? 8 : -20;
+      else if (fromStreet && isOpenNonSolidLot(standTile)) score += 10;
+
+      // Prefer not moving far when already in Street View, especially if the current spot already gives a clean view
+      if (fromStreet && currentPos) {
+        const moveDist = Math.hypot(px - currentPos.x, pz - currentPos.z);
+        score -= Math.min(10, moveDist * 1.2);
+        if (
+          isCurrentPos &&
+          !nearObstructed &&
+          edgePenalty === 0 &&
+          fgPenalty < 15 &&
+          treePenalty < 15 &&
+          dist >= minAllowedDist &&
+          dist <= idealDist * 1.55
+        ) {
+          score += 20;
+        }
+      }
+
+      if (score > bestScore) {
+        bestScore = score;
+        bestPos = candPos;
+      }
+    };
 
     for (let ds = 0; ds < distScales.length; ds++) {
       const dist = idealDist * distScales[ds];
       for (let i = 0; i < dirs.length; i++) {
         const d = dirs[i];
-        const px = cx + d.dx * dist;
-        const pz = cz + d.dz * dist;
-        if (px < 0.25 || pz < 0.25 || px > GRID_SIZE - 0.25 || pz > GRID_SIZE - 0.25) continue;
+        evaluateCandidate(cx + d.dx * dist, cz + d.dz * dist, {
+          dirPref: d.pref,
+          ringPenalty: ds * 3.5,
+        });
+      }
+      if (!fromStreet && bestPos && bestScore >= 52) break;
+    }
 
-        const standTile = town?.get(Math.floor(px), Math.floor(pz));
-        const adjTile = town?.get(u + Math.round(d.dx), v + Math.round(d.dz));
-        // Sample actual ground/sidewalk/plaza/slab height at camera position so lens always clears raised surfaces
-        const standSurfaceY = this._sampleActualSurfaceY(px, pz, town);
-        const standElevY = Math.max(baseY, standSurfaceY);
-        const candPos = new Vector3(px, Math.max(camY, standElevY + eyeClearance), pz);
+    // When focusing from inside Street View, also sample nearby roads, sidewalks, and civic plazas
+    // as well as the player's current position so we stand on a street/plaza facing the front facade
+    // whenever possible and avoid moving far if the current position already frames the building cleanly.
+    if (fromStreet && town) {
+      const maxSearchDist = Math.max(4.0, idealDist * 1.6);
+      const rTiles = Math.ceil(maxSearchDist);
+      for (let tv = Math.max(0, v - rTiles); tv <= Math.min(GRID_SIZE - 1, v + rTiles); tv++) {
+        for (let tu = Math.max(0, u - rTiles); tu <= Math.min(GRID_SIZE - 1, u + rTiles); tu++) {
+          const candTile = town.get(tu, tv);
+          if (!candTile) continue;
+          const isStreetOrPlaza =
+            candTile.kind === 'road' ||
+            candTile.kind === 'bridge' ||
+            (candTile.lot?.role === 'civic_square' && candTile.lot.slotIndex !== 0);
+          if (!isStreetOrPlaza) continue;
 
-        if (!this.checkLineOfSight(candPos, losTarget, u, v)) continue;
+          const tx = tu + 0.5;
+          const tz = tv + 0.5;
+          const dCenter = Math.hypot(tx - cx, tz - cz);
+          if (dCenter >= minAllowedDist && dCenter <= maxSearchDist) {
+            evaluateCandidate(tx, tz);
+          }
 
-        // Forward (unit horizontal from camera to building) & Right horizontal unit vectors
-        const fwdX = -d.dx;
-        const fwdZ = -d.dz;
-        const rightX = -fwdZ;
-        const rightZ = fwdX;
-
-        // 0. Near-foreground obstruction check: ensure no slab edge, curb lip, bench, or plinth sits within ~2 m blocking the lower frame
-        const nearObstructed = this._hasNearLowerObstruction(candPos, lookTarget, standSurfaceY);
-        const nearPenalty = nearObstructed ? 110 : 0;
-
-        // 1. Check left & right building edge rays (low & mid height) so neighbors don't clip the target facade
-        let edgePenalty = 0;
-        const edgeSamples = [
-          [-0.4, baseY + 0.16],
-          [0.4, baseY + 0.16],
-          [-0.4, baseY + Math.min(0.46, heightY * 0.5)],
-          [0.4, baseY + Math.min(0.46, heightY * 0.5)],
-        ];
-        for (let es = 0; es < edgeSamples.length; es++) {
-          const [lat, ey] = edgeSamples[es];
-          edgePt.set(cx + rightX * lat, ey, cz + rightZ * lat);
-          _losDir.subVectors(edgePt, candPos);
-          const eDist = _losDir.length();
-          if (eDist < 0.1) continue;
-          _losDir.divideScalar(eDist);
-          _raycaster.set(candPos, _losDir);
-          _raycaster.near = 0.02;
-          _raycaster.far = eDist;
-          const hits = _raycaster.intersectObjects(meshes, false);
-          if (hits.length > 0) {
-            const hud = hits[0].object.userData;
-            if (hud && (hud.u !== u || hud.v !== v) && hits[0].distance < eDist - 0.08) {
-              edgePenalty += 58;
+          // Also try the curb/sidewalk edge closest to the target building
+          if (candTile.kind === 'road') {
+            const curbX = tu + (cx < tu ? 0.14 : cx > tu + 1 ? 0.86 : 0.5);
+            const curbZ = tv + (cz < tv ? 0.14 : cz > tv + 1 ? 0.86 : 0.5);
+            const dCurb = Math.hypot(curbX - cx, curbZ - cz);
+            if (dCurb >= minAllowedDist && dCurb <= maxSearchDist) {
+              evaluateCandidate(curbX, curbZ);
             }
           }
-        }
-
-        // 2. Frustum foreground check: reject/heavily penalize any other solid building intruding into the
-        // near foreground left/right thirds between camera and the target building!
-        let fgPenalty = 0;
-        for (let m = 0; m < meshes.length; m++) {
-          const bm = meshes[m];
-          const ud = bm.userData;
-          if (!ud || (ud.u === u && ud.v === v)) continue;
-          const bx = ud.u + 0.5;
-          const bz = ud.v + 0.5;
-          const relX = bx - px;
-          const relZ = bz - pz;
-          const zFwd = relX * fwdX + relZ * fwdZ;
-          const dNear = Math.hypot(relX, relZ);
-          // Only penalize close behind-camera walls if dangerously tight; penalize front/side neighbors normally
-          const nearThresh = zFwd < -0.15 ? 0.85 : 1.25;
-          if (dNear < nearThresh) {
-            fgPenalty += (nearThresh - dNear) * 42;
-          }
-          if (zFwd > -0.3 && zFwd < dist - 0.18) {
-            const xLat = Math.abs(relX * rightX + relZ * rightZ);
-            const halfW = Math.max(0.25, zFwd) * halfHFovTan;
-            // Building footprint radius ~0.55; check if it intrudes inside the visible horizontal frustum
-            const intrusion = halfW + 0.56 - xLat;
-            if (intrusion > 0) {
-              const closeness = 1 + (dist - zFwd) / Math.max(0.5, dist);
-              fgPenalty += intrusion * 95 * closeness;
-            }
-          }
-        }
-
-        // 3. Avoid foreground plaza statues/fountains or dense woods sitting right on the sightline to the door
-        let midPenalty = 0;
-        for (const frac of [0.3, 0.55, 0.76]) {
-          const mx = px + (cx - px) * frac;
-          const mz = pz + (cz - pz) * frac;
-          const mu = Math.floor(mx);
-          const mv = Math.floor(mz);
-          if (mu === u && mv === v) continue;
-          const midTile = town?.get(mu, mv);
-          if (!midTile) continue;
-          if (midTile.lot?.role === 'civic_square' && midTile.lot.slotIndex === 3) {
-            // Fountain / plinth directly in front of doorway
-            midPenalty += 55;
-          } else if (midTile.kind === 'trees') {
-            midPenalty += 24;
-          }
-        }
-
-        let score = d.pref - ds * 3.5 - nearPenalty - edgePenalty - fgPenalty - midPenalty;
-        if (adjTile && (adjTile.kind === 'road' || adjTile.kind === 'bridge')) score += 32;
-        else if (adjTile && (adjTile.kind === 'grass' || adjTile.lot?.role === 'civic_square')) score += 18;
-        else if (bordersWater && adjTile?.kind === 'water') score += 26; // Show river-facing waterwheel/penstock cleanly!
-
-        if (standTile && (standTile.kind === 'road' || standTile.kind === 'bridge')) score += 28;
-        else if (standTile && (standTile.kind === 'grass' || standTile.lot?.role === 'civic_square')) score += 14;
-        else if (standTile?.kind === 'water') score += bordersWater ? 8 : -20;
-
-        if (score > bestScore) {
-          bestScore = score;
-          bestPos = candPos;
         }
       }
-      if (bestPos && bestScore >= 52) break;
+
+      if (currentPos) {
+        const curDist = Math.hypot(currentPos.x - cx, currentPos.z - cz);
+        if (curDist >= minAllowedDist && curDist <= Math.max(4.4, idealDist * 1.75)) {
+          evaluateCandidate(currentPos.x, currentPos.z, { isCurrentPos: true });
+        }
+      }
     }
 
     // Elevated fallback if tightly surrounded
     if (!bestPos) {
-      bestPos = new Vector3(cx - 1.3, baseY + 0.95, cz + 1.3);
+      bestPos = new Vector3(cx - 1.5, baseY + 0.95, cz + 1.5);
     }
 
     return { pos: bestPos, target: lookTarget, fov: bldgFov };
@@ -2883,7 +3080,10 @@ export class TownRenderer {
     this.terrain3d.updateAnimation(this.clock, this.reducedMotion.matches);
     const inStreet = this.cameraMode === 'street';
     const inTown = this.cameraMode === 'town';
-    const nearStreetCam = inStreet || (this.flight?.dir === 'in' && this.flight.elapsed / Math.max(0.001, this.flight.duration) > 0.55);
+    const nearStreetCam =
+      inStreet ||
+      (this.flight?.dir === 'in' && this.flight.elapsed / Math.max(0.001, this.flight.duration) > 0.45) ||
+      (this.flight?.dir === 'out' && this.flight.elapsed / Math.max(0.001, this.flight.duration) < 0.45);
     this.characters3d.update(agents, town, this.clock, {
       hideResidents: this.title,
       streetResidentId: this.streetRig?.kind === 'resident' ? this.streetRig.residentId : null,

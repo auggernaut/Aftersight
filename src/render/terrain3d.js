@@ -312,6 +312,7 @@ export class Terrain3D {
     this.waterfallTiles = [];
 
     this.groundMesh = null;
+    this.trees = []; // { x, y, z, radius, height, scale, pine } for street-view vantage occlusion checks
     this.disposables = [];
   }
 
@@ -326,6 +327,7 @@ export class Terrain3D {
     this.glintMesh = null;
     this.wfGlintMesh = null;
     this.groundMesh = null;
+    this.trees = [];
     this.waterTiles = [];
     this.waterfallTiles = [];
   }
@@ -503,6 +505,7 @@ export class Terrain3D {
           const ts = 0.58;
           trunkInstances.push({ x: tx, y: ty, z: tz, s: ts });
           leafInstances.push({ x: tx, y: ty, z: tz, s: ts, color: pickBroadleafColor(season, seed) });
+          this.trees.push({ x: tx, y: ty, z: tz, radius: 0.24 * ts, height: 0.66 * ts, scale: ts, pine: false });
         }
         continue;
       }
@@ -532,8 +535,10 @@ export class Terrain3D {
           trunkInstances.push({ x: tx, y: ty, z: tz, s: ts });
           if (pine) {
             pineInstances.push({ x: tx, y: ty, z: tz, s: ts, color: pickPineColor(season, r) });
+            this.trees.push({ x: tx, y: ty, z: tz, radius: 0.23 * ts, height: 0.85 * ts, scale: ts, pine: true });
           } else {
             leafInstances.push({ x: tx, y: ty, z: tz, s: ts, color: pickBroadleafColor(season, r) });
+            this.trees.push({ x: tx, y: ty, z: tz, radius: 0.24 * ts, height: 0.66 * ts, scale: ts, pine: false });
           }
         }
       }
