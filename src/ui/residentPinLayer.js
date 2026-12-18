@@ -91,13 +91,19 @@ export class ResidentPinLayer {
       return;
     }
 
-    const vw = window.innerWidth;
-    const vh = window.innerHeight;
-    const margin = 12;
+    const vw = this.host.clientWidth;
+    const vh = this.host.clientHeight;
+    if (!showPins || vw <= 0 || vh <= 0) {
+      for (const [id, el] of this.elements.entries()) {
+        el.classList.add('resident-pin-hidden');
+        this.screenPositions.delete(id);
+      }
+      return;
+    }
 
     for (const [id, el] of this.elements.entries()) {
-      const rec = showPins && typeof getResidentPos === 'function' ? getResidentPos(id) : null;
-      if (!rec || rec.behind) {
+      const rec = typeof getResidentPos === 'function' ? getResidentPos(id) : null;
+      if (!rec || rec.behind || !Number.isFinite(rec.px) || !Number.isFinite(rec.hatTopY)) {
         el.classList.add('resident-pin-hidden');
         this.screenPositions.delete(id);
         continue;
@@ -105,7 +111,7 @@ export class ResidentPinLayer {
 
       const x = rec.px;
       const y = rec.hatTopY - 4;
-      const offscreen = x < -margin || x > vw + margin || y < -margin || y > vh + margin;
+      const offscreen = x < 0 || x > vw || y < 0 || y > vh;
       if (offscreen) {
         el.classList.add('resident-pin-hidden');
         this.screenPositions.delete(id);

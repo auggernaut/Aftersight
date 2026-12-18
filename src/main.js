@@ -22,6 +22,51 @@ const titleScreen = document.getElementById('titleScreen');
 const btnStart = document.getElementById('btnStart');
 const btnContinue = document.getElementById('btnContinue');
 
+// Bulletproof iOS Safari page-zoom prevention (pinch, twist, double-tap) while preserving
+// single-finger vertical scrolling inside scrollable cards/panels and PointerEvents on the map.
+(function installViewportZoomGuard() {
+  const SCROLLABLE_SEL = '.decision-card, .meter-card, .resident-card, .street-info-resident, .menu-popover';
+  const INTERACTIVE_SEL = 'button, a, input, select, textarea, [role="button"], .map-pin, .resident-pin';
+
+  const preventGesture = (e) => {
+    if (e.cancelable !== false) e.preventDefault();
+  };
+  document.addEventListener('gesturestart', preventGesture, { passive: false });
+  document.addEventListener('gesturechange', preventGesture, { passive: false });
+  document.addEventListener('gestureend', preventGesture, { passive: false });
+
+  const preventMultiTouch = (e) => {
+    if (e.touches && e.touches.length >= 2) {
+      if (e.cancelable !== false) e.preventDefault();
+    }
+  };
+  document.addEventListener('touchstart', preventMultiTouch, { passive: false });
+  document.addEventListener('touchmove', preventMultiTouch, { passive: false });
+
+  let lastStaticTouchEnd = 0;
+  document.addEventListener(
+    'touchend',
+    (e) => {
+      const target = e.target;
+      if (target && typeof target.closest === 'function') {
+        if (target.closest(INTERACTIVE_SEL) || target.closest(SCROLLABLE_SEL)) {
+          lastStaticTouchEnd = 0;
+          return;
+        }
+      }
+      if (e.touches && e.touches.length > 0) return;
+      const now = performance.now();
+      if (now - lastStaticTouchEnd > 0 && now - lastStaticTouchEnd < 320) {
+        if (e.cancelable !== false) e.preventDefault();
+        lastStaticTouchEnd = 0;
+      } else {
+        lastStaticTouchEnd = now;
+      }
+    },
+    { passive: false },
+  );
+})();
+
 let renderer;
 let hud;
 let cardView;
@@ -261,17 +306,22 @@ renderer = new TownRenderer(canvas, {
     hud.showLotTip(tile, cx, cy);
   },
   onFrameProject: (P, town) => {
-    pinLayer.updatePositions(P, town);
+    const inTownView = renderer.cameraMode === 'town' && !renderer.title;
+    pinLayer.updatePositions(P, town, inTownView);
     residentPinLayer.updatePositions(
       (id) => renderer.getResidentScreenPos(id),
-      renderer.cameraMode === 'town' && !renderer.title,
+      inTownView,
     );
     const openPin = engine.getOpenPin();
-    if (openPin) {
+    if (openPin && inTownView) {
       const pos = pinLayer.getScreenPosition(openPin.id);
-      if (pos) {
+      if (pos && !pos.offscreen) {
         cardView.updateLeader(pos.x, pos.y, openPin.kind);
+      } else {
+        cardView.hideLeader();
       }
+    } else {
+      cardView.hideLeader();
     }
   },
 });
