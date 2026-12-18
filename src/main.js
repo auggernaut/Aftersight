@@ -308,9 +308,14 @@ renderer = new TownRenderer(canvas, {
   onFrameProject: (P, town) => {
     const inTownView = renderer.cameraMode === 'town' && !renderer.title;
     pinLayer.updatePositions(P, town, inTownView);
+    const suppressResidentPins = Boolean(
+      engine.openPinId || meterPanel.isOpen() || residentCard.isOpen(),
+    );
+    const decisionObstacles = inTownView ? pinLayer.getObstaclePositions() : [];
     residentPinLayer.updatePositions(
       (id) => renderer.getResidentScreenPos(id),
       inTownView,
+      { obstacles: decisionObstacles, suppressed: suppressResidentPins },
     );
     const openPin = engine.getOpenPin();
     if (openPin && inTownView) {
