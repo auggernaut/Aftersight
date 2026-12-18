@@ -2,7 +2,7 @@ import { MILESTONES, formatMonth, formatMonthlyNet, formatPop, formatTreasury, m
 import { getPopulationTrend } from '../sim/metrics.js';
 
 export class HudView {
-  constructor({ onSpeedChange, onResetCamera, onZoom, onToggleDayCycle, onNewGame, onSelectMetric, onToggleAudio, onUiTap }) {
+  constructor({ onSpeedChange, onResetCamera, onRotate, onZoom, onToggleDayCycle, onNewGame, onSelectMetric, onToggleAudio, onUiTap }) {
     this.hud = document.getElementById('hud');
     this.onUiTap = onUiTap || (() => {});
     this.pulseStrip = document.getElementById('pulseStrip');
@@ -99,6 +99,13 @@ export class HudView {
     if (this.btnAudio && onToggleAudio) {
       this.btnAudio.addEventListener('click', () => {
         onToggleAudio();
+      });
+    }
+    this.btnRotate = document.getElementById('rotateView');
+    if (this.btnRotate && onRotate) {
+      this.btnRotate.addEventListener('click', () => {
+        this.onUiTap();
+        onRotate();
       });
     }
     document.getElementById('zoomIn').addEventListener('click', () => {

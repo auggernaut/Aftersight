@@ -368,6 +368,7 @@ async function verifyAudio(page, { useTouch = false, label = 'desktop', hudShot,
       '#btnFast',
       '#btnMenu',
       '#pulseStrip',
+      '#rotateView',
       '#zoomIn',
       '#zoomOut',
       '#fitView',
@@ -575,6 +576,557 @@ async function verifyAudio(page, { useTouch = false, label = 'desktop', hudShot,
     `${label}: late-game aiBlend should rise cleanly into (0.25, 1], got ${lateBlend}`,
   );
   console.log(`${label} audio checks passed (loaded=11, startBlend=${startBlend}, lateBlend=${lateBlend}).`);
+}
+
+/**
+ * Verify 360° map rotation (#rotateView, right-drag / Q / E on desktop, two-finger twist on phone,
+ * pin alignment & screen-aligned pan at rotated angles, #fitView reset, Street View swoop from rotated angle)
+ * AND Google Street View-style exploration (drag to look, tap/click road to move, click another building,
+ * click visible resident, ← Town exit) on both desktop and phone.
+ */
+async function verifyRotationAndStreetNav(page, { useTouch = false, label = 'desktop' } = {}) {
+  const tapOrClick = async (sel) => {
+    if (useTouch) await page.locator(sel).tap();
+    else await page.click(sel);
+  };
+  const angleDiff = (a, b) => {
+    let d = (a - b + Math.PI) % (Math.PI * 2);
+    if (d < 0) d += Math.PI * 2;
+    return d - Math.PI;
+  };
+  const waitCameraSettled = async (timeout = 3000) => {
+    await page.waitForFunction(() => !window.__aftersightCamera.moving, null, { timeout });
+    await page.waitForTimeout(80);
+  };
+
+  await page.evaluate(() => {
+    window.__AS.startNew(202603);
+    window.__AS.setDaylight(true);
+    window.__AS.fastForward(1);
+    window.__AS.renderer.resetCamera({ instant: true });
+  });
+  await page.waitForSelector('.map-pin', { state: 'visible', timeout: 3000 });
+  await page.waitForTimeout(160);
+
+  // 1. #rotateView geometry, visibility, touch target, non-overlap & cluster bounds
+  const rotGeom = await page.evaluate(() => {
+    const btn = document.getElementById('rotateView');
+    const cluster = document.getElementById('camera');
+    if (!btn || !cluster) return { exists: false };
+    const r = btn.getBoundingClientRect();
+    const cr = cluster.getBoundingClientRect();
+    const style = getComputedStyle(btn);
+    const visible =
+      style.display !== 'none' &&
+      style.visibility !== 'hidden' &&
+      parseFloat(style.opacity) > 0.1 &&
+      r.width > 0 &&
+      r.height > 0;
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const withinViewport = r.left >= 0 && r.top >= 0 && r.right <= vw + 0.5 && r.bottom <= vh + 0.5;
+    const clusterWithinViewport = cr.left >= 0 && cr.top >= 0 && cr.right <= vw + 0.5 && cr.bottom <= vh + 0.5;
+    const overlaps = (a, b) =>
+      !(a.right <= b.left + 0.5 || a.left >= b.right - 0.5 || a.bottom <= b.top + 0.5 || a.top >= b.bottom - 0.5);
+    const collisions = [];
+    for (const sel of ['#btnAudio', '#zoomIn', '#zoomOut', '#fitView', '#pulseStrip']) {
+      const el = document.querySelector(sel);
+      if (!el) continue;
+      const br = el.getBoundingClientRect();
+      if (br.width > 0 && br.height > 0 && overlaps(r, br)) {
+        collisions.push(sel);
+      }
+    }
+    return {
+      exists: true,
+      visible,
+      withinViewport,
+      clusterWithinViewport,
+      width: r.width,
+      height: r.height,
+      collisions,
+      ariaLabel: btn.getAttribute('aria-label'),
+    };
+  });
+  assert(rotGeom.exists && rotGeom.visible, `${label}: #rotateView must exist and be visible: ${JSON.stringify(rotGeom)}`);
+  assert(
+    rotGeom.withinViewport && rotGeom.clusterWithinViewport,
+    `${label}: #rotateView and #camera cluster must fit viewport: ${JSON.stringify(rotGeom)}`,
+  );
+  assert(
+    rotGeom.width >= 32 && rotGeom.height >= 32,
+    `${label}: #rotateView touch target >= 32px, got ${rotGeom.width}x${rotGeom.height}`,
+  );
+  assert.strictEqual(
+    rotGeom.collisions.length,
+    0,
+    `${label}: #rotateView overlapped elements: ${JSON.stringify(rotGeom.collisions)}`,
+  );
+
+  // 2. Clicking #rotateView rotates ~90°; 4 clicks return near start yaw
+  const yaw0 = await page.evaluate(() => window.__aftersightCamera.yaw);
+  await tapOrClick('#rotateView');
+  await waitCameraSettled();
+  const yaw1 = await page.evaluate(() => window.__aftersightCamera.yaw);
+  assert(
+    Math.abs(angleDiff(yaw1 - yaw0, Math.PI / 2)) < 0.08,
+    `${label}: clicking #rotateView must rotate ~+90° (got delta ${(yaw1 - yaw0).toFixed(3)} rad)`,
+  );
+
+  // Screenshot rotated overview (~135°, pins + rotate button visible)
+  if (!useTouch) {
+    await saveShot(page, 'town-rotated-desktop.png');
+    console.log('Saved rotated desktop overview:', path.join(OUT_DIR, 'town-rotated-desktop.png'));
+  } else {
+    await saveShot(page, 'town-rotated-phone.png');
+    console.log('Saved rotated phone overview:', path.join(OUT_DIR, 'town-rotated-phone.png'));
+  }
+
+  // 3. Pin alignment & screen-right drag pan at rotated yaw (~135°)
+  const pinAlign = await page.evaluate(() => {
+    const pins = window.__AS.pins();
+    for (const pin of pins) {
+      const el = document.querySelector(`.map-pin[data-pin-id="${pin.id}"]`);
+      if (!el || el.classList.contains('is-offscreen')) continue;
+      const r = el.getBoundingClientRect();
+      const pt = window.__AS.projectTile(pin.u, pin.v);
+      const domX = r.left + r.width / 2;
+      const domAnchorY = r.top + r.height * 0.86;
+      return {
+        found: true,
+        id: pin.id,
+        dx: Math.abs(domX - pt.x),
+        dy: Math.abs(domAnchorY - pt.y),
+        domX,
+        domAnchorY,
+        ptX: pt.x,
+        ptY: pt.y,
+      };
+    }
+    return { found: false };
+  });
+  assert(pinAlign.found, `${label}: expected an on-screen .map-pin at rotated yaw`);
+  assert(
+    pinAlign.dx <= 10 && pinAlign.dy <= 14,
+    `${label}: .map-pin drifted from projected tile at rotated yaw: ${JSON.stringify(pinAlign)}`,
+  );
+
+  // Screen-right drag at rotated yaw must pan the map screen-right
+  const centerBeforePan = await page.evaluate(() => window.__aftersightCamera.project(9, 9, 0));
+  if (!useTouch) {
+    await page.mouse.move(460, 420);
+    await page.mouse.down();
+    await page.mouse.move(580, 420, { steps: 8 });
+    await page.mouse.up();
+  } else {
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 140, y: 340, id: 11 }] });
+    for (let s = 1; s <= 6; s++) {
+      await cdp.send('Input.dispatchTouchEvent', {
+        type: 'touchMove',
+        touchPoints: [{ x: 140 + s * 16, y: 340, id: 11 }],
+      });
+    }
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await cdp.detach();
+  }
+  await page.waitForTimeout(80);
+  const centerAfterPan = await page.evaluate(() => window.__aftersightCamera.project(9, 9, 0));
+  assert(
+    centerAfterPan.x - centerBeforePan.x > 35,
+    `${label}: screen-right drag at rotated yaw must move town center right (${centerBeforePan.x.toFixed(1)} -> ${centerAfterPan.x.toFixed(1)})`,
+  );
+
+  // Complete 4x #rotateView full circle (3 more taps)
+  for (let i = 0; i < 3; i++) {
+    await tapOrClick('#rotateView');
+    await waitCameraSettled();
+  }
+  const yaw4 = await page.evaluate(() => window.__aftersightCamera.yaw);
+  assert(
+    Math.abs(angleDiff(yaw4, yaw0)) < 0.08,
+    `${label}: 4 clicks on #rotateView must return near start yaw (${yaw0.toFixed(3)} vs ${yaw4.toFixed(3)})`,
+  );
+
+  // 4. Desktop right-drag + Q/E keys OR Phone two-finger twist
+  if (!useTouch) {
+    const preRightDragYaw = await page.evaluate(() => window.__aftersightCamera.yaw);
+    await page.mouse.move(620, 420);
+    await page.mouse.down({ button: 'right' });
+    await page.mouse.move(780, 420, { steps: 10 });
+    await page.mouse.up({ button: 'right' });
+    await page.waitForTimeout(80);
+    const postRightDragYaw = await page.evaluate(() => window.__aftersightCamera.yaw);
+    assert(
+      Math.abs(angleDiff(postRightDragYaw, preRightDragYaw)) > 0.25,
+      `${label}: right-drag must orbit overview yaw (${preRightDragYaw.toFixed(3)} -> ${postRightDragYaw.toFixed(3)})`,
+    );
+
+    // Q and E rotate by 90°
+    await page.keyboard.press('e');
+    await waitCameraSettled();
+    const afterEYaw = await page.evaluate(() => window.__aftersightCamera.yaw);
+    assert(
+      Math.abs(angleDiff(afterEYaw - postRightDragYaw, Math.PI / 2)) < 0.08,
+      `${label}: E key must rotate +90° (${postRightDragYaw.toFixed(3)} -> ${afterEYaw.toFixed(3)})`,
+    );
+    await page.keyboard.press('q');
+    await waitCameraSettled();
+    const afterQYaw = await page.evaluate(() => window.__aftersightCamera.yaw);
+    assert(
+      Math.abs(angleDiff(afterQYaw, postRightDragYaw)) < 0.08,
+      `${label}: Q key must rotate -90° back (${afterEYaw.toFixed(3)} -> ${afterQYaw.toFixed(3)})`,
+    );
+  } else {
+    const preTwistYaw = await page.evaluate(() => window.__aftersightCamera.yaw);
+    const cdp = await page.context().newCDPSession(page);
+    const cx = 195;
+    const cy = 332;
+    const rad = 75;
+    const pt = (ang, id) => ({ x: Math.round(cx + Math.cos(ang) * rad), y: Math.round(cy + Math.sin(ang) * rad), id });
+    await cdp.send('Input.dispatchTouchEvent', {
+      type: 'touchStart',
+      touchPoints: [pt(0, 21), pt(Math.PI, 22)],
+    });
+    for (let s = 1; s <= 10; s++) {
+      const a = (s / 10) * 0.78; // ~45 deg twist
+      await cdp.send('Input.dispatchTouchEvent', {
+        type: 'touchMove',
+        touchPoints: [pt(a, 21), pt(Math.PI + a, 22)],
+      });
+    }
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await cdp.detach();
+    await page.waitForTimeout(100);
+    const postTwistYaw = await page.evaluate(() => window.__aftersightCamera.yaw);
+    assert(
+      Math.abs(angleDiff(postTwistYaw, preTwistYaw)) > 0.25,
+      `${label}: two-finger twist must rotate overview yaw (${preTwistYaw.toFixed(3)} -> ${postTwistYaw.toFixed(3)})`,
+    );
+  }
+
+  // 5. #fitView resets yaw back to ~45° (pi/4)
+  await tapOrClick('#fitView');
+  await waitCameraSettled();
+  const afterFitYaw = await page.evaluate(() => window.__aftersightCamera.yaw);
+  assert(
+    Math.abs(angleDiff(afterFitYaw, Math.PI / 4)) < 0.05,
+    `${label}: #fitView must reset yaw to ~45° (pi/4), got ${afterFitYaw.toFixed(3)}`,
+  );
+
+  // 6. Enter building Street View from a rotated overview (225°): no snap; exit returns to rotated yaw
+  await page.evaluate(() => {
+    window.__AS.renderer.resetCamera({ instant: true });
+    window.__aftersightCamera.setYaw((5 * Math.PI) / 4);
+  });
+  await page.waitForTimeout(140);
+  const rotatedPreStreet = await page.evaluate(() => ({
+    yaw: window.__aftersightCamera.yaw,
+    pos: window.__AS.cameraState().position,
+    pt: window.__AS.projectTile(9, 6),
+  }));
+
+  if (!useTouch) {
+    await page.mouse.click(rotatedPreStreet.pt.x, rotatedPreStreet.pt.y);
+  } else {
+    await page.touchscreen.tap(rotatedPreStreet.pt.x, rotatedPreStreet.pt.y);
+  }
+  const flightStart = await page.evaluate(() => {
+    const fl = window.__AS.renderer.flight;
+    return fl ? { x: fl.startPos.x, y: fl.startPos.y, z: fl.startPos.z } : null;
+  });
+  if (flightStart) {
+    const snapDist = Math.hypot(
+      flightStart.x - rotatedPreStreet.pos.x,
+      flightStart.y - rotatedPreStreet.pos.y,
+      flightStart.z - rotatedPreStreet.pos.z,
+    );
+    assert(
+      snapDist < 0.2,
+      `${label}: entering Street View from rotated overview must start at rotated camera (snapDist=${snapDist.toFixed(3)})`,
+    );
+  }
+  await page.waitForFunction(() => {
+    const s = window.__AS.streetState();
+    return s.open && !s.transitioning;
+  }, null, { timeout: 3500 });
+  await page.waitForTimeout(120);
+
+  const initialStreet = await page.evaluate(() => ({
+    mode: window.__aftersightCamera.mode,
+    streetYaw: window.__aftersightCamera.streetYaw,
+    streetPitch: window.__aftersightCamera.streetPitch,
+    streetPos: window.__aftersightCamera.streetPos,
+    title: document.querySelector('#streetInfo .street-bldg-title')?.textContent?.trim() || '',
+  }));
+  assert.strictEqual(initialStreet.mode, 'street', `${label}: must enter street mode from rotated overview`);
+  assert(initialStreet.title.length > 0, `${label}: expected building title in #streetInfo`);
+
+  // 7. Street View drag to look around (changes streetYaw and stays open)
+  if (!useTouch) {
+    await page.mouse.move(640, 340);
+    await page.mouse.down();
+    await page.mouse.move(460, 270, { steps: 10 });
+    await page.mouse.up();
+  } else {
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 260, y: 310, id: 31 }] });
+    for (let s = 1; s <= 8; s++) {
+      await cdp.send('Input.dispatchTouchEvent', {
+        type: 'touchMove',
+        touchPoints: [{ x: 260 - s * 16, y: 310 - s * 6, id: 31 }],
+      });
+    }
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await cdp.detach();
+  }
+  await page.waitForTimeout(220);
+
+  const afterLook = await page.evaluate(() => ({
+    open: window.__AS.streetState().open,
+    mode: window.__aftersightCamera.mode,
+    streetYaw: window.__aftersightCamera.streetYaw,
+    freeRoam: window.__aftersightCamera.streetFreeRoam,
+  }));
+  assert.strictEqual(afterLook.open, true, `${label}: dragging in Street View must NOT close it`);
+  assert.strictEqual(afterLook.mode, 'street', `${label}: must remain in street mode after look drag`);
+  assert(
+    Math.abs(angleDiff(afterLook.streetYaw, initialStreet.streetYaw)) > 0.2,
+    `${label}: drag in Street View must change streetYaw (${initialStreet.streetYaw.toFixed(3)} -> ${afterLook.streetYaw.toFixed(3)})`,
+  );
+  assert.strictEqual(afterLook.freeRoam, true, `${label}: look drag must enable streetFreeRoam`);
+
+  // 8. Click/tap a walkable ground point ahead to move down the street (stays inside [0, 18])
+  const findGroundPoint = () =>
+    page.evaluate(() => {
+      const r = window.__AS.renderer;
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      const infoRect = document.getElementById('streetInfo')?.getBoundingClientRect();
+      const backRect = document.getElementById('streetBack')?.getBoundingClientRect();
+      const inRect = (rc, x, y) =>
+        rc && rc.width > 0 && x >= rc.left - 8 && x <= rc.right + 8 && y >= rc.top - 8 && y <= rc.bottom + 8;
+      const cur = window.__aftersightCamera.streetPos;
+      let best = null;
+      for (const fy of [0.64, 0.7, 0.76, 0.82, 0.86, 0.58, 0.52]) {
+        for (const fx of [0.5, 0.35, 0.65, 0.22, 0.78, 0.14, 0.86]) {
+          const sx = Math.round(w * fx);
+          const sy = Math.round(h * fy);
+          if (inRect(infoRect, sx, sy) || inRect(backRect, sx, sy)) continue;
+          const hit = r.pickStreetTarget(sx, sy);
+          if (hit && hit.kind === 'ground') {
+            const dist = Math.hypot(hit.x - cur.x, hit.z - cur.z);
+            if (dist >= 0.7 && (!best || dist > best.dist)) {
+              best = { sx, sy, dist, hit };
+            }
+          }
+        }
+        if (best && best.dist >= 1.2) break;
+      }
+      return best;
+    });
+
+  let groundProbe = await findGroundPoint();
+  for (let turn = 0; !groundProbe && turn < 6; turn++) {
+    await page.evaluate(() => window.__aftersightCamera.streetLook(Math.PI / 3, -0.05, { immediate: true }));
+    await page.waitForTimeout(80);
+    groundProbe = await findGroundPoint();
+  }
+  assert(groundProbe, `${label}: expected a walkable road/ground point ahead in Street View`);
+
+  if (!useTouch) {
+    await page.mouse.move(groundProbe.sx, groundProbe.sy);
+    await page.waitForTimeout(120);
+  }
+  const posBeforeMove = await page.evaluate(() => window.__aftersightCamera.streetPos);
+  if (!useTouch) {
+    await page.mouse.click(groundProbe.sx, groundProbe.sy);
+  } else {
+    await page.touchscreen.tap(groundProbe.sx, groundProbe.sy);
+  }
+  await waitCameraSettled(3500);
+
+  const posAfterMove = await page.evaluate(() => window.__aftersightCamera.streetPos);
+  const movedXZ = Math.hypot(posAfterMove.x - posBeforeMove.x, posAfterMove.z - posBeforeMove.z);
+  assert(
+    movedXZ > 0.45,
+    `${label}: clicking/tapping ground in Street View must move streetPos in XZ (moved ${movedXZ.toFixed(3)})`,
+  );
+  assert(
+    posAfterMove.x >= 0 && posAfterMove.x <= 18 && posAfterMove.z >= 0 && posAfterMove.z <= 18,
+    `${label}: streetPos must stay inside [0,18], got ${JSON.stringify(posAfterMove)}`,
+  );
+
+  // Capture Street View look+move screenshot (hover a centered road spot on desktop so the ground target ring shows clearly)
+  if (!useTouch) {
+    const hoverRingPt = await page.evaluate(() => {
+      const r = window.__AS.renderer;
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      const infoRect = document.getElementById('streetInfo')?.getBoundingClientRect();
+      const inRect = (rc, x, y) =>
+        rc && rc.width > 0 && x >= rc.left - 8 && x <= rc.right + 8 && y >= rc.top - 8 && y <= rc.bottom + 8;
+      for (const fy of [0.72, 0.76, 0.68, 0.8]) {
+        for (const fx of [0.5, 0.46, 0.54, 0.4, 0.6]) {
+          const sx = Math.round(w * fx);
+          const sy = Math.round(h * fy);
+          if (inRect(infoRect, sx, sy)) continue;
+          const hit = r.pickStreetTarget(sx, sy);
+          if (hit && hit.kind === 'ground') return { sx, sy };
+        }
+      }
+      return null;
+    });
+    if (hoverRingPt) {
+      await page.mouse.move(hoverRingPt.sx, hoverRingPt.sy);
+      await page.waitForTimeout(140);
+    }
+    await saveShot(page, 'streetview-look-desktop.png');
+    console.log('Saved desktop Street View look/walk shot:', path.join(OUT_DIR, 'streetview-look-desktop.png'));
+  } else {
+    // Turn slightly right on phone so the shot frames cleanly down Main Street
+    await page.evaluate(() => window.__aftersightCamera.streetLook(-0.45, 0.04, { immediate: true }));
+    await page.waitForTimeout(120);
+    await saveShot(page, 'streetview-phone.png');
+    console.log('Saved phone Street View look/walk shot:', path.join(OUT_DIR, 'streetview-phone.png'));
+  }
+
+  // 9. Click/tap another visible building in Street View -> switches #streetInfo building card and stays in Street View
+  const findOtherBuilding = () =>
+    page.evaluate(() => {
+      const r = window.__AS.renderer;
+      const curState = window.__AS.streetState();
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      const infoRect = document.getElementById('streetInfo')?.getBoundingClientRect();
+      const backRect = document.getElementById('streetBack')?.getBoundingClientRect();
+      const inRect = (rc, x, y) =>
+        rc && rc.width > 0 && x >= rc.left - 8 && x <= rc.right + 8 && y >= rc.top - 8 && y <= rc.bottom + 8;
+      for (const fy of [0.36, 0.44, 0.5, 0.3, 0.56]) {
+        for (const fx of [0.5, 0.35, 0.65, 0.22, 0.78, 0.14, 0.86]) {
+          const sx = Math.round(w * fx);
+          const sy = Math.round(h * fy);
+          if (inRect(infoRect, sx, sy) || inRect(backRect, sx, sy)) continue;
+          const hit = r.pickStreetTarget(sx, sy);
+          if (hit && hit.kind === 'building' && (hit.u !== curState.u || hit.v !== curState.v)) {
+            const tile = window.__AS.engine.town.get(hit.u, hit.v);
+            if (tile?.lot?.label) {
+              return { sx, sy, u: hit.u, v: hit.v, label: tile.lot.label };
+            }
+          }
+        }
+      }
+      return null;
+    });
+
+  let otherBldg = await findOtherBuilding();
+  for (let turn = 0; !otherBldg && turn < 6; turn++) {
+    await page.evaluate(() => window.__aftersightCamera.streetLook(Math.PI / 3, 0, { immediate: true }));
+    await page.waitForTimeout(90);
+    otherBldg = await findOtherBuilding();
+  }
+  assert(otherBldg, `${label}: expected another visible building to click in Street View`);
+
+  const prevTitle = await page.evaluate(() => document.querySelector('#streetInfo .street-bldg-title')?.textContent?.trim() || '');
+  if (!useTouch) {
+    await page.mouse.click(otherBldg.sx, otherBldg.sy);
+  } else {
+    await page.touchscreen.tap(otherBldg.sx, otherBldg.sy);
+  }
+  await waitCameraSettled(3500);
+
+  const afterBldgClick = await page.evaluate(() => ({
+    open: window.__AS.streetState().open,
+    kind: window.__AS.streetState().kind,
+    u: window.__AS.streetState().u,
+    v: window.__AS.streetState().v,
+    title: document.querySelector('#streetInfo .street-bldg-title')?.textContent?.trim() || '',
+  }));
+  assert.strictEqual(afterBldgClick.open, true, `${label}: clicking another building must stay in Street View`);
+  assert.strictEqual(afterBldgClick.kind, 'building', `${label}: streetView kind must remain 'building'`);
+  assert(
+    afterBldgClick.u === otherBldg.u && afterBldgClick.v === otherBldg.v,
+    `${label}: streetView must focus clicked building (${otherBldg.u},${otherBldg.v}), got (${afterBldgClick.u},${afterBldgClick.v})`,
+  );
+  assert(
+    afterBldgClick.title !== prevTitle || afterBldgClick.title.includes(otherBldg.label),
+    `${label}: #streetInfo building title must update to ${otherBldg.label} (was "${prevTitle}", now "${afterBldgClick.title}")`,
+  );
+
+  if (!useTouch) {
+    await saveShot(page, 'streetview-building-click-desktop.png');
+    console.log('Saved desktop Street View building click shot:', path.join(OUT_DIR, 'streetview-building-click-desktop.png'));
+  }
+
+  // 10. Try clicking a visible resident in Street View (look around gently if none is directly in frame)
+  const findVisibleResident = () =>
+    page.evaluate(() => {
+      const r = window.__AS.renderer;
+      const walkers = window.__AS.residentWalkers();
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      const infoRect = document.getElementById('streetInfo')?.getBoundingClientRect();
+      const inRect = (rc, x, y) =>
+        rc && rc.width > 0 && x >= rc.left - 8 && x <= rc.right + 8 && y >= rc.top - 8 && y <= rc.bottom + 8;
+      for (const wk of walkers) {
+        if (wk.x < 30 || wk.x > w - 30 || wk.y < 60 || wk.y > h - 100) continue;
+        if (inRect(infoRect, wk.x, wk.y)) continue;
+        const hit = r.pickStreetTarget(wk.x, wk.y);
+        if (hit && hit.kind === 'resident') {
+          return { sx: wk.x, sy: wk.y, id: hit.id, name: hit.name };
+        }
+      }
+      return null;
+    });
+
+  let visibleResident = await findVisibleResident();
+  for (let turn = 0; !visibleResident && turn < 6; turn++) {
+    await page.evaluate(() => window.__aftersightCamera.streetLook(Math.PI / 3, 0, { immediate: true }));
+    await page.waitForTimeout(80);
+    visibleResident = await findVisibleResident();
+  }
+  if (visibleResident) {
+    if (!useTouch) {
+      await page.mouse.click(visibleResident.sx, visibleResident.sy);
+    } else {
+      await page.touchscreen.tap(visibleResident.sx, visibleResident.sy);
+    }
+    await waitCameraSettled(3500);
+    const afterResClick = await page.evaluate(() => ({
+      open: window.__AS.streetState().open,
+      kind: window.__AS.streetState().kind,
+      id: window.__AS.streetState().id,
+      name: document.querySelector('#streetInfo .resident-name')?.textContent?.trim() || '',
+    }));
+    assert.strictEqual(afterResClick.open, true, `${label}: clicking visible resident must stay in Street View`);
+    assert.strictEqual(afterResClick.kind, 'resident', `${label}: clicking visible resident must switch to resident card`);
+    assert.strictEqual(afterResClick.id, visibleResident.id, `${label}: resident id mismatch after Street View tap`);
+    console.log(`${label}: clicked visible resident ${afterResClick.name} in Street View OK`);
+  } else {
+    console.log(`${label}: no unobstructed resident currently in Street View frustum (skipped gracefully)`);
+  }
+
+  // 11. ← Town returns to overview at the exact rotated yaw (~225°)
+  await tapOrClick('#streetBack');
+  await page.waitForFunction(() => {
+    const s = window.__AS.streetState();
+    return !s.open && !s.transitioning;
+  }, null, { timeout: 3500 });
+  await page.waitForTimeout(120);
+
+  const postExit = await page.evaluate(() => ({
+    mode: window.__aftersightCamera.mode,
+    yaw: window.__aftersightCamera.yaw,
+  }));
+  assert.strictEqual(postExit.mode, 'town', `${label}: ← Town must return to 'town' overview mode`);
+  assert(
+    Math.abs(angleDiff(postExit.yaw, rotatedPreStreet.yaw)) < 0.05,
+    `${label}: exiting Street View must restore rotated overview yaw (${rotatedPreStreet.yaw.toFixed(3)} -> ${postExit.yaw.toFixed(3)})`,
+  );
+
+  // Restore clean default fit before returning
+  await page.evaluate(() => window.__AS.renderer.resetCamera({ instant: true }));
+  console.log(`${label} 360° map rotation & Street View exploration checks passed.`);
 }
 
 async function run() {
@@ -2449,6 +3001,9 @@ async function run() {
     // Desktop audio HUD, unlock, mute persistence & SFX event checks
     await verifyAudio(page, { useTouch: false, label: 'desktop', hudShot: 'desktop-audio-hud.png' });
 
+    // Desktop 360° map rotation & Google Street View-style exploration checks
+    await verifyRotationAndStreetNav(page, { useTouch: false, label: 'desktop' });
+
     await desktopCtx.close();
 
     // --- 2. PHONE PORTRAIT PLAYTEST (390x664) ---
@@ -3234,6 +3789,8 @@ async function run() {
     const narrowPulseFit = await mPage.evaluate(() => {
       const stripEl = document.getElementById('pulseStrip');
       const strip = stripEl.getBoundingClientRect();
+      const camEl = document.getElementById('camera');
+      const camRect = camEl ? camEl.getBoundingClientRect() : null;
       const items = [...stripEl.querySelectorAll('.pulse-item')].map((el) => {
         const r = el.getBoundingClientRect();
         return { metric: el.dataset.metric, left: r.left, right: r.right, top: r.top, bottom: r.bottom };
@@ -3245,10 +3802,13 @@ async function run() {
         pulseRight: strip.right,
         stripScrollW: stripEl.scrollWidth,
         stripClientW: stripEl.clientWidth,
+        camLeft: camRect ? camRect.left : 0,
+        camRight: camRect ? camRect.right : 0,
         items,
       };
     });
     assert(!narrowPulseFit.overflowX && narrowPulseFit.pulseRight <= narrowPulseFit.vw, `360px pulse strip must fit without horizontal overflow: ${JSON.stringify(narrowPulseFit)}`);
+    assert(narrowPulseFit.camLeft >= 0 && narrowPulseFit.camRight <= narrowPulseFit.vw + 0.5, `360px #camera cluster (with #rotateView) must fit inside viewport: ${JSON.stringify(narrowPulseFit)}`);
     assert(narrowPulseFit.stripScrollW <= narrowPulseFit.stripClientW + 1, `360px pulse strip must not clip: ${JSON.stringify(narrowPulseFit)}`);
     const narrowTop = narrowPulseFit.items[0].top;
     for (const r of narrowPulseFit.items) {
@@ -3290,6 +3850,9 @@ async function run() {
       hudShot: 'phone-audio-hud.png',
       mutedShot: 'phone-audio-muted.png',
     });
+
+    // Phone portrait (390x664, touch) 360° map rotation & Street View exploration checks
+    await verifyRotationAndStreetNav(mPage, { useTouch: true, label: 'phone' });
 
     await mobileCtx.close();
 

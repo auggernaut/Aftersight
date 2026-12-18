@@ -33,6 +33,7 @@ export class Buildings3D {
     this.buildingMeshes = []; // Individual vertical building meshes for exact raycasting & LOS checks
     this.quadMeshes = []; // Rendered opaque building quadrant meshes (includes non-solid benches/fountains/plinths)
     this.lotPadMesh = null;
+    this.trees = []; // { x, y, z, radius, height, scale, pine } for street-view vantage occlusion checks
     this.lotMeta = new Map(); // "u,v" -> { u, v, heightY, baseY, mesh, isSolid }
     this.disposables = [];
   }
@@ -48,6 +49,7 @@ export class Buildings3D {
     this.buildingMeshes.length = 0;
     this.quadMeshes.length = 0;
     this.lotPadMesh = null;
+    this.trees.length = 0;
     this.lotMeta.clear();
   }
 
@@ -69,6 +71,15 @@ export class Buildings3D {
 
     const addLotTree = (x, y, z, scale, pine, seed) => {
       lotTrunks.push({ x, y, z, s: scale });
+      this.trees.push({
+        x,
+        y,
+        z,
+        radius: (pine ? 0.23 : 0.24) * scale,
+        height: (pine ? 0.85 : 0.66) * scale,
+        scale,
+        pine: Boolean(pine),
+      });
       if (pine) {
         lotPines.push({ x, y, z, s: scale, color: pickPineColor(env.season, seed) });
       } else {
