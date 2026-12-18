@@ -164,6 +164,7 @@ function toggleMeterPanel(metricKey, anchorEl = null) {
 
 hud = new HudView({
   onSpeedChange: (speed) => engine.setSpeed(speed),
+  onRotate: () => renderer.rotateBy(Math.PI / 2),
   onZoom: (factor) => renderer.zoomBy(factor),
   onResetCamera: () => renderer.resetCamera(),
   onToggleDayCycle: () => renderer.toggleDayCycle(),
@@ -288,6 +289,29 @@ streetView = new StreetViewController({
   },
   onSwoopOut: () => {
     soundManager.playSfx('sfx-swoop-out');
+  },
+  onSelectBuilding: (u, v) => {
+    if (!engine?.town) return;
+    const tile = engine.town.get(u, v);
+    if (!tile || !tile.lot) return;
+    if (streetView.focusBuilding(u, v, engine.state, engine.town)) {
+      soundManager.playSfx('sfx-ui-tap', { volume: 0.45, cooldownMs: 180 });
+    }
+  },
+  onSelectResident: (residentId) => {
+    if (!engine?.state) return;
+    const resident = getResidentById(engine.state, residentId);
+    if (!resident) return;
+    const hadNews = engine.hasResidentNews(resident.id);
+    engine.markResidentNewsRead(resident.id);
+    const walker = (engine.agents?.residentWalkers || []).find((w) => w.id === resident.id);
+    const walkerPos = walker ? { u: walker.u, v: walker.v } : null;
+    if (streetView.focusResident(resident, engine.state, engine.town, walkerPos, { highlightNewest: hadNews })) {
+      soundManager.playSfx('sfx-ui-tap', { volume: 0.45, cooldownMs: 180 });
+    }
+  },
+  onMoveStep: () => {
+    soundManager.playSfx('sfx-ui-tap', { volume: 0.3, cooldownMs: 260 });
   },
 });
 
@@ -469,6 +493,52 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
+
+// Diagnostics & camera control hooks for E2E and debugging
+window.__aftersightCamera = {
+  get mode() {
+    return renderer.cameraMode;
+  },
+  get yaw() {
+    return renderer.cameraYaw;
+  },
+  get streetYaw() {
+    return renderer.streetRig ? renderer.streetRig.yaw : 0;
+  },
+  get streetPitch() {
+    return renderer.streetRig ? renderer.streetRig.pitch : 0;
+  },
+  get streetPos() {
+    if (renderer.streetRig) {
+      const p = renderer.streetRig.pos;
+      return { x: p.x, y: p.y, z: p.z };
+    }
+    const p = renderer.camera ? renderer.camera.position : { x: 0, y: 0, z: 0 };
+    return { x: p.x, y: p.y, z: p.z };
+  },
+  get streetFreeRoam() {
+    return Boolean(renderer.streetRig?.freeRoam);
+  },
+  get moving() {
+    return Boolean(renderer.flight || renderer.yawAnim || renderer.streetRig?.glide);
+  },
+  get target() {
+    return { x: renderer.targetX, z: renderer.targetZ };
+  },
+  rotateBy(rad, opts) {
+    renderer.rotateBy(rad, opts);
+  },
+  setYaw(rad, opts) {
+    renderer.setYaw(rad, opts);
+  },
+  streetLook(dyaw, dpitch, opts) {
+    renderer.streetLook(dyaw, dpitch, opts);
+  },
+  project(u, v, z = 0) {
+    const p = renderer._projectWorld(u, v, z);
+    return { x: p.x, y: p.y };
+  },
+};
 
 // Clean test & inspection hooks for automated playtests
 window.__AS = {

@@ -1,5 +1,6 @@
 import {
   Box3,
+  CircleGeometry,
   DirectionalLight,
   DoubleSide,
   EdgesGeometry,
@@ -13,6 +14,7 @@ import {
   Plane,
   PlaneGeometry,
   Raycaster,
+  RingGeometry,
   Scene,
   SRGBColorSpace,
   Vector2,
@@ -23,7 +25,7 @@ import { GRID_SIZE } from '../sim/town.js';
 import { hash2 } from '../sim/rng.js';
 import { computeVitality, getSeason } from '../sim/state.js';
 import { SLAB_BOTTOM_INSET, SLAB_BOTTOM_Z, Terrain3D } from './terrain3d.js';
-import { VALLEY_HORIZON_RATIO, drawBirds, paintValley } from './valley.js';
+import { VALLEY_HORIZON_RATIO, drawBirds, paintValley, paintValleyCorners } from './valley.js';
 import { Buildings3D } from './buildings3d.js';
 import { Characters3D } from './characters3d.js';
 import { Traffic3D } from './traffic3d.js';
@@ -34,16 +36,21 @@ const TILE_H = 32;
 const TOWN_FOV = 30;
 const STREET_FOV = 46;
 const TOWN_PITCH = (38 * Math.PI) / 180;
+const DEFAULT_TOWN_YAW = Math.PI / 4;
+const BASE_BACKDROP_HEADING = -Math.PI * 0.75; // camera forward atan2(x,z) at DEFAULT_TOWN_YAW
 const COS_PITCH = Math.cos(TOWN_PITCH);
 const SIN_PITCH = Math.sin(TOWN_PITCH);
 const INV_SQRT2 = Math.SQRT1_2;
-const CAM_DIR_X = COS_PITCH * INV_SQRT2;
-const CAM_DIR_Y = SIN_PITCH;
-const CAM_DIR_Z = COS_PITCH * INV_SQRT2;
+
+const STREET_MIN_PITCH = (-12 * Math.PI) / 180;
+const STREET_MAX_PITCH = (38 * Math.PI) / 180;
+const TWIST_THRESHOLD_RAD = (5 * Math.PI) / 180;
 
 const DRAG_THRESHOLD_PX = 8;
 const WALKER_HIT_TOUCH_PX = 26;
 const WALKER_HIT_MOUSE_PX = 18;
+const WALKER_HIT_STREET_MOUSE_PX = 28;
+const WALKER_HIT_STREET_TOUCH_PX = 40;
 
 const PULSE_COLORS = {
   coop: { stroke: '#2ce0a2', fill: '#2ce0a2', badgeBg: '#16654c' },
@@ -86,6 +93,7 @@ const DIORAMA_FIT_POINTS = [
   [0, 0, GRID_SIZE],
   [GRID_SIZE, 0, 0],
   [GRID_SIZE, 0, GRID_SIZE],
+  [SLAB_BOTTOM_INSET, SLAB_BOTTOM_Z * Z_SCALE, SLAB_BOTTOM_INSET],
   [SLAB_BOTTOM_INSET, SLAB_BOTTOM_Z * Z_SCALE, GRID_SIZE - SLAB_BOTTOM_INSET],
   [GRID_SIZE - SLAB_BOTTOM_INSET, SLAB_BOTTOM_Z * Z_SCALE, SLAB_BOTTOM_INSET],
   [GRID_SIZE - SLAB_BOTTOM_INSET, SLAB_BOTTOM_Z * Z_SCALE, GRID_SIZE - SLAB_BOTTOM_INSET],
@@ -94,6 +102,20 @@ const DIORAMA_FIT_POINTS = [
 
 function easeInOutCubic(t) {
   return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+}
+
+function easeOutCubic(t) {
+  return 1 - Math.pow(1 - t, 3);
+}
+
+function normalizeAngle(rad) {
+  let a = (rad + Math.PI) % (Math.PI * 2);
+  if (a < 0) a += Math.PI * 2;
+  return a - Math.PI;
+}
+
+function clampPitch(rad) {
+  return Math.max(STREET_MIN_PITCH, Math.min(STREET_MAX_PITCH, rad));
 }
 
 /**
@@ -133,6 +155,8 @@ export class TownRenderer {
     this.backdropCanvas = backdropCanvas || document.getElementById('backdropCanvas');
     this.backdropCtx = this.backdropCanvas ? this.backdropCanvas.getContext('2d') : null;
     this.valleyCache = document.createElement('canvas');
+    this.valleyCornersCache = document.createElement('canvas');
+    this.valleyPanoWidth = 1;
     this.backdropTopPad = 0;
     this._backdropCacheKey = '';
     this._lastBackdropDrawKey = '';
@@ -151,8 +175,10 @@ export class TownRenderer {
     this.height = 1;
     this.dpr = 1;
 
-    // Town camera state (scalar zoom + target in world grid coords; panX/panY kept synced for API compat)
+    // Town camera state (scalar zoom + dynamic yaw + target in world grid coords; panX/panY kept synced for API compat)
     this.zoom = 1;
+    this.cameraYaw = DEFAULT_TOWN_YAW;
+    this.yawAnim = null; // { startYaw, endYaw, elapsed, duration, preserveTarget }
     this.targetX = GRID_SIZE * 0.5;
     this.targetZ = GRID_SIZE * 0.5;
     this.panX = 0;
@@ -199,10 +225,28 @@ export class TownRenderer {
     // Input gesture state
     this.pointers = new Map();
     this.dragStart = null;
+    this.orbitStart = null;
     this.pinchStartDist = 0;
     this.pinchStartZoom = 1;
+    this.pinchStartAngle = 0;
+    this.pinchStartYaw = DEFAULT_TOWN_YAW;
+    this.pinchTwistEngaged = false;
+    this.pinchTwistOffset = 0;
+    this.pinchPrevCenter = null;
     this.movedDuringTap = false;
     this.multiTouchGesture = false;
+
+    // Street View interactive hover/tap target ring & held keyboard navigation
+    this.streetHoverPt = null;
+    this.streetTapRing = null;
+    this.streetKeys = {
+      forward: false,
+      back: false,
+      strafeLeft: false,
+      strafeRight: false,
+      turnLeft: false,
+      turnRight: false,
+    };
 
     // Three.js WebGL initialization with graceful fallback
     this.webglFailed = false;
@@ -302,6 +346,46 @@ export class TownRenderer {
       this.effectsGroup.add(g);
       this.pulsePool.push({ group: g, fill, edge });
     }
+
+    // Google Street View-style 3D walkable ground target ring (hover & tap flash)
+    const haloGeo = new RingGeometry(0.235, 0.278, 32);
+    haloGeo.rotateX(-Math.PI / 2);
+    const ringGeo = new RingGeometry(0.175, 0.235, 32);
+    ringGeo.rotateX(-Math.PI / 2);
+    const discGeo = new CircleGeometry(0.175, 32);
+    discGeo.rotateX(-Math.PI / 2);
+
+    this.streetTargetGroup = new Group();
+    this.streetTargetHaloMat = new MeshBasicMaterial({
+      color: '#0e3c44',
+      transparent: true,
+      opacity: 0.42,
+      depthWrite: false,
+      side: DoubleSide,
+    });
+    this.streetTargetRingMat = new MeshBasicMaterial({
+      color: '#ffffff',
+      transparent: true,
+      opacity: 0.92,
+      depthWrite: false,
+      side: DoubleSide,
+    });
+    this.streetTargetDiscMat = new MeshBasicMaterial({
+      color: '#fff8de',
+      transparent: true,
+      opacity: 0.28,
+      depthWrite: false,
+      side: DoubleSide,
+    });
+    const haloMesh = new Mesh(haloGeo, this.streetTargetHaloMat);
+    const ringMesh = new Mesh(ringGeo, this.streetTargetRingMat);
+    const discMesh = new Mesh(discGeo, this.streetTargetDiscMat);
+    haloMesh.renderOrder = 5;
+    ringMesh.renderOrder = 6;
+    discMesh.renderOrder = 5;
+    this.streetTargetGroup.add(haloMesh, discMesh, ringMesh);
+    this.streetTargetGroup.visible = false;
+    this.effectsGroup.add(this.streetTargetGroup);
   }
 
   _showWebGLFallback() {
@@ -330,7 +414,7 @@ export class TownRenderer {
     this.pulseBadgeEls = [];
   }
 
-  // --- Camera distance & pan conversion ---
+  // --- Camera distance & yaw-aware pan conversion ---
 
   _distanceForZoom(zoom) {
     const fovRad = (TOWN_FOV * Math.PI) / 180;
@@ -338,24 +422,28 @@ export class TownRenderer {
     return (Math.SQRT2 * h) / (2 * Math.tan(fovRad * 0.5) * TILE_W * Math.max(0.15, zoom));
   }
 
-  _syncTargetFromPan() {
-    const hw = (TILE_W / 2) * this.zoom;
-    const hh = (TILE_H / 2) * this.zoom;
+  _syncTargetFromPan(yaw = this.cameraYaw) {
+    const scaleX = TILE_W * INV_SQRT2 * this.zoom;
+    const scaleY = TILE_H * INV_SQRT2 * this.zoom;
     const px = this.panX + this.nudgeX;
     const py = this.panY + this.nudgeY;
-    const du = (-px / Math.max(1, hw) + -py / Math.max(1, hh)) * 0.5;
-    const dv = (-py / Math.max(1, hh) - -px / Math.max(1, hw)) * 0.5;
-    this.targetX = GRID_SIZE * 0.5 + du;
-    this.targetZ = GRID_SIZE * 0.5 + dv;
+    const r = -px / Math.max(1, scaleX);
+    const d = -py / Math.max(1, scaleY);
+    const c = Math.cos(yaw);
+    const s = Math.sin(yaw);
+    this.targetX = GRID_SIZE * 0.5 + (r * c + d * s);
+    this.targetZ = GRID_SIZE * 0.5 + (-r * s + d * c);
   }
 
-  _syncPanFromTarget() {
+  _syncPanFromTarget(yaw = this.cameraYaw) {
     const du = this.targetX - GRID_SIZE * 0.5;
     const dv = this.targetZ - GRID_SIZE * 0.5;
-    const hw = (TILE_W / 2) * this.zoom;
-    const hh = (TILE_H / 2) * this.zoom;
-    this.panX = -(du - dv) * hw - this.nudgeX;
-    this.panY = -(du + dv) * hh - this.nudgeY;
+    const scaleX = TILE_W * INV_SQRT2 * this.zoom;
+    const scaleY = TILE_H * INV_SQRT2 * this.zoom;
+    const c = Math.cos(yaw);
+    const s = Math.sin(yaw);
+    this.panX = -(du * c - dv * s) * scaleX - this.nudgeX;
+    this.panY = -(du * s + dv * c) * scaleY - this.nudgeY;
   }
 
   _clampTarget() {
@@ -378,13 +466,55 @@ export class TownRenderer {
       this.camera.fov = TOWN_FOV;
       this.camera.updateProjectionMatrix();
     }
+    const dirX = COS_PITCH * Math.sin(this.cameraYaw);
+    const dirZ = COS_PITCH * Math.cos(this.cameraYaw);
     this.camera.position.set(
-      this.targetX + CAM_DIR_X * dist,
-      CAM_DIR_Y * dist,
-      this.targetZ + CAM_DIR_Z * dist,
+      this.targetX + dirX * dist,
+      SIN_PITCH * dist,
+      this.targetZ + dirZ * dist,
     );
     this.camera.lookAt(this.targetX, 0, this.targetZ);
     this.camera.updateMatrixWorld();
+  }
+
+  /** Set overview yaw immediately (in radians), orbiting around the current focus point if panned. */
+  setYaw(rad, { preserveTarget = true } = {}) {
+    if (!Number.isFinite(rad)) return;
+    this.yawAnim = null;
+    if (preserveTarget && this.hasManualCamera) {
+      this._syncTargetFromPan(this.cameraYaw);
+      this.cameraYaw = rad;
+      this._syncPanFromTarget(this.cameraYaw);
+    } else {
+      this.cameraYaw = rad;
+    }
+    if (this.cameraMode === 'town') {
+      this._applyTownCamera();
+    }
+  }
+
+  /** Rotate overview yaw by deltaRad (smoothly eased by default). */
+  rotateBy(deltaRad, { animate = true, duration = 0.34 } = {}) {
+    if (this.cameraMode !== 'town' || !Number.isFinite(deltaRad)) return;
+    this.nudgeX = 0;
+    this.nudgeY = 0;
+    this.targetNudgeX = 0;
+    this.targetNudgeY = 0;
+    this.nudgeHold = 0;
+    if (!animate || this.reducedMotion.matches || duration <= 0) {
+      const baseYaw = this.yawAnim ? this.yawAnim.endYaw : this.cameraYaw;
+      this.setYaw(baseYaw + deltaRad, { preserveTarget: this.hasManualCamera });
+      return;
+    }
+    const startYaw = this.cameraYaw;
+    const endYaw = (this.yawAnim ? this.yawAnim.endYaw : this.cameraYaw) + deltaRad;
+    this.yawAnim = {
+      startYaw,
+      endYaw,
+      elapsed: 0,
+      duration,
+      preserveTarget: this.hasManualCamera,
+    };
   }
 
   // --- Public API (matches main.js, overlays, streetView UI, and e2e tests) ---
@@ -394,7 +524,10 @@ export class TownRenderer {
     if (this.inputBlocked) {
       this.pointers.clear();
       this.dragStart = null;
+      this.orbitStart = null;
       this.pinchStartDist = 0;
+      this.pinchTwistEngaged = false;
+      this.pinchPrevCenter = null;
       this.movedDuringTap = false;
       this.multiTouchGesture = false;
       this.hoveringWalker = false;
@@ -408,6 +541,7 @@ export class TownRenderer {
       zoom: base.zoom,
       panX: base.panX,
       panY: base.panY,
+      yaw: this.cameraYaw,
       hasManualCamera: this.hasManualCamera,
       nudgeX: this.nudgeX,
       nudgeY: this.nudgeY,
@@ -429,9 +563,15 @@ export class TownRenderer {
       ty = this.streetRig.curTarget.y;
       tz = this.streetRig.curTarget.z;
     }
+    const rig = this.streetRig;
     return {
       mode: this.cameraMode,
       fov: +fov.toFixed(2),
+      yaw: +this.cameraYaw.toFixed(4),
+      streetYaw: rig ? +rig.yaw.toFixed(4) : 0,
+      streetPitch: rig ? +rig.pitch.toFixed(4) : 0,
+      streetFreeRoam: Boolean(rig?.freeRoam),
+      moving: Boolean(this.flight || this.yawAnim || rig?.glide),
       position: { x: +pos.x.toFixed(3), y: +pos.y.toFixed(3), z: +pos.z.toFixed(3) },
       target: { x: +tx.toFixed(3), y: +ty.toFixed(3), z: +tz.toFixed(3) },
       zoom: +this.zoom.toFixed(4),
@@ -454,11 +594,16 @@ export class TownRenderer {
 
   cancelCameraTween() {
     this.flight = null;
+    this.yawAnim = null;
+    this.streetHoverPt = null;
+    this.streetTapRing = null;
+    this.clearStreetKeys();
     if (this.streetRig?.savedTown) {
       const s = this.streetRig.savedTown;
       this.zoom = s.zoom;
       this.panX = s.panX;
       this.panY = s.panY;
+      if (Number.isFinite(s.yaw)) this.cameraYaw = s.yaw;
       this.nudgeX = s.nudgeX || 0;
       this.nudgeY = s.nudgeY || 0;
       this.hasManualCamera = Boolean(s.hasManualCamera);
@@ -477,6 +622,344 @@ export class TownRenderer {
   setStreetZoom(factor) {
     if (!this.streetRig) return;
     this.streetRig.targetZoomFactor = Math.max(1, Math.min(1.28, factor));
+  }
+
+  // --- Street View exploration (free look, ground walk/glide, building/resident focus, WASD/arrows) ---
+
+  _dirToYawPitch(fromPos, toPos) {
+    const dx = toPos.x - fromPos.x;
+    const dy = toPos.y - fromPos.y;
+    const dz = toPos.z - fromPos.z;
+    const len = Math.max(1e-5, Math.hypot(dx, dy, dz));
+    const yaw = Math.atan2(dx, dz);
+    const pitch = Math.asin(Math.max(-0.98, Math.min(0.98, dy / len)));
+    return { yaw, pitch };
+  }
+
+  _isInsideSolidBuilding(x, z, pad = 0.16) {
+    const meshes = this.buildings3d?.buildingMeshes;
+    if (!meshes || !meshes.length) return null;
+    for (let i = 0; i < meshes.length; i++) {
+      const m = meshes[i];
+      const box = m.userData?.bounds;
+      if (!box) continue;
+      if (x >= box.min.x - pad && x <= box.max.x + pad && z >= box.min.z - pad && z <= box.max.z + pad) {
+        return m.userData;
+      }
+    }
+    return null;
+  }
+
+  _isWalkablePoint(x, z, town = this.lastTown) {
+    if (x < 0.4 || z < 0.4 || x > GRID_SIZE - 0.4 || z > GRID_SIZE - 0.4) return false;
+    const u = Math.floor(x);
+    const v = Math.floor(z);
+    const tile = town?.get(u, v);
+    if (!tile || tile.kind === 'water') return false;
+    if (this._isInsideSolidBuilding(x, z, 0.16)) return false;
+    return true;
+  }
+
+  streetLook(dyaw, dpitch, { immediate = false } = {}) {
+    if (this.cameraMode !== 'street' || !this.streetRig) return;
+    const rig = this.streetRig;
+    rig.freeRoam = true;
+    if (rig.glide && rig.glide.lockLook) {
+      rig.glide.lockLook = false;
+    }
+    rig.targetYaw += dyaw;
+    rig.targetPitch = clampPitch(rig.targetPitch + dpitch);
+    if (immediate || this.reducedMotion.matches) {
+      rig.yaw = rig.targetYaw;
+      rig.pitch = rig.targetPitch;
+      this._applyStreetCameraNow();
+    }
+  }
+
+  streetMoveTo(x, z) {
+    if (this.cameraMode !== 'street' || !this.streetRig) return false;
+    const tx = Math.max(0.4, Math.min(GRID_SIZE - 0.4, x));
+    const tz = Math.max(0.4, Math.min(GRID_SIZE - 0.4, z));
+    if (!this._isWalkablePoint(tx, tz, this.lastTown)) return false;
+
+    const rig = this.streetRig;
+    const surfaceY = this._sampleActualSurfaceY(tx, tz, this.lastTown);
+    const eyeClearance = this.width < 640 ? 0.25 : 0.24;
+    const targetPos = new Vector3(tx, surfaceY + eyeClearance, tz);
+
+    rig.freeRoam = true;
+    rig.basePos.copy(targetPos);
+    const dist = Math.hypot(tx - rig.pos.x, tz - rig.pos.z);
+    this.streetTapRing = { x: tx, y: surfaceY + 0.016, z: tz, age: 0, maxAge: 0.55 };
+
+    if (this.reducedMotion.matches || dist < 0.02) {
+      rig.glide = null;
+      rig.pos.copy(targetPos);
+      this._applyStreetCameraNow();
+      return true;
+    }
+
+    const duration = Math.max(0.45, Math.min(0.65, 0.4 + dist * 0.045));
+    rig.glide = {
+      kind: 'walk',
+      startPos: rig.pos.clone(),
+      endPos: targetPos,
+      elapsed: 0,
+      duration,
+      lockLook: false,
+    };
+    return true;
+  }
+
+  streetFocusBuilding(u, v, town = this.lastTown) {
+    if (this.cameraMode !== 'street' || !this.streetRig) return false;
+    const rig = this.streetRig;
+    const vantage = this._pickBuildingVantage(u, v, town);
+    const { yaw, pitch } = this._dirToYawPitch(vantage.pos, vantage.target);
+    const endYaw = rig.yaw + normalizeAngle(yaw - rig.yaw);
+
+    rig.kind = 'building';
+    rig.residentId = null;
+    rig.u = u;
+    rig.v = v;
+    rig.basePos.copy(vantage.pos);
+    rig.baseTarget.copy(vantage.target);
+    rig.targetZoomFactor = 1;
+    rig.freeRoam = true;
+    this.streetHoverPt = null;
+
+    if (this.reducedMotion.matches) {
+      rig.glide = null;
+      rig.pos.copy(vantage.pos);
+      rig.curTarget.copy(vantage.target);
+      rig.yaw = endYaw;
+      rig.targetYaw = endYaw;
+      rig.pitch = pitch;
+      rig.targetPitch = pitch;
+      rig.fov = vantage.fov;
+      this._applyStreetCameraNow();
+      return true;
+    }
+
+    rig.glide = {
+      kind: 'focus',
+      startPos: rig.pos.clone(),
+      endPos: vantage.pos.clone(),
+      startYaw: rig.yaw,
+      endYaw,
+      startPitch: rig.pitch,
+      endPitch: pitch,
+      startFov: rig.fov,
+      endFov: vantage.fov,
+      elapsed: 0,
+      duration: 0.58,
+      lockLook: true,
+    };
+    return true;
+  }
+
+  streetFocusResident(residentId, worldU, worldV, u, v, town = this.lastTown) {
+    if (this.cameraMode !== 'street' || !this.streetRig) return false;
+    const rig = this.streetRig;
+    const vantage = this._pickResidentVantage(worldU, worldV, town);
+    const { yaw, pitch } = this._dirToYawPitch(vantage.pos, vantage.target);
+    const endYaw = rig.yaw + normalizeAngle(yaw - rig.yaw);
+
+    rig.kind = 'resident';
+    rig.residentId = residentId;
+    rig.u = u;
+    rig.v = v;
+    rig.basePos.copy(vantage.pos);
+    rig.baseTarget.copy(vantage.target);
+    rig.targetZoomFactor = 1;
+    rig.freeRoam = false;
+    this.streetHoverPt = null;
+
+    if (this.reducedMotion.matches) {
+      rig.glide = null;
+      rig.pos.copy(vantage.pos);
+      rig.curTarget.copy(vantage.target);
+      rig.yaw = endYaw;
+      rig.targetYaw = endYaw;
+      rig.pitch = pitch;
+      rig.targetPitch = pitch;
+      rig.fov = vantage.fov;
+      this._applyStreetCameraNow();
+      return true;
+    }
+
+    rig.glide = {
+      kind: 'focus',
+      startPos: rig.pos.clone(),
+      endPos: vantage.pos.clone(),
+      startYaw: rig.yaw,
+      endYaw,
+      startPitch: rig.pitch,
+      endPitch: pitch,
+      startFov: rig.fov,
+      endFov: vantage.fov,
+      elapsed: 0,
+      duration: 0.55,
+      lockLook: true,
+    };
+    return true;
+  }
+
+  setStreetKeys(partial) {
+    Object.assign(this.streetKeys, partial);
+  }
+
+  clearStreetKeys() {
+    this.streetKeys.forward = false;
+    this.streetKeys.back = false;
+    this.streetKeys.strafeLeft = false;
+    this.streetKeys.strafeRight = false;
+    this.streetKeys.turnLeft = false;
+    this.streetKeys.turnRight = false;
+  }
+
+  _applyStreetCameraNow() {
+    if (!this.camera || !this.streetRig) return;
+    const rig = this.streetRig;
+    const cosP = Math.cos(rig.pitch);
+    const fwdX = cosP * Math.sin(rig.yaw);
+    const fwdY = Math.sin(rig.pitch);
+    const fwdZ = cosP * Math.cos(rig.yaw);
+    rig.curTarget.set(rig.pos.x + fwdX * 2.0, rig.pos.y + fwdY * 2.0, rig.pos.z + fwdZ * 2.0);
+    this.camera.position.copy(rig.pos);
+    const effFov = rig.fov / Math.max(1, 1 + (rig.zoomFactor - 1) * 0.75);
+    if (Math.abs(this.camera.fov - effFov) > 0.01) {
+      this.camera.fov = effFov;
+      this.camera.updateProjectionMatrix();
+    }
+    this.camera.lookAt(rig.curTarget);
+    this.camera.updateMatrixWorld();
+  }
+
+  pickStreetTarget(clientX, clientY, { pointerType = 'mouse' } = {}) {
+    if (this.cameraMode !== 'street' || !this.camera) return null;
+    const rect = this.canvas.getBoundingClientRect();
+    const sx = clientX - rect.left;
+    const sy = clientY - rect.top;
+    if (sx < 0 || sy < 0 || sx > this.width || sy > this.height) return null;
+
+    _ndc.set((sx / this.width) * 2 - 1, -(sy / this.height) * 2 + 1);
+    _raycaster.setFromCamera(_ndc, this.camera);
+    _raycaster.near = 0.05;
+    _raycaster.far = 40;
+
+    // 1. Raycast 3D buildings first to know occlusion distance
+    let bldgHit = null;
+    if (this.buildings3d?.buildingMeshes?.length) {
+      const bHits = _raycaster.intersectObjects(this.buildings3d.buildingMeshes, false);
+      if (bHits.length > 0) {
+        bldgHit = bHits[0];
+      }
+    }
+    const bldgDist = bldgHit ? bldgHit.distance : Infinity;
+
+    // 2. Check walking residents visible in front of buildings
+    const hitRadius =
+      pointerType === 'touch' || pointerType === 'pen' ? WALKER_HIT_STREET_TOUCH_PX : WALKER_HIT_STREET_MOUSE_PX;
+    const hitWalker = this.hitTestResidentWalker(sx, sy, hitRadius);
+    if (hitWalker) {
+      const wPos = this.characters3d?.getResidentWorldPos(hitWalker.id);
+      if (wPos) {
+        const resDist = this.camera.position.distanceTo(wPos);
+        _v3b.set(wPos.x, wPos.y + 0.16, wPos.z);
+        if (resDist <= bldgDist + 0.45 && this.checkLineOfSight(this.camera.position, _v3b, null, null)) {
+          return { kind: 'resident', id: hitWalker.id, name: hitWalker.name };
+        }
+      }
+    }
+
+    // 3. Raycast walkable ground surfaces so a road/sidewalk in front of a distant building wins
+    const groundMeshes = [];
+    if (this.terrain3d?.groundMesh) groundMeshes.push(this.terrain3d.groundMesh);
+    if (this.buildings3d?.lotPadMesh) groundMeshes.push(this.buildings3d.lotPadMesh);
+
+    let gPoint = null;
+    let gDist = Infinity;
+    if (groundMeshes.length) {
+      const gHits = _raycaster.intersectObjects(groundMeshes, false);
+      for (let i = 0; i < gHits.length; i++) {
+        const h = gHits[i];
+        // Accept roughly upward-facing walkable surfaces (ignore vertical cliff/slab walls)
+        if (h.face && h.face.normal && h.face.normal.y < 0.45) continue;
+        if (h.distance >= 0.35 && h.distance <= 22) {
+          gPoint = h.point;
+          gDist = h.distance;
+          break;
+        }
+      }
+    }
+    if (!gPoint && _raycaster.ray.intersectPlane(_groundPlane, _hitPt)) {
+      const d = this.camera.position.distanceTo(_hitPt);
+      if (d >= 0.35 && d <= 22) {
+        gPoint = _hitPt;
+        gDist = d;
+      }
+    }
+
+    // 4. Direct building hit (when closer than ground)
+    if (bldgHit && bldgDist <= gDist + 0.05) {
+      const ud = bldgHit.object.userData;
+      if (ud && Number.isInteger(ud.u) && Number.isInteger(ud.v)) {
+        return { kind: 'building', u: ud.u, v: ud.v };
+      }
+    }
+
+    if (gPoint && gDist <= 22) {
+      const hx = gPoint.x;
+      const hz = gPoint.z;
+      if (hx >= 0.4 && hz >= 0.4 && hx <= GRID_SIZE - 0.4 && hz <= GRID_SIZE - 0.4) {
+        const u = Math.floor(hx);
+        const v = Math.floor(hz);
+        const tile = this.lastTown?.get(u, v);
+        if (!tile || tile.kind === 'water') return null;
+
+        // If target lies on a lot with a solid building footprint, treat it as a building click instead
+        const insideBldg = this._isInsideSolidBuilding(hx, hz, 0.14);
+        if (insideBldg && Number.isInteger(insideBldg.u) && Number.isInteger(insideBldg.v)) {
+          return { kind: 'building', u: insideBldg.u, v: insideBldg.v };
+        }
+        const meta = this.buildings3d?.getLotMeta(u, v);
+        if (tile.kind === 'lot' && meta?.isSolid) {
+          return { kind: 'building', u, v };
+        }
+
+        const surfaceY = this._sampleActualSurfaceY(hx, hz, this.lastTown);
+        return { kind: 'ground', x: hx, y: surfaceY, z: hz };
+      }
+    }
+
+    // Fallback to building hit if ground was non-walkable (e.g. beyond water/edge)
+    if (bldgHit) {
+      const ud = bldgHit.object.userData;
+      if (ud && Number.isInteger(ud.u) && Number.isInteger(ud.v)) {
+        return { kind: 'building', u: ud.u, v: ud.v };
+      }
+    }
+
+    return null;
+  }
+
+  updateStreetHover(clientX, clientY) {
+    if (this.cameraMode !== 'street') {
+      this.streetHoverPt = null;
+      return null;
+    }
+    const target = this.pickStreetTarget(clientX, clientY, { pointerType: 'mouse' });
+    if (target && target.kind === 'ground') {
+      this.streetHoverPt = { x: target.x, y: target.y + 0.015, z: target.z };
+      return 'ground';
+    }
+    this.streetHoverPt = null;
+    return target ? target.kind : null;
+  }
+
+  clearStreetHover() {
+    this.streetHoverPt = null;
   }
 
   /**
@@ -892,13 +1375,18 @@ export class TownRenderer {
 
     // Ensure camera matrix reflects current town position before starting flight
     if (this.cameraMode === 'town') {
-      this._applyTownCamera();
+      if (this.yawAnim) {
+        this.setYaw(this.yawAnim.endYaw, { preserveTarget: this.yawAnim.preserveTarget });
+      } else {
+        this._applyTownCamera();
+      }
     }
 
     const savedTown = this.streetRig?.savedTown || {
       zoom: (this.cameraTarget || this).zoom,
       panX: (this.cameraTarget || this).panX,
       panY: (this.cameraTarget || this).panY,
+      yaw: this.cameraYaw,
       nudgeX: this.nudgeX,
       nudgeY: this.nudgeY,
       hasManualCamera: this.hasManualCamera,
@@ -908,7 +1396,11 @@ export class TownRenderer {
     };
 
     this.cameraTarget = null;
+    this.yawAnim = null;
     this.refitTimer = 0;
+    this.streetHoverPt = null;
+    this.streetTapRing = null;
+    this.clearStreetKeys();
 
     const town = cfg.town || this.lastTown;
     const vantage =
@@ -924,14 +1416,22 @@ export class TownRenderer {
         : new Vector3(this.targetX, 0, this.targetZ);
     const startFov = this.camera.fov;
 
+    const { yaw: initYaw, pitch: initPitch } = this._dirToYawPitch(vantage.pos, vantage.target);
     this.streetRig = {
       kind: cfg.kind,
       residentId: cfg.kind === 'resident' ? cfg.id : null,
       u: cfg.u,
       v: cfg.v,
+      pos: vantage.pos.clone(),
       basePos: vantage.pos.clone(),
       baseTarget: vantage.target.clone(),
       curTarget: vantage.target.clone(),
+      yaw: initYaw,
+      targetYaw: initYaw,
+      pitch: initPitch,
+      targetPitch: initPitch,
+      freeRoam: false,
+      glide: null,
       fov: vantage.fov,
       zoomFactor: 1,
       targetZoomFactor: 1,
@@ -988,6 +1488,9 @@ export class TownRenderer {
     }
 
     const saved = this.streetRig.savedTown;
+    this.streetHoverPt = null;
+    this.streetTapRing = null;
+    this.clearStreetKeys();
     // Restore town parameters immediately for exact target reconstruction
     const endTarget = saved.target.clone();
     const endPos = saved.pos.clone();
@@ -1003,6 +1506,7 @@ export class TownRenderer {
       this.zoom = saved.zoom;
       this.panX = saved.panX;
       this.panY = saved.panY;
+      if (Number.isFinite(saved.yaw)) this.cameraYaw = saved.yaw;
       this.nudgeX = saved.nudgeX || 0;
       this.nudgeY = saved.nudgeY || 0;
       this.hasManualCamera = Boolean(saved.hasManualCamera);
@@ -1065,13 +1569,17 @@ export class TownRenderer {
     this.fitCamera(true);
   }
 
-  _measureDioramaBounds(zoom, panX, panY) {
+  _measureDioramaBounds(zoom, panX, panY, yaw = this.cameraYaw) {
     const w = Math.max(1, this.width);
     const h = Math.max(1, this.height);
-    const hw = (TILE_W / 2) * zoom;
-    const hh = (TILE_H / 2) * zoom;
-    const du = (-panX / Math.max(1, hw) + -panY / Math.max(1, hh)) * 0.5;
-    const dv = (-panY / Math.max(1, hh) - -panX / Math.max(1, hw)) * 0.5;
+    const scaleX = TILE_W * INV_SQRT2 * zoom;
+    const scaleY = TILE_H * INV_SQRT2 * zoom;
+    const r = -panX / Math.max(1, scaleX);
+    const d = -panY / Math.max(1, scaleY);
+    const c = Math.cos(yaw);
+    const s = Math.sin(yaw);
+    const du = r * c + d * s;
+    const dv = -r * s + d * c;
     const pad = 2.5;
     const targetX = Math.max(-pad, Math.min(GRID_SIZE + pad, GRID_SIZE * 0.5 + du));
     const targetZ = Math.max(-pad, Math.min(GRID_SIZE + pad, GRID_SIZE * 0.5 + dv));
@@ -1080,7 +1588,11 @@ export class TownRenderer {
     _fitCam.fov = TOWN_FOV;
     _fitCam.aspect = w / h;
     _fitCam.updateProjectionMatrix();
-    _fitCam.position.set(targetX + CAM_DIR_X * dist, CAM_DIR_Y * dist, targetZ + CAM_DIR_Z * dist);
+    _fitCam.position.set(
+      targetX + COS_PITCH * Math.sin(yaw) * dist,
+      SIN_PITCH * dist,
+      targetZ + COS_PITCH * Math.cos(yaw) * dist,
+    );
     _fitCam.lookAt(targetX, 0, targetZ);
     _fitCam.updateMatrixWorld();
 
@@ -1101,7 +1613,7 @@ export class TownRenderer {
     return { minX, maxX, minY, maxY, w: maxX - minX, h: maxY - minY };
   }
 
-  _computeOverviewFit({ includeCard = true } = {}) {
+  _computeOverviewFit({ includeCard = true, yaw = this.cameraYaw } = {}) {
     const { width, height, title } = this;
     const cardOpen = includeCard && this.cardOpen;
     const sheet = cardOpen && width < 840;
@@ -1126,10 +1638,10 @@ export class TownRenderer {
       let zoom = Math.max(0.18, Math.min(safeW / (GRID_SIZE * TILE_W), safeH / (GRID_SIZE * TILE_H), 2.2));
       let panY = 0;
       for (let i = 0; i < 4; i++) {
-        const b = this._measureDioramaBounds(zoom, centerX, panY);
+        const b = this._measureDioramaBounds(zoom, centerX, panY, yaw);
         const scale = Math.min(safeW / Math.max(1, b.w), safeH / Math.max(1, b.h));
         zoom = Math.max(0.18, Math.min(2.2, zoom * scale));
-        const b2 = this._measureDioramaBounds(zoom, centerX, panY);
+        const b2 = this._measureDioramaBounds(zoom, centerX, panY, yaw);
         const slackH = Math.max(0, safeH - b2.h);
         const desiredTop = safeTop + slackH * 0.54;
         panY += desiredTop - b2.minY;
@@ -1172,6 +1684,14 @@ export class TownRenderer {
       ? Math.max(this.zoom, Math.min(1.25, fitZoom * 1.18))
       : Math.max(this.zoom, Math.min(1.38, fitZoom * 1.06));
 
+    const su = pin.u + 0.5;
+    const sv = pin.v + 0.5;
+    const du = su - GRID_SIZE * 0.5;
+    const dv = sv - GRID_SIZE * 0.5;
+    const yaw = this.yawAnim ? this.yawAnim.endYaw : this.cameraYaw;
+    const c = Math.cos(yaw);
+    const s = Math.sin(yaw);
+
     let targetSX;
     let targetSY;
     if (isMobile) {
@@ -1180,17 +1700,15 @@ export class TownRenderer {
       targetSX = width * 0.5;
       targetSY = topSafe + Math.max(54, (height - sheetH - topSafe) * 0.55);
     } else {
-      const onRightHalf = pin.u - pin.v > 2;
+      const onRightHalf = du * c - dv * s > 1.4;
       targetSX = onRightHalf ? width * 0.6 : width * 0.36;
       targetSY = height * 0.5;
     }
 
-    const su = pin.u + 0.5;
-    const sv = pin.v + 0.5;
-    const du = su - GRID_SIZE * 0.5;
-    const dv = sv - GRID_SIZE * 0.5;
-    const panX = targetSX - width / 2 - (du - dv) * (TILE_W / 2) * targetZoom;
-    const panY = targetSY - height / 2 - (du + dv) * (TILE_H / 2) * targetZoom + z * 10 * targetZoom;
+    const scaleX = TILE_W * INV_SQRT2 * targetZoom;
+    const scaleY = TILE_H * INV_SQRT2 * targetZoom;
+    const panX = targetSX - width / 2 - (du * c - dv * s) * scaleX;
+    const panY = targetSY - height / 2 - (du * s + dv * c) * scaleY + z * 10 * targetZoom;
 
     this.nudgeX = 0;
     this.nudgeY = 0;
@@ -1245,14 +1763,29 @@ export class TownRenderer {
     return this.autoDayCycle;
   }
 
-  resetCamera() {
+  resetCamera({ instant = false } = {}) {
     this.hasManualCamera = false;
     this.nudgeX = 0;
     this.nudgeY = 0;
     this.targetNudgeX = 0;
     this.targetNudgeY = 0;
     this.nudgeHold = 0;
-    this.fitCamera();
+
+    const diff = normalizeAngle(DEFAULT_TOWN_YAW - this.cameraYaw);
+    if (instant || this.reducedMotion.matches || Math.abs(diff) < 0.001) {
+      this.yawAnim = null;
+      this.cameraYaw = DEFAULT_TOWN_YAW;
+    } else {
+      this.yawAnim = {
+        startYaw: this.cameraYaw,
+        endYaw: this.cameraYaw + diff,
+        elapsed: 0,
+        duration: 0.36,
+        preserveTarget: false,
+      };
+    }
+
+    this.fitCamera(false, { yaw: DEFAULT_TOWN_YAW });
   }
 
   focusAndPulse(spots) {
@@ -1278,12 +1811,14 @@ export class TownRenderer {
       const pt = this._projectWorld(lead.u + 0.5, lead.v + 0.5, 0.2);
       const offCenter = Math.hypot(pt.x - this.width / 2, pt.y - this.height / 2);
       if (offCenter > Math.min(this.width, this.height) * 0.34) {
-        const hw = (TILE_W / 2) * this.zoom;
-        const hh = (TILE_H / 2) * this.zoom;
-        const centerU = GRID_SIZE / 2;
-        const centerV = GRID_SIZE / 2;
-        const dx = (lead.u + 0.5 - centerU - (lead.v + 0.5 - centerV)) * hw;
-        const dy = (lead.u + 0.5 - centerU + (lead.v + 0.5 - centerV)) * hh;
+        const scaleX = TILE_W * INV_SQRT2 * this.zoom;
+        const scaleY = TILE_H * INV_SQRT2 * this.zoom;
+        const du = lead.u + 0.5 - GRID_SIZE / 2;
+        const dv = lead.v + 0.5 - GRID_SIZE / 2;
+        const c = Math.cos(this.cameraYaw);
+        const s = Math.sin(this.cameraYaw);
+        const dx = (du * c - dv * s) * scaleX;
+        const dy = (du * s + dv * c) * scaleY;
         this.targetNudgeX = Math.max(-95, Math.min(95, -dx * 0.32));
         this.targetNudgeY = Math.max(-65, Math.min(65, -dy * 0.32));
         this.nudgeHold = 3.0;
@@ -1320,12 +1855,25 @@ export class TownRenderer {
     this.backdropCanvas.width = cw;
     this.backdropCanvas.height = ch;
 
+    // Seamless horizontally periodic panorama wide enough for natural 360° parallax on both desktop & portrait phone
+    this.valleyPanoWidth = Math.max(Math.round(this.width * 1.5), Math.round(this.height * 1.6));
     this.backdropTopPad = Math.round(this.height * 0.52);
-    this.valleyCache.width = cw;
+    this.valleyCache.width = Math.max(1, Math.round(this.valleyPanoWidth * this.dpr));
     this.valleyCache.height = Math.max(1, Math.round((this.height + this.backdropTopPad) * this.dpr));
     const cacheCtx = this.valleyCache.getContext('2d');
     cacheCtx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-    paintValley(cacheCtx, this.width, this.height, { topPad: this.backdropTopPad });
+    paintValley(cacheCtx, this.valleyPanoWidth, this.height, {
+      topPad: this.backdropTopPad,
+      includeCorners: false,
+    });
+
+    // Anchored lakeshore foreground fir framing for overview (fades out on Street View swoop)
+    this.valleyCornersCache.width = cw;
+    this.valleyCornersCache.height = ch;
+    const cornerCtx = this.valleyCornersCache.getContext('2d');
+    cornerCtx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    cornerCtx.clearRect(0, 0, this.width, this.height);
+    paintValleyCorners(cornerCtx, this.width, this.height);
   }
 
   _drawBackdrop(dusk, hazeFactor, darkSky) {
@@ -1337,32 +1885,37 @@ export class TownRenderer {
     const t = this.swoopT;
     const baseHorizonY = h * VALLEY_HORIZON_RATIO;
 
-    // Derive eye-level horizon Y continuously from the 3D camera forward direction
-    // so at street level the painted cedar ridgelines sit cleanly right at the true street horizon
+    // Derive eye-level horizon Y and true horizontal heading continuously from the 3D camera
     let streetHorizonY = h * 0.56;
-    if (this.camera && t > 0.001) {
+    let camHeading = BASE_BACKDROP_HEADING;
+    if (this.camera) {
       this.camera.getWorldDirection(_camFwd);
-      _camFwd.y = 0;
       const horizLen = Math.hypot(_camFwd.x, _camFwd.z);
       if (horizLen > 1e-4) {
-        _camFwd.multiplyScalar(180 / horizLen);
-        const hPt = this._projectRaw(
-          this.camera.position.x + _camFwd.x,
-          this.camera.position.y,
-          this.camera.position.z + _camFwd.z,
-        );
-        if (!hPt.behind && Number.isFinite(hPt.y)) {
-          streetHorizonY = Math.max(h * 0.48, Math.min(h * 0.84, hPt.y));
+        camHeading = Math.atan2(_camFwd.x, _camFwd.z);
+        if (t > 0.001) {
+          const hx = (_camFwd.x / horizLen) * 180;
+          const hz = (_camFwd.z / horizLen) * 180;
+          const hPt = this._projectRaw(
+            this.camera.position.x + hx,
+            this.camera.position.y,
+            this.camera.position.z + hz,
+          );
+          if (!hPt.behind && Number.isFinite(hPt.y)) {
+            streetHorizonY = Math.max(h * 0.32, Math.min(h * 0.88, hPt.y));
+          }
         }
       }
     }
 
+    const yawFrac = ((((camHeading - BASE_BACKDROP_HEADING) / (Math.PI * 2)) % 1) + 1) % 1;
     const curHorizonY = baseHorizonY + (streetHorizonY - baseHorizonY) * t;
     const birdTick = this.reducedMotion.matches ? 0 : Math.floor(this.clock * 8);
     const drawKey = [
       this._backdropCacheKey,
       Math.round(t * 200),
       Math.round(curHorizonY * 2),
+      Math.round(yawFrac * 1500),
       Math.round(this.zoom * 100),
       Math.round(this.targetX * 40),
       Math.round(this.targetZ * 40),
@@ -1373,21 +1926,38 @@ export class TownRenderer {
     ].join('|');
     if (drawKey === this._lastBackdropDrawKey) return;
     this._lastBackdropDrawKey = drawKey;
+
     const bgScale = 1 + 0.18 * t;
-    const drawW = w * bgScale;
+    const tileW = this.valleyPanoWidth * bgScale;
     const drawH = (h + this.backdropTopPad) * bgScale;
-    const drawX = -0.5 * w * (bgScale - 1);
     const drawY = curHorizonY - (this.backdropTopPad + baseHorizonY) * bgScale;
+
+    // Seamless horizontally wrapped panorama offset driven by true camera heading
+    const shiftX = (((yawFrac * tileW) % tileW) + tileW) % tileW;
 
     ctx.save();
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-    ctx.drawImage(this.valleyCache, drawX, drawY, drawW, drawH);
+    for (let x = shiftX - tileW; x < w; x += tileW) {
+      if (x + tileW <= 0) continue;
+      ctx.drawImage(this.valleyCache, x, drawY, tileW, drawH);
+    }
 
-    // Subtle drifting birds across the sky
+    // Subtle drifting birds across the sky (move naturally with yaw parallax)
     drawBirds(ctx, w, h, this.reducedMotion.matches ? 0 : this.clock, {
       yOffset: (curHorizonY - baseHorizonY) * 0.45,
+      xShift: shiftX,
+      wrapW: tileW,
       alpha: 1 - t * 0.35,
     });
+
+    // Anchored lakeshore foreground fir framing in overview, smoothly fading out on Street View swoop
+    const cornerAlpha = Math.max(0, 1 - t * 1.45);
+    if (cornerAlpha > 0.01 && this.valleyCornersCache.width) {
+      ctx.save();
+      ctx.globalAlpha = cornerAlpha;
+      ctx.drawImage(this.valleyCornersCache, 0, 0, w, h);
+      ctx.restore();
+    }
 
     // Dusk wash & stars on the painted sky backdrop
     if (dusk > 0.01) {
@@ -1460,8 +2030,8 @@ export class TownRenderer {
     ctx.restore();
   }
 
-  fitCamera(animate = false) {
-    const { zoom, centerX, centerY } = this._computeOverviewFit({ includeCard: true });
+  fitCamera(animate = false, { yaw = this.cameraYaw } = {}) {
+    const { zoom, centerX, centerY } = this._computeOverviewFit({ includeCard: true, yaw });
 
     const prev = this.cameraTarget || this;
     const target = this.hasManualCamera
@@ -1571,18 +2141,37 @@ export class TownRenderer {
   }
 
   hitTestResidentWalker(sx, sy, radius = WALKER_HIT_MOUSE_PX) {
-    if (this.title || this.cameraMode !== 'town' || this.activeResidentIds.size === 0) return null;
+    if (this.title || (this.cameraMode !== 'town' && this.cameraMode !== 'street') || this.activeResidentIds.size === 0) {
+      return null;
+    }
+    const isStreet = this.cameraMode === 'street';
     let best = null;
-    let bestDist = radius;
+    let bestScore = Infinity;
     for (const id of this.activeResidentIds) {
       const p = this.residentScreenPos.get(id);
       if (!p || p.behind) continue;
-      const dBody = Math.hypot(sx - p.x, sy - p.y);
-      const dFoot = Math.hypot(sx - p.gx, sy - p.gy);
-      const d = dBody < dFoot ? dBody : dFoot;
-      if (d <= bestDist) {
-        bestDist = d;
-        best = p;
+      if (isStreet) {
+        const bodyH = Math.max(14, p.gy - p.topY);
+        const halfW = Math.max(radius, bodyH * 0.42);
+        const padY = Math.max(12, radius * 0.45);
+        const clampedY = Math.max(p.topY - padY, Math.min(p.gy + padY, sy));
+        const dx = Math.abs(sx - p.x);
+        const dy = Math.abs(sy - clampedY);
+        if (dx <= halfW && dy <= padY) {
+          const score = Math.hypot(dx, dy);
+          if (score < bestScore) {
+            bestScore = score;
+            best = p;
+          }
+        }
+      } else {
+        const dBody = Math.hypot(sx - p.x, sy - p.y);
+        const dFoot = Math.hypot(sx - p.gx, sy - p.gy);
+        const d = dBody < dFoot ? dBody : dFoot;
+        if (d <= radius && d < bestScore) {
+          bestScore = d;
+          best = p;
+        }
       }
     }
     return best;
@@ -1694,13 +2283,17 @@ export class TownRenderer {
     return null;
   }
 
-  // --- Input handling (drag pan, wheel zoom, zero-jump 2-finger pinch, tap priority) ---
+  // --- Input handling (drag pan, orbit rotate, Q/E keys, wheel zoom, zero-jump 2-finger pinch + twist, tap priority) ---
 
   bindEvents() {
     const el = this.stageEl;
     const resetGestureState = () => {
       this.dragStart = null;
+      this.orbitStart = null;
       this.pinchStartDist = 0;
+      this.pinchTwistEngaged = false;
+      this.pinchTwistOffset = 0;
+      this.pinchPrevCenter = null;
       this.movedDuringTap = false;
       this.multiTouchGesture = false;
     };
@@ -1708,12 +2301,37 @@ export class TownRenderer {
       const pts = [...this.pointers.values()];
       this.pinchStartDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
       this.pinchStartZoom = this.zoom;
+      this.pinchStartAngle = Math.atan2(pts[1].y - pts[0].y, pts[1].x - pts[0].x);
+      this.pinchStartYaw = this.cameraYaw;
+      this.pinchTwistEngaged = false;
+      this.pinchTwistOffset = 0;
+      this.pinchPrevCenter = { x: (pts[0].x + pts[1].x) / 2, y: (pts[0].y + pts[1].y) / 2 };
     };
 
     window.addEventListener('resize', () => this.resize());
     window.addEventListener('blur', () => {
       this.pointers.clear();
       resetGestureState();
+    });
+
+    // Suppress browser context menu on stage/canvas so right-drag cleanly orbits the map
+    el.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+    });
+
+    // Desktop keyboard: Q / E rotate overview 90° left / right with smooth easing
+    document.addEventListener('keydown', (e) => {
+      if (this.inputBlocked || this.cameraMode !== 'town' || this.title) return;
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const tag = e.target?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || e.target?.isContentEditable) return;
+      if (e.key === 'q' || e.key === 'Q') {
+        e.preventDefault();
+        this.rotateBy(-Math.PI / 2);
+      } else if (e.key === 'e' || e.key === 'E') {
+        e.preventDefault();
+        this.rotateBy(Math.PI / 2);
+      }
     });
 
     el.addEventListener('pointerdown', (e) => {
@@ -1729,6 +2347,20 @@ export class TownRenderer {
       this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
 
       if (this.pointers.size === 1) {
+        const isOrbitGesture =
+          e.button === 2 || e.button === 1 || (e.button === 0 && e.shiftKey);
+        if (isOrbitGesture) {
+          this.cameraTarget = null;
+          this.yawAnim = null;
+          this.movedDuringTap = true;
+          this.dragStart = null;
+          this.orbitStart = {
+            x: e.clientX,
+            y: e.clientY,
+            yaw: this.cameraYaw,
+          };
+          return;
+        }
         const pinEl = e.target && typeof e.target.closest === 'function' ? e.target.closest('.map-pin') : null;
         const pinId = pinEl ? pinEl.dataset.pinId : null;
         const resPinEl = !pinEl && e.target && typeof e.target.closest === 'function' ? e.target.closest('.resident-pin') : null;
@@ -1746,13 +2378,16 @@ export class TownRenderer {
         };
       } else {
         this.cameraTarget = null;
+        this.yawAnim = null;
         this.movedDuringTap = true;
         this.multiTouchGesture = true;
         this.dragStart = null;
+        this.orbitStart = null;
         if (this.pointers.size === 2) {
           anchorPinch();
         } else {
           this.pinchStartDist = 0;
+          this.pinchPrevCenter = null;
         }
       }
     });
@@ -1772,7 +2407,15 @@ export class TownRenderer {
       }
       this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
 
-      if (this.pointers.size === 1 && this.dragStart) {
+      if (this.pointers.size === 1 && this.orbitStart) {
+        const dx = e.clientX - this.orbitStart.x;
+        this.movedDuringTap = true;
+        this.cameraTarget = null;
+        this.yawAnim = null;
+        this.targetNudgeX = 0;
+        this.targetNudgeY = 0;
+        this.setYaw(this.orbitStart.yaw - dx * 0.0065, { preserveTarget: this.hasManualCamera });
+      } else if (this.pointers.size === 1 && this.dragStart) {
         const dx = e.clientX - this.dragStart.x;
         const dy = e.clientY - this.dragStart.y;
         if (this.movedDuringTap || Math.hypot(dx, dy) > DRAG_THRESHOLD_PX) {
@@ -1788,31 +2431,64 @@ export class TownRenderer {
       } else if (this.pointers.size === 2) {
         this.movedDuringTap = true;
         this.cameraTarget = null;
-        this.hasManualCamera = true;
+        this.yawAnim = null;
         const pts = [...this.pointers.values()];
         const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+        const angle = Math.atan2(pts[1].y - pts[0].y, pts[1].x - pts[0].x);
+        const cx = (pts[0].x + pts[1].x) / 2;
+        const cy = (pts[0].y + pts[1].y) / 2;
+
         if (this.pinchStartDist <= 0) {
           if (dist > 0) {
-            this.pinchStartDist = dist;
-            this.pinchStartZoom = this.zoom;
+            anchorPinch();
           }
-        } else if (dist > 0) {
-          this.zoomBy(
-            (this.pinchStartZoom * dist) / (this.pinchStartDist * this.zoom),
-            (pts[0].x + pts[1].x) / 2,
-            (pts[0].y + pts[1].y) / 2,
-          );
+          return;
+        }
+
+        // Simultaneous two-finger pan (cancels out cleanly on symmetric radial pinch)
+        if (this.pinchPrevCenter) {
+          const mdx = cx - this.pinchPrevCenter.x;
+          const mdy = cy - this.pinchPrevCenter.y;
+          if (Math.abs(mdx) > 0.01 || Math.abs(mdy) > 0.01) {
+            this.hasManualCamera = true;
+            this.panX += mdx;
+            this.panY += mdy;
+            this._applyTownCamera();
+          }
+        }
+        this.pinchPrevCenter = { x: cx, y: cy };
+
+        // Two-finger twist rotation (engages past ~5° threshold so accidental slight twists never rotate)
+        const rawDelta = normalizeAngle(angle - this.pinchStartAngle);
+        if (!this.pinchTwistEngaged && Math.abs(rawDelta) >= TWIST_THRESHOLD_RAD) {
+          this.pinchTwistEngaged = true;
+          this.pinchTwistOffset = Math.sign(rawDelta) * TWIST_THRESHOLD_RAD;
+        }
+        if (this.pinchTwistEngaged) {
+          const nextYaw = this.pinchStartYaw + (rawDelta - this.pinchTwistOffset);
+          this.setYaw(nextYaw, { preserveTarget: this.hasManualCamera });
+        }
+
+        // Pinch zoom anchored at midpoint
+        if (dist > 0) {
+          const ratio = (this.pinchStartZoom * dist) / (this.pinchStartDist * this.zoom);
+          if (Math.abs(ratio - 1) > 0.001) {
+            this.hasManualCamera = true;
+            this.zoomBy(ratio, cx, cy);
+          }
         }
       }
     });
 
     const endPointer = (e) => {
       if (!this.pointers.has(e.pointerId)) return;
+      const wasOrbit = Boolean(this.orbitStart);
       const wasSingleTap =
         e.type === 'pointerup' &&
         this.pointers.size === 1 &&
         !this.movedDuringTap &&
-        !this.multiTouchGesture;
+        !this.multiTouchGesture &&
+        !wasOrbit;
       const tappedPinId = this.dragStart?.pinId || null;
       const tappedResidentPinId = this.dragStart?.residentPinId || null;
       this.pointers.delete(e.pointerId);
@@ -1821,6 +2497,9 @@ export class TownRenderer {
         resetGestureState();
       } else if (this.pointers.size === 1) {
         this.pinchStartDist = 0;
+        this.pinchTwistEngaged = false;
+        this.pinchPrevCenter = null;
+        this.orbitStart = null;
         const [rem] = this.pointers.values();
         this.dragStart = { x: rem.x, y: rem.y, panX: this.panX, panY: this.panY, pinId: null, residentPinId: null };
         if (this.multiTouchGesture) {
@@ -1828,10 +2507,13 @@ export class TownRenderer {
         }
       } else if (this.pointers.size === 2) {
         this.dragStart = null;
+        this.orbitStart = null;
         anchorPinch();
       } else {
         this.dragStart = null;
+        this.orbitStart = null;
         this.pinchStartDist = 0;
+        this.pinchPrevCenter = null;
       }
 
       if (wasSingleTap && this.cameraMode === 'town') {
@@ -1955,34 +2637,146 @@ export class TownRenderer {
       this.swoopT = 1;
       this.streetClock += stepDt;
       const rig = this.streetRig;
-      // Smoothly ease scroll-in zoom nudge (never exits)
       const k = 1 - Math.exp(-stepDt * 10);
+      const lookK = 1 - Math.exp(-stepDt * 22);
       rig.zoomFactor += (rig.targetZoomFactor - rig.zoomFactor) * k;
 
-      // Gently track resident if their sim position shifts
-      if (rig.kind === 'resident' && rig.residentId) {
-        const wPos = this.characters3d?.getResidentWorldPos(rig.residentId);
-        if (wPos) {
-          const isPhone = this.width < 640;
-          rig.curTarget.x += (wPos.x - rig.curTarget.x) * k;
-          rig.curTarget.z += (wPos.z - rig.curTarget.z) * k;
-          rig.curTarget.y += (wPos.y + (isPhone ? 0.04 : 0.09) - rig.curTarget.y) * k;
+      // Desktop WASD / Arrow keyboard walk & turn while held
+      const sk = this.streetKeys;
+      const moveFwd = (sk.forward ? 1 : 0) - (sk.back ? 1 : 0);
+      const moveStrafe = (sk.strafeRight ? 1 : 0) - (sk.strafeLeft ? 1 : 0);
+      const turnDir = (sk.turnLeft ? 1 : 0) - (sk.turnRight ? 1 : 0);
+      if (turnDir !== 0) {
+        rig.freeRoam = true;
+        if (rig.glide && rig.glide.lockLook) rig.glide.lockLook = false;
+        rig.targetYaw += turnDir * 1.65 * stepDt;
+      }
+      if (moveFwd !== 0 || moveStrafe !== 0) {
+        rig.freeRoam = true;
+        rig.glide = null;
+        const sinY = Math.sin(rig.yaw);
+        const cosY = Math.cos(rig.yaw);
+        // Horizontal forward = (sinY, cosY), right = (-cosY, sinY)
+        let mx = sinY * moveFwd + -cosY * moveStrafe;
+        let mz = cosY * moveFwd + sinY * moveStrafe;
+        const mLen = Math.hypot(mx, mz);
+        if (mLen > 1e-4) {
+          const speed = moveFwd < 0 ? 2.0 : 2.5;
+          mx = (mx / mLen) * speed * stepDt;
+          mz = (mz / mLen) * speed * stepDt;
+          const nextX = Math.max(0.4, Math.min(GRID_SIZE - 0.4, rig.pos.x + mx));
+          const nextZ = Math.max(0.4, Math.min(GRID_SIZE - 0.4, rig.pos.z + mz));
+          if (this._isWalkablePoint(nextX, rig.pos.z, town)) {
+            rig.pos.x = nextX;
+          }
+          if (this._isWalkablePoint(rig.pos.x, nextZ, town)) {
+            rig.pos.z = nextZ;
+          }
+          const eyeY = this._sampleActualSurfaceY(rig.pos.x, rig.pos.z, town) + (this.width < 640 ? 0.25 : 0.24);
+          rig.pos.y += (eyeY - rig.pos.y) * Math.min(1, stepDt * 12);
+          rig.basePos.copy(rig.pos);
         }
       }
 
-      // Apply slight scroll-in distance pull along camera-to-target line
-      _v3b.subVectors(rig.basePos, rig.baseTarget);
-      _v3b.multiplyScalar(1 / rig.zoomFactor);
-      _v3c.copy(rig.curTarget).add(_v3b);
-      this.camera.position.copy(_v3c);
-      if (Math.abs(this.camera.fov - rig.fov) > 0.01) {
-        this.camera.fov = rig.fov;
-        this.camera.updateProjectionMatrix();
+      // Smooth walk glide or building/resident focus glide
+      if (rig.glide) {
+        const gl = rig.glide;
+        gl.elapsed += stepDt;
+        const rawT = Math.min(1, gl.elapsed / Math.max(0.001, gl.duration));
+        const e = gl.kind === 'walk' ? easeOutCubic(rawT) : easeInOutCubic(rawT);
+        rig.pos.lerpVectors(gl.startPos, gl.endPos, e);
+        if (gl.lockLook) {
+          rig.yaw = gl.startYaw + (gl.endYaw - gl.startYaw) * e;
+          rig.pitch = gl.startPitch + (gl.endPitch - gl.startPitch) * e;
+          rig.targetYaw = rig.yaw;
+          rig.targetPitch = rig.pitch;
+          if (Number.isFinite(gl.endFov)) {
+            rig.fov = gl.startFov + (gl.endFov - gl.startFov) * e;
+          }
+        } else {
+          rig.yaw += (rig.targetYaw - rig.yaw) * lookK;
+          rig.pitch += (rig.targetPitch - rig.pitch) * lookK;
+        }
+        if (rawT >= 1) {
+          rig.pos.copy(gl.endPos);
+          if (gl.lockLook) {
+            rig.yaw = gl.endYaw;
+            rig.pitch = gl.endPitch;
+            rig.targetYaw = gl.endYaw;
+            rig.targetPitch = gl.endPitch;
+            if (Number.isFinite(gl.endFov)) rig.fov = gl.endFov;
+          }
+          rig.glide = null;
+        }
+        this._applyStreetCameraNow();
+      } else if (!rig.freeRoam) {
+        // Attached vantage mode: gently track walking resident until player drags to look or moves
+        if (rig.kind === 'resident' && rig.residentId) {
+          const wPos = this.characters3d?.getResidentWorldPos(rig.residentId);
+          if (wPos) {
+            const isPhone = this.width < 640;
+            rig.curTarget.x += (wPos.x - rig.curTarget.x) * k;
+            rig.curTarget.z += (wPos.z - rig.curTarget.z) * k;
+            rig.curTarget.y += (wPos.y + (isPhone ? 0.04 : 0.09) - rig.curTarget.y) * k;
+          }
+        }
+        _v3b.subVectors(rig.basePos, rig.baseTarget);
+        _v3b.multiplyScalar(1 / rig.zoomFactor);
+        _v3c.copy(rig.curTarget).add(_v3b);
+        rig.pos.copy(_v3c);
+        const synced = this._dirToYawPitch(rig.pos, rig.curTarget);
+        rig.yaw = synced.yaw;
+        rig.targetYaw = synced.yaw;
+        rig.pitch = synced.pitch;
+        rig.targetPitch = synced.pitch;
+        this.camera.position.copy(rig.pos);
+        if (Math.abs(this.camera.fov - rig.fov) > 0.01) {
+          this.camera.fov = rig.fov;
+          this.camera.updateProjectionMatrix();
+        }
+        this.camera.lookAt(rig.curTarget);
+        this.camera.updateMatrixWorld();
+      } else {
+        // Free-roam look & zoom
+        rig.yaw += (rig.targetYaw - rig.yaw) * lookK;
+        rig.pitch += (rig.targetPitch - rig.pitch) * lookK;
+        this._applyStreetCameraNow();
       }
-      this.camera.lookAt(rig.curTarget);
-      this.camera.updateMatrixWorld();
+
+      // Age brief tap ring flash
+      if (this.streetTapRing) {
+        this.streetTapRing.age += stepDt;
+        if (this.streetTapRing.age >= this.streetTapRing.maxAge) {
+          this.streetTapRing = null;
+        }
+      }
     } else {
       this.swoopT = 0;
+      // Smooth yaw rotation animation (#rotateView, Q/E, #fitView)
+      if (this.yawAnim) {
+        const ya = this.yawAnim;
+        ya.elapsed += stepDt;
+        const rawT = Math.min(1, ya.elapsed / Math.max(0.001, ya.duration));
+        const e = easeOutCubic(rawT);
+        const nextYaw = ya.startYaw + (ya.endYaw - ya.startYaw) * e;
+        if (ya.preserveTarget) {
+          this._syncTargetFromPan(this.cameraYaw);
+          this.cameraYaw = nextYaw;
+          this._syncPanFromTarget(this.cameraYaw);
+        } else {
+          this.cameraYaw = nextYaw;
+        }
+        if (rawT >= 1) {
+          if (ya.preserveTarget) {
+            this._syncTargetFromPan(this.cameraYaw);
+            this.cameraYaw = ya.endYaw;
+            this._syncPanFromTarget(this.cameraYaw);
+          } else {
+            this.cameraYaw = ya.endYaw;
+          }
+          this.yawAnim = null;
+        }
+      }
       // Town bird's-eye camera smoothing
       if (this.cameraTarget) {
         const k = 1 - Math.exp(-stepDt * 15);
@@ -2105,8 +2899,8 @@ export class TownRenderer {
       cameraPos: this.camera.position,
     });
 
-    // 6. Update 3D ground highlights (only shown in town view)
-    this._updateGroundEffects(town, inTown);
+    // 6. Update 3D ground highlights (town highlights + Street View walkable target ring)
+    this._updateGroundEffects(town, inTown, inStreet);
 
     // 7. Paint 2D valley backdrop behind transparent WebGL canvas, then render 3D diorama island
     this._drawBackdrop(dusk, hazeFactor, darkSky);
@@ -2126,7 +2920,34 @@ export class TownRenderer {
     this.onFrameProject(projectFn, town);
   }
 
-  _updateGroundEffects(town, visible) {
+  _updateGroundEffects(town, visible, inStreet = false) {
+    // Street View walkable ground target ring (hover disc or brief tap pulse)
+    if (this.streetTargetGroup) {
+      if (inStreet && this.streetTapRing) {
+        const tr = this.streetTapRing;
+        const p = Math.min(1, tr.age / Math.max(0.001, tr.maxAge));
+        const fade = 1 - p * p;
+        const scale = 0.85 + easeOutCubic(p) * 0.45;
+        this.streetTargetGroup.position.set(tr.x, tr.y, tr.z);
+        this.streetTargetGroup.scale.set(scale, 1, scale);
+        this.streetTargetRingMat.opacity = 0.95 * fade;
+        this.streetTargetDiscMat.opacity = 0.35 * fade;
+        this.streetTargetHaloMat.opacity = 0.42 * fade;
+        this.streetTargetGroup.visible = true;
+      } else if (inStreet && this.streetHoverPt) {
+        const hp = this.streetHoverPt;
+        const pulse = 1 + Math.sin(this.clock * 4.5) * 0.04;
+        this.streetTargetGroup.position.set(hp.x, hp.y, hp.z);
+        this.streetTargetGroup.scale.set(pulse, 1, pulse);
+        this.streetTargetRingMat.opacity = 0.92;
+        this.streetTargetDiscMat.opacity = 0.28;
+        this.streetTargetHaloMat.opacity = 0.42;
+        this.streetTargetGroup.visible = true;
+      } else {
+        this.streetTargetGroup.visible = false;
+      }
+    }
+
     // Selected tile highlight
     if (visible && this.selectedTile && town) {
       const { u, v } = this.selectedTile;

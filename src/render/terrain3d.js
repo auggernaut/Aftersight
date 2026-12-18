@@ -80,8 +80,8 @@ function buildDioramaSlab(terrainB, town, baseGrass, riverCol, season, waterfall
     ? mixColorHex(baseGrass, '#b5cad2', 0.32)
     : mixColorHex(baseGrass, '#5c8332', 0.48);
   const turfShade = season === 'winter'
-    ? mixColorHex(baseGrass, '#8da7b3', 0.45)
-    : mixColorHex(baseGrass, '#3b663f', 0.56);
+    ? mixColorHex(baseGrass, '#9db7c2', 0.4)
+    : mixColorHex(baseGrass, '#4c7946', 0.5);
 
   // 1. Top lip around all 4 edges (per tile so roads & river notches cut cleanly)
   const pushEdgeLip = (side, k, tile) => {
@@ -138,7 +138,7 @@ function buildDioramaSlab(terrainB, town, baseGrass, riverCol, season, waterfall
 
     const isSunFace = side === 'south' || side === 'west';
     const turfCol = isSunFace ? turfSun : turfShade;
-    const soilSubCol = isSunFace ? '#7b542f' : '#584038';
+    const soilSubCol = isSunFace ? '#7b542f' : '#694e43';
 
     if (kind === 'road') {
       const roadBotY = -0.2 * Z_SCALE;
@@ -190,12 +190,12 @@ function buildDioramaSlab(terrainB, town, baseGrass, riverCol, season, waterfall
     pushEdgeLip('west', k, town.get(0, k));
   }
 
-  // 2. Layered geological strata tapering gently inward toward bedrock (matches old 2D cutaway palette)
+  // 2. Layered geological strata tapering gently inward toward bedrock (balanced on all 4 sides for 360° orbit)
   const strata = [
-    { z0: -0.42, z1: -1.12, in0: 0.0, in1: 0.03, sun: '#855a33', shade: '#61463c' },
-    { z0: -1.12, z1: -2.22, in0: 0.03, in1: 0.10, sun: '#c98b59', shade: '#946252' },
-    { z0: -2.22, z1: -3.32, in0: 0.10, in1: 0.21, sun: '#a36549', shade: '#744e51' },
-    { z0: -3.32, z1: SLAB_BOTTOM_Z, in0: 0.21, in1: SLAB_BOTTOM_INSET, sun: '#664d4c', shade: '#413e4a' },
+    { z0: -0.42, z1: -1.12, in0: 0.0, in1: 0.03, sun: '#855a33', shade: '#725547' },
+    { z0: -1.12, z1: -2.22, in0: 0.03, in1: 0.10, sun: '#c98b59', shade: '#aa745f' },
+    { z0: -2.22, z1: -3.32, in0: 0.10, in1: 0.21, sun: '#a36549', shade: '#885d5c' },
+    { z0: -3.32, z1: SLAB_BOTTOM_Z, in0: 0.21, in1: SLAB_BOTTOM_INSET, sun: '#664d4c', shade: '#544d59' },
   ];
 
   for (const band of strata) {
@@ -221,7 +221,7 @@ function buildDioramaSlab(terrainB, town, baseGrass, riverCol, season, waterfall
   const bi = SLAB_BOTTOM_INSET;
   terrainB.addQuadRaw([bi, botY, bi], [n - bi, botY, bi], [n - bi, botY, n - bi], [bi, botY, n - bi], '#2c2934');
 
-  // 3. Subtle geological stone flecks along the south & east cutaway faces (tactile strata texture, 0 extra draw calls)
+  // 3. Subtle geological stone flecks along all 4 cutaway faces (tactile strata texture, 0 extra draw calls)
   const insetAtZ = (zVal) => {
     for (const band of strata) {
       if (zVal <= band.z0 && zVal >= band.z1) {
@@ -232,7 +232,7 @@ function buildDioramaSlab(terrainB, town, baseGrass, riverCol, season, waterfall
     return SLAB_BOTTOM_INSET;
   };
 
-  for (let i = 0; i < 110; i++) {
+  for (let i = 0; i < 160; i++) {
     const zMid = -0.72 - hash2(i, 9, 3) * 3.25;
     const hHalf = 0.045 + hash2(i, 8, 5) * 0.05;
     const zTop = zMid + hHalf;
@@ -241,21 +241,32 @@ function buildDioramaSlab(terrainB, town, baseGrass, riverCol, season, waterfall
     const inBot = insetAtZ(zBot);
     const len = 0.22 + hash2(i, 6, 2) * 0.42;
     const pos = 0.65 + hash2(i, 7, 1) * (n - 1.3 - len);
-    const isSouth = i % 2 === 0;
+    const face = i % 4;
     const col = i % 3 === 0 ? '#dfb579' : '#4a3135';
     const yTop = zTop * Z_SCALE;
     const yBot = zBot * Z_SCALE;
 
-    if (isSouth) {
-      // Skip directly behind the waterfall column (u=15..16)
+    if (face === 0) {
+      // South (+Z) — skip directly behind the waterfall column (u=15..16)
       if (pos + len > 14.85 && pos < 16.15) continue;
       const zFaceTop = n - inTop + 0.014;
       const zFaceBot = n - inBot + 0.014;
       terrainB.addQuadRaw([pos, yBot, zFaceBot], [pos + len, yBot, zFaceBot], [pos + len, yTop, zFaceTop], [pos, yTop, zFaceTop], col);
-    } else {
+    } else if (face === 1) {
+      // East (+X)
       const xFaceTop = n - inTop + 0.014;
       const xFaceBot = n - inBot + 0.014;
-      terrainB.addQuadRaw([xFaceBot, yBot, pos + len], [xFaceBot, yBot, pos], [xFaceTop, yTop, pos], [xFaceTop, yTop, pos + len], shadeHex(col, 0.88));
+      terrainB.addQuadRaw([xFaceBot, yBot, pos + len], [xFaceBot, yBot, pos], [xFaceTop, yTop, pos], [xFaceTop, yTop, pos + len], shadeHex(col, 0.92));
+    } else if (face === 2) {
+      // North (-Z)
+      const zFaceTop = inTop - 0.014;
+      const zFaceBot = inBot - 0.014;
+      terrainB.addQuadRaw([pos + len, yBot, zFaceBot], [pos, yBot, zFaceBot], [pos, yTop, zFaceTop], [pos + len, yTop, zFaceTop], shadeHex(col, 0.92));
+    } else {
+      // West (-X)
+      const xFaceTop = inTop - 0.014;
+      const xFaceBot = inBot - 0.014;
+      terrainB.addQuadRaw([xFaceBot, yBot, pos], [xFaceBot, yBot, pos + len], [xFaceTop, yTop, pos + len], [xFaceTop, yTop, pos], col);
     }
   }
 }

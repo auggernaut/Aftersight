@@ -36,26 +36,21 @@ function fir(ctx, x, y, h, color, rand) {
   ctx.fill();
 }
 
-function cloud(ctx, x, y, w, rand) {
-  const clouds = Array.from({ length: 24 }, (_, i) => {
-    const t = i / 24;
-    return [x + w * t, y - w * 0.06 * Math.sin(t * Math.PI), w * (0.025 + rand() * 0.105 * Math.sin(t * Math.PI))];
-  });
-  for (const [off, col] of [
-    [0, '#fffce5'],
-    [0.025, '#fff0ce'],
-    [0.066, '#fdd6b4'],
-  ]) {
-    for (const [cx, cy, r] of clouds) oval(ctx, cx, cy + w * off, r * 1.35, r, col);
-  }
-  for (let i = 0; i < 18; i++) {
-    oval(ctx, x + w * rand(), y + w * (0.03 + rand() * 0.12), w * rand() * 0.29, w * 0.012, '#ffe1c0');
-  }
+export const VALLEY_HORIZON_RATIO = 0.475;
+const TAU = Math.PI * 2;
+
+function drawWrapped(panoW, drawFn) {
+  drawFn(0);
+  drawFn(-panoW);
+  drawFn(panoW);
 }
 
-export const VALLEY_HORIZON_RATIO = 0.475;
-
-export function paintValley(ctx, w, h, { topPad = 0 } = {}) {
+/**
+ * Paint a seamless horizontally periodic Cedar Valley panorama (sky, sun, clouds,
+ * ridgelines, cedar forests, lake water & glints) so rotating 360° in overview or
+ * Street View wraps with zero hard seam or jump.
+ */
+export function paintValley(ctx, w, h, { topPad = 0, includeCorners = true } = {}) {
   const rand = createRng(428);
   const horizon = h * VALLEY_HORIZON_RATIO;
   const s = Math.min(w, h);
@@ -71,27 +66,66 @@ export function paintValley(ctx, w, h, { topPad = 0 } = {}) {
   ctx.fillStyle = wash(ctx, 0, horizon, ['#73c7d8', '#c7ede5', '#ffe5b6', '#ffb576']);
   ctx.fillRect(0, 0, w, h);
 
+  // Wrapped sun glow & disc so sun drifts smoothly across the sky when orbiting/turning 360°
   const sx = w * 0.215;
   const sy = h * 0.265;
-  const light = ctx.createRadialGradient(sx, sy, 0, sx, sy, s * 0.42);
-  light.addColorStop(0, '#fffeda');
-  light.addColorStop(0.29, '#ffe3a0ab');
-  light.addColorStop(1, '#ffdeb300');
-  ctx.fillStyle = light;
-  ctx.fillRect(0, -topPad, w, horizon + topPad);
-  oval(ctx, sx, sy, s * 0.058, s * 0.058, '#fffde1');
+  drawWrapped(w, (offX) => {
+    const cx = sx + offX;
+    if (cx + s * 0.45 < 0 || cx - s * 0.45 > w) return;
+    const light = ctx.createRadialGradient(cx, sy, 0, cx, sy, s * 0.42);
+    light.addColorStop(0, '#fffeda');
+    light.addColorStop(0.29, '#ffe3a0ab');
+    light.addColorStop(1, '#ffdeb300');
+    ctx.fillStyle = light;
+    ctx.fillRect(0, -topPad, w, horizon + topPad);
+    oval(ctx, cx, sy, s * 0.058, s * 0.058, '#fffde1');
+  });
 
-  cloud(ctx, -w * 0.07, h * 0.18, s * 0.35, rand);
-  cloud(ctx, w - s * 0.27, h * 0.185, s * 0.4, rand);
-  cloud(ctx, w * 0.64, h * 0.27, s * 0.25, rand);
-  for (let i = 0; i < 26; i++) {
-    const x = w * rand();
-    if (Math.abs(x / w - 0.5) > 0.21) {
-      oval(ctx, x, h * (0.11 + 0.2 * rand()), s * rand() * 0.11, s * 0.002, '#fff9daaa');
-    }
+  // Wrapped painterly clouds & high wisps
+  const cloudSpecs = [
+    [w * 0.02, h * 0.18, s * 0.35],
+    [w * 0.72, h * 0.185, s * 0.4],
+    [w * 0.45, h * 0.24, s * 0.26],
+  ];
+  for (const [cx, cy, cw] of cloudSpecs) {
+    // Capture deterministic per-cloud puff layout so wrapped copies match identically
+    const puffs = Array.from({ length: 24 }, (_, i) => {
+      const t = i / 24;
+      return [cw * t, -cw * 0.06 * Math.sin(t * Math.PI), cw * (0.025 + rand() * 0.105 * Math.sin(t * Math.PI))];
+    });
+    const wisps = Array.from({ length: 18 }, () => [
+      cw * rand(),
+      cw * (0.03 + rand() * 0.12),
+      cw * rand() * 0.29,
+      cw * 0.012,
+    ]);
+    drawWrapped(w, (offX) => {
+      const bx = cx + offX;
+      if (bx + cw * 1.3 < 0 || bx - cw * 0.3 > w) return;
+      for (const [off, col] of [
+        [0, '#fffce5'],
+        [0.025, '#fff0ce'],
+        [0.066, '#fdd6b4'],
+      ]) {
+        for (const [px, py, r] of puffs) oval(ctx, bx + px, cy + py + cw * off, r * 1.35, r, col);
+      }
+      for (const [wx, wy, wrx, wry] of wisps) oval(ctx, bx + wx, cy + wy, wrx, wry, '#ffe1c0');
+    });
   }
 
-  // Broken ridgelines and progressively darker cedar forests.
+  for (let i = 0; i < 32; i++) {
+    const x = w * rand();
+    const y = h * (0.11 + 0.2 * rand());
+    const rx = s * rand() * 0.11;
+    const ry = s * 0.002;
+    drawWrapped(w, (offX) => {
+      const px = x + offX;
+      if (px + rx < 0 || px - rx > w) return;
+      oval(ctx, px, y, rx, ry, '#fff9daaa');
+    });
+  }
+
+  // Strictly periodic ridgelines and progressively darker cedar forests (y(0) === y(w), zero seam)
   const ridges = [
     ['#988fa3', '#ffc9a0', 0.2, 0.16],
     ['#6c8898', '#f4bb9b', 0.255, 0.13],
@@ -101,13 +135,17 @@ export function paintValley(ctx, w, h, { topPad = 0 } = {}) {
   ];
   ridges.forEach(([top, base, y, depth], i) => {
     const points = [];
-    let jitter = 0;
-    for (let x = -5; x < w + 6; x += 2) {
-      const t = x / w;
-      jitter = jitter * 0.91 + (rand() - 0.5) * 0.004;
-      const slope = Math.sin(t * Math.PI) * depth;
-      const rock = Math.sin(22 * t + 4 * i) * 0.019 + Math.cos(57 * t + i) * 0.007 + Math.sin(113 * t + i) * 0.003;
-      points.push([x, h * (y + slope + jitter + rock)]);
+    const step = 2;
+    for (let x = 0; x <= w + step; x += step) {
+      const t = (x % w) / w;
+      const ang = t * TAU;
+      const slope = (0.5 - 0.5 * Math.cos(ang)) * depth;
+      const rock =
+        Math.sin(ang * 3 + 4 * i) * 0.019 +
+        Math.cos(ang * 9 + i * 1.3) * 0.008 +
+        Math.sin(ang * 17 + i * 2.1) * 0.004 +
+        Math.cos(ang * 29 + i * 3.2) * 0.002;
+      points.push([x, h * (y + slope + rock)]);
     }
     const color = wash(ctx, h * y, horizon, [top, base]);
     ctx.fillStyle = color;
@@ -115,30 +153,59 @@ export function paintValley(ctx, w, h, { topPad = 0 } = {}) {
     ctx.moveTo(0, horizon);
     for (const [x, py] of points) ctx.lineTo(x, py);
     ctx.lineTo(w, horizon);
+    ctx.closePath();
     ctx.fill();
     if (i > 1) {
-      for (const [x, py] of points) fir(ctx, x, py + 3, s * (0.004 + rand() * (i - 1) * 0.013), color, rand);
+      for (let p = 0; p < points.length - 1; p++) {
+        const [x, py] = points[p];
+        if (x >= w) continue;
+        const fh = s * (0.004 + rand() * (i - 1) * 0.013);
+        const seedOffset = rand();
+        const drawTree = (tx) => {
+          const treeRand = createRng(Math.floor((p + 1) * 97 + i * 1331 + seedOffset * 9999));
+          fir(ctx, tx, py + 3, fh, color, treeRand);
+        };
+        drawTree(x);
+        if (x < 24) drawTree(x + w);
+        else if (x > w - 24) drawTree(x - w);
+      }
     }
   });
 
   // Shimmering lake water below the ridgeline horizon
   ctx.fillStyle = wash(ctx, horizon, h, ['#9cd6c8', '#4baeb2', '#237f91', '#11435c']);
   ctx.fillRect(0, horizon, w, h - horizon);
-  for (let i = 0; i < 1150; i++) {
+  const glintCount = Math.round(1150 * Math.max(1, w / Math.max(1, h * 1.4)));
+  for (let i = 0; i < glintCount; i++) {
     const t = rand() ** 2;
     const x = rand() * w;
-    const glint = Math.abs(x - sx) < (0.035 + t * 0.22) * rand() * w;
-    oval(
-      ctx,
-      x,
-      horizon + t * (h - horizon),
-      s * (0.002 + rand() * 0.048),
-      0.4 + t * rand() * 1.6,
-      glint ? '#fff4be88' : i % 2 ? '#f0ffe929' : '#0a5a701c',
-    );
+    const dxSun = Math.min(Math.abs(x - sx), w - Math.abs(x - sx));
+    const glint = dxSun < (0.035 + t * 0.22) * rand() * w;
+    const rx = s * (0.002 + rand() * 0.048);
+    const ry = 0.4 + t * rand() * 1.6;
+    const py = horizon + t * (h - horizon);
+    const col = glint ? '#fff4be88' : i % 2 ? '#f0ffe929' : '#0a5a701c';
+    oval(ctx, x, py, rx, ry, col);
+    if (x - rx < 0) oval(ctx, x + w, py, rx, ry, col);
+    else if (x + rx > w) oval(ctx, x - w, py, rx, ry, col);
   }
 
-  // Foreground framing at the lakeshore, kept clear of the floating town island.
+  if (includeCorners) {
+    paintValleyCorners(ctx, w, h);
+  }
+
+  ctx.restore();
+}
+
+/**
+ * Foreground lakeshore fir framing in the bottom viewport corners, painted onto a
+ * separate transparent layer so it stays anchored around the floating town island
+ * while the distant valley panorama scrolls smoothly underneath.
+ */
+export function paintValleyCorners(ctx, w, h) {
+  const rand = createRng(912);
+  const s = Math.min(w, h);
+  ctx.save();
   for (const side of [0, 1]) {
     const sign = side ? -1 : 1;
     for (let i = 0; i < 3; i++) {
@@ -159,17 +226,17 @@ export function paintValley(ctx, w, h, { topPad = 0 } = {}) {
       fir(ctx, w * side + sign * x * s, h * y, s * (height + rand() * 0.05), '#0b3441', rand);
     }
   }
-
   ctx.restore();
 }
 
-export function drawBirds(ctx, w, h, time, { yOffset = 0, alpha = 1 } = {}) {
+export function drawBirds(ctx, w, h, time, { yOffset = 0, xShift = 0, wrapW = 0, alpha = 1 } = {}) {
   if (alpha <= 0.01) return;
   ctx.save();
   ctx.globalAlpha = alpha;
   ctx.strokeStyle = '#244d58';
   ctx.lineWidth = Math.min(2, w / 500);
   ctx.lineCap = 'round';
+  const span = wrapW > 0 ? wrapW : w;
   for (const [dx, dy, size] of [
     [0, 0, 1],
     [-32, -12, 0.68],
@@ -178,7 +245,9 @@ export function drawBirds(ctx, w, h, time, { yOffset = 0, alpha = 1 } = {}) {
     [58, 7, 0.45],
   ]) {
     const s = Math.min(w, h) / 850;
-    const x = w * 0.788 + s * (dx + 27 * Math.sin(time * 0.13));
+    const rawX = w * 0.788 + xShift + s * (dx + 27 * Math.sin(time * 0.13));
+    const x = wrapW > 0 ? (((rawX + 60) % span) + span) % span - 60 : rawX;
+    if (x < -40 || x > w + 40) continue;
     const y = h * (w < h ? 0.047 : 0.117) + yOffset + s * (dy + 6 * Math.cos(time * 0.35));
     const r = size * 11 * s;
     const wing = r * (0.38 + 0.3 * Math.cos(time * 2.3 + dx));
