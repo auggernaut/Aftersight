@@ -3,7 +3,10 @@ import { Mesh, MeshBasicMaterial, MeshLambertMaterial } from 'three';
 
 // The editable Blender files stay offline. Each GLB contains one indexed,
 // vertex-painted mesh. The geometry lives across seasonal and lot rebuilds.
-export const modelNames = ['awning', 'bicycle', 'cornice', 'lantern', 'freight', 'marquee', 'pickup', 'planter',
+export const buildingNames = ['bungalow', 'craftsman', 'victorian', 'townhall', 'schoolhouse', 'schoolwing',
+  'clinic', 'clinicwing', 'pharmacy', 'machineshop', 'railshed', 'barn', 'serverhall',
+  'bookshop', 'bikeshop', 'grocer', 'hardware', 'diner'];
+export const modelNames = [...buildingNames, 'awning', 'bicycle', 'cornice', 'lantern', 'freight', 'marquee', 'pickup', 'planter',
   'glider', 'arcvan', 'stride', 'hauler', 'cooperative', 'courier', 'parcel', 'scout', 'kestrel', 'service', 'repair',
   'sedan', 'workbot', 'partner', 'bench'];
 export const models = {};
@@ -21,6 +24,14 @@ export async function readModel(bytes, name) {
     throw new Error('Expected a single indexed, vertex-painted Blender mesh');
   }
   if (rigged) return scene;
+  if (buildingNames.includes(name)) {
+    const n = model.userData.overviewIndices;
+    if (!Number.isInteger(n) || n <= 0 || n % 3 || n > geometry.index.count) {
+      throw Error('Missing building overview for ' + name);
+    }
+    geometry.userData.overviewIndices = n;
+    geometry.computeBoundingBox();
+  }
   model.material.dispose();
   return geometry;
 }

@@ -426,7 +426,8 @@ export class Terrain3D {
               borderGarden(detail, tile, season, x, d, Boolean(dx));
             }
           }
-          if (lot.role === 'civic_square' && lot.slotIndex >= 2 && !lot.festival) {
+          // The entry plaza already has a shade tree beside the promenade.
+          if (lot.role === 'civic_square' && lot.slotIndex === 3 && !lot.festival) {
             plant(u + 0.124, z * Z_SCALE, v + 0.132, 0.65, false, seed);
           }
         }

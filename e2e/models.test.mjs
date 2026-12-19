@@ -2,12 +2,30 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { Vector3 } from 'three';
-import { modelNames, readModel } from '../src/render/models.js';
+import { buildingNames, modelNames, readModel } from '../src/render/models.js';
 
 // Bounds are in tiles, in the order width, height and depth. This catches
 // swapping Blender's Z-up convention with the game's Y-up, or missing the
 // conversion from metres when saving a new version by hand.
 const envelopes = {
+  bungalow: [.771, .58, .888],
+  victorian: [.779, .977, .855],
+  craftsman: [.873, .806, .862],
+  townhall: [.854, 1.29, .857],
+  schoolhouse: [.87, .926, .843],
+  schoolwing: [.85, .718, .865],
+  clinic: [.875, .605, .824],
+  clinicwing: [.91, .605, .869],
+  pharmacy: [.91, .605, .884],
+  barn: [.877, .86, .843],
+  machineshop: [.836, .782, .861],
+  railshed: [.879, .625, .916],
+  serverhall: [.906, .669, .942],
+  diner: [.824, 1.111, .834],
+  hardware: [.852, .693, .902],
+  bookshop: [.852, .939, .902],
+  grocer: [.865, .993, .902],
+  bikeshop: [.832, .734, .902],
   glider: [0.192, 0.143, 0.449],
   arcvan: [0.252, 0.277, 0.617],
   stride: [0.062, 0.178, 0.041],
@@ -54,6 +72,13 @@ for (const name of [...modelNames, 'robotaxi', 'shuttle']) {
         assert.ok(Math.abs(vector.fromBufferAttribute(normal, i).length() - 1) < 0.002);
       }
       geometry.computeBoundingBox();
+      if (buildingNames.includes(name)) {
+        const { min, max } = geometry.boundingBox;
+        assert.ok(Math.max(-min.x, -min.z, max.x, max.z) <= .5, 'fits in a single lot');
+        assert.ok(geometry.userData.overviewIndices < geometry.index.count, 'cheaper town mesh');
+        assert.equal(color.itemSize, 4);
+        assert.ok(Array.from({ length: color.count }, (_, i) => color.getW(i)).some(a => a < .95), 'baked occlusion');
+      }
       const size = geometry.boundingBox.getSize(vector).toArray();
       assert.ok(size.every((v, i) => Math.abs(v / envelopes[name][i] - 1) < 0.12), size);
       if (!['awning', 'cornice', 'marquee', 'lantern', 'scout', 'kestrel'].includes(name)) {

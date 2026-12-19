@@ -37,6 +37,7 @@ import { SLAB_BOTTOM_INSET, SLAB_BOTTOM_Z, Terrain3D } from './terrain3d.js';
 import { art } from './art.js';
 import { VALLEY_HORIZON_RATIO, drawPanorama, drawBirds, paintValley, paintValleyCorners } from './valley.js';
 import { Buildings3D } from './buildings3d.js';
+import { frameBuilding } from './architecture.js';
 import { SurfaceIndex } from './surfaceIndex.js';
 import { StreetLighting } from './streetLighting.js';
 import { SceneryCache } from './sceneryCache.js';
@@ -1001,11 +1002,9 @@ export class TownRenderer {
         const tile = this.lastTown?.get(u, v);
         if (!tile || tile.kind === 'water') return null;
 
-        // If target lies on a lot with a solid building footprint, treat it as a building click instead
-        const insideBldg = this._isInsideSolidBuilding(hx, hz, 0.16);
-        if (insideBldg && Number.isInteger(insideBldg.u) && Number.isInteger(insideBldg.v)) {
-          return { kind: 'building', u: insideBldg.u, v: insideBldg.v };
-        }
+        // A walkable curb belongs to the street. The padded camera collision
+        // box can extend past an awning into that curb, so use the actual lot
+        // and direct mesh hits above for selection.
         const meta = this.buildings3d?.getLotMeta(u, v);
         if (tile.kind === 'lot' && meta?.isSolid) {
           return { kind: 'building', u, v };
@@ -1260,7 +1259,7 @@ export class TownRenderer {
     const camY = baseY + HUMAN_EYES;
     // Frame a conversation at eye level. Leave headroom for hats and room
     // below the gesture for the phone's dialogue sheet.
-    const lookTarget = new Vector3(u, baseY + (isPhone ? 0.195 : 0.211) * HUMAN_SCALE, v);
+    const lookTarget = new Vector3(u, baseY + (isPhone ? 0.177 : 0.211) * HUMAN_SCALE, v);
     const losTarget = new Vector3(u, baseY + HUMAN_EYES, v);
 
     // Approach along the player's existing sightline. Try nearby angles only
@@ -1316,9 +1315,14 @@ export class TownRenderer {
               if (!this._isWalkablePoint(x, z, town)) break;
               const t = town.get(Math.floor(x), Math.floor(z));
               if (distance < 0.78 || (t.kind !== 'road' && t.kind !== 'bridge')) continue;
-              if (this._isInsideSolidBuilding(x,z,0.16)) continue;
+              // Prefer a curb where tapping beside the speaker won't
+              // snap to a passing vehicle in the road.
+              if (sampleWalkSurfaceY(x, z, town) > (t.elev * (1 - x + t.u) + .03) * Z_SCALE) {
+                score += 16;
+                usable = true;
+                break;
+              }
               usable = true;
-              if (distance >= 1.02) break;
             }
             if (usable) exits++;
           }
@@ -1410,6 +1414,7 @@ export class TownRenderer {
     const baseY = (tile ? tile.elev : 0) * Z_SCALE;
     const meta = this.buildings3d?.getLotMeta(u, v);
     const heightY = meta ? meta.heightY : 0.7;
+    const entranceView = meta?.front && meta.name !== 'diner';
     const bounds = meta?.bounds || null;
     const footprintRad = bounds
       ? 0.5 * Math.hypot(bounds.max.x - bounds.min.x, bounds.max.z - bounds.min.z)
@@ -1431,7 +1436,7 @@ export class TownRenderer {
     const neededByHeight = (heightY * (fromStreet ? (isPortrait ? 1.04 : 1.06) : isPortrait ? 0.94 : 0.88)) / halfFovTan;
     const neededByWidth = ((fromStreet ? Math.max(0.92, footprintRad * 2.2) : 0.78) / Math.max(0.5, aspect)) / halfFovTan;
     const minDist = fromStreet ? Math.max(2.15, footprintRad + 1.55) : 1.68;
-    const minAllowedDist = fromStreet ? Math.max(1.75, footprintRad + 1.25) : 1.1;
+    const minAllowedDist = entranceView ? 1.13 : fromStreet ? Math.max(1.75, footprintRad + 1.25) : 1.1;
     const maxIdealDist = fromStreet ? (isPortrait ? 4.2 : 3.9) : isPortrait ? 3.8 : 3.65;
     const idealDist = Math.max(
       minDist,
@@ -1608,7 +1613,14 @@ export class TownRenderer {
         ? Math.abs(dist - idealDist) * 14 + (dist < idealDist * 0.85 ? (idealDist * 0.85 - dist) * 45 : 0)
         : ringPenalty;
 
-      let score = facadePref - distPenalty - edgePenalty - fgPenalty - treePenalty - midPenalty;
+      // Favor an oblique view of the actual door, including storefronts
+      // along the north curb and houses on the cross streets.
+      const front = meta?.front;
+      const alignment = front && dx * front[0] + dz * front[1];
+      const entrance = entranceView
+        ? 35 - 370 * Math.abs(alignment - .94)
+        : facadePref;
+      let score = entrance - distPenalty - edgePenalty - fgPenalty - treePenalty - midPenalty;
       let stayBonus = 0;
 
       if (adjTile && (adjTile.kind === 'road' || adjTile.kind === 'bridge')) score += 32;
@@ -1647,6 +1659,18 @@ export class TownRenderer {
       }
     };
 
+    // A narrow street often has no walkable spot on the ideal camera ring.
+    // Include its opposite sidewalk and the edges of the plaza explicitly.
+    if (entranceView) {
+      const [x, z] = meta.front;
+      for (const d of [1.3, 1.92, 2.22]) {
+        for (const offset of [-.32, .32, 0, -.61, .61, -.94, .94]) {
+          evaluateCandidate(cx + d*x + offset*z, cz + d*z - offset*x, {
+            ringPenalty: 14 * Math.abs(Math.hypot(d, offset) - idealDist),
+          });
+        }
+      }
+    }
     for (let ds = 0; ds < distScales.length; ds++) {
       const dist = idealDist * distScales[ds];
       for (let i = 0; i < dirs.length; i++) {
@@ -1710,7 +1734,8 @@ export class TownRenderer {
     // Fill the frame with small shopfronts while leaving their curb and
     // roof visible. Tall civic buildings still need the full vertical field.
     const storefront = !isPortrait && tile?.lot?.role === 'commercial' && heightY <= 1.2;
-    const fov = storefront ? (fromStreet ? 40 : 37) : bldgFov;
+    const fov = entranceView ? frameBuilding(meta, bestPos, lookTarget, aspect)
+      : storefront ? (fromStreet ? 40 : 37) : bldgFov;
     return { pos: bestPos, target: lookTarget, fov };
   }
 
@@ -3319,6 +3344,7 @@ export class TownRenderer {
 
     const cycleWave = this.autoDayCycle && !this.title ? (Math.sin(this.clock * 0.16 - 0.6) + 1) / 2 : 0;
     const dusk = this.autoDayCycle ? Math.max(0, (cycleWave - 0.52) / 0.48) * 0.68 : 0;
+    if (this.buildings3d.facades) this.buildings3d.facades.evening.value = Math.min(1, dusk * 1.6);
     const lightBucket = dusk > 0.35 ? 0.6 : dusk > 0.2 ? 0.23 : 0;
 
     // Warm sunlit lighting smoothly transitioning to cozy golden-lavender dusk (never murky)

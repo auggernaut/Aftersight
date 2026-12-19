@@ -374,6 +374,56 @@ function architecturalFinish(material, grain) {
   return material;
 }
 
+// A single material for Blender architecture. The reserved glass swatches
+// catch moving sky reflections. Only some panes warm up in the evening.
+function buildingFinish(grain, atlas, dusk) {
+  const material = architecturalFinish(new MeshLambertMaterial({ vertexColors: true }), grain);
+  const base = material.onBeforeCompile;
+  material.customProgramCacheKey = () => 'cedar-buildings';
+  material.onBeforeCompile = shader => {
+    base(shader);
+    shader.uniforms.evening = dusk;
+    shader.uniforms.clay = { value: atlas };
+    shader.vertexShader = 'attribute float finish; varying vec3 detail; varying float surface;\n' +
+      shader.vertexShader.replace('#include <begin_vertex>', `
+        #include <begin_vertex>
+        detail = vec3(position.x + position.z, position.y, modelMatrix[3].x + 4.0 * modelMatrix[3].z);
+        surface = finish;
+      `);
+    shader.fragmentShader = 'uniform float evening; uniform sampler2D clay; varying vec3 detail; varying float surface;\n' +
+      shader.fragmentShader.replace('#include <opaque_fragment>', `
+        if (surface > 2.5) {
+          outgoingLight += vec3(1.0, .58, .2) * (.42 + evening);
+        } else if (surface > 1.5) {
+          // Sample the existing painted brick tile without spilling over
+          // its edges, even where mip levels change across a corner.
+          vec2 wall = detail.xy * vec2(1.25, 1.65);
+          vec2 span = vec2(.244, .122);
+          vec3 clayColor = textureGrad(clay, vec2(.253,.878) + span * fract(wall),
+            dFdx(wall) * span, dFdy(wall) * span).rgb;
+          outgoingLight *= .49 + .79 * clayColor;
+          outgoingLight += .083 * smoothstep(.75, .98, clayColor.r);
+        } else if (surface > .5) {
+          vec3 eye = normalize(vViewPosition);
+          vec3 reflected = transformDirectionByInverseViewMatrix(reflect(-eye, normal), viewMatrix);
+          float sky = smoothstep(-.37, .26, reflected.y);
+          float streak = fract(detail.x * 3.2 - detail.y * 1.72 + reflected.x * .45);
+          float shine = smoothstep(.88, .95, streak) * (1. - smoothstep(.95, 1., streak));
+          outgoingLight += vec3(.21, .32, .41) * (.07 + .42 * sky + .30 * shine) * (1. - evening);
+          // Snap the interpolated lot seed before hashing. Interpolation
+          // noise is visible as flickering dark pixels in the lit glass.
+          float lot = floor(2. * detail.z + .5);
+          float room = fract(sin(floor(detail.y * 2.7) * 28. + lot * 6.55) * 572.06);
+          float glow = smoothstep(.12, .45, room) * evening;
+          outgoingLight = mix(outgoingLight, vec3(1.35, .54, .135) +
+            diffuseColor.rgb * vec3(.76, .67, .32), glow);
+        }
+        #include <opaque_fragment>
+      `);
+  };
+  return material;
+}
+
 // Real depth-tested light pools on the wall behind each frame and across
 // the pavement. All the windows, pendants and neon share one draw call.
 function poolsMaterial() {
@@ -546,6 +596,8 @@ export class FacadeArt {
     this.map.colorSpace = SRGBColorSpace;
     this.map.anisotropy = 2;
     const grain = plasterGrain();
+    this.evening = { value: 0 };
+    this.building = buildingFinish(grain, this.map, this.evening);
     this.stone = architecturalFinish(new MeshLambertMaterial({ vertexColors: true }), grain);
     this.walls = new PanelBatch(architecturalFinish(new MeshLambertMaterial({
       map: this.map, alphaTest: 0.42, vertexColors: true, polygonOffset: true, polygonOffsetUnits: -1,

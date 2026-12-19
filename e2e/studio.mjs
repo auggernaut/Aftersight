@@ -23,7 +23,7 @@ try {
     await page.goto(new URL('../shots/blender/AfterSight-Model-Studio.html', import.meta.url).href);
     await page.waitForFunction(() => document.getElementById('status').hidden);
     assert.equal(await page.locator('h1').textContent(),'Stride');
-    assert.equal(await page.locator('#assets button').count(),26);
+    assert.equal(await page.locator('#assets button').count(),44);
     assert.ok(await page.evaluate(() => document.body.scrollWidth <= innerWidth));
     await capture('stride');
     await press('#walk');

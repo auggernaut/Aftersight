@@ -18,6 +18,7 @@ import {
 } from './shared3d.js';
 import { pickBroadleafColor, pickPineColor } from './terrain3d.js';
 import { models } from './models.js';
+import { placeBuilding } from './architecture.js';
 import { FacadeArt } from './facades.js';
 import { addBlooms, addStorefronts } from './storefronts3d.js';
 
@@ -102,9 +103,28 @@ export class Buildings3D {
       b.shopGroup = this.group;
       const info = { heightZ: 0.4, isSolid: false };
 
-      buildLotGeometry(b, flatB, emissiveB, glassB, addLotTree, tile, env, info, town);
-
       const key = `${u},${v}`;
+      const building = placeBuilding(b, flatB, tile, town, env);
+      if (building) {
+        this.buildingMeshes.push(building.mesh);
+        this.lotMeta.set(key, building);
+        if (lot.garden && lot.role === 'residential') {
+          // Plant at the back corner of the rotated house, clear of its porch.
+          const [dx, dz] = building.front;
+          addLotTree(u + .5 + .425*dz - .42*dx, z * Z_SCALE, v + .5 - .425*dx - .42*dz, .49, false, lot.seed);
+        }
+        if (building.name === 'diner') {
+          // The lit kitchen, awnings, signs and flowers wrap both street faces.
+          addStorefronts(b, flatB, emissiveB, town, u, v, lot,
+            [u + .047, v + .047, u + .82, v + .83], z, 2.36, env.dusk);
+        } else if (building.name === 'serverhall') {
+          buildTechPlateauLot(b, flatB, emissiveB, addLotTree, u, v, z, lot, env.season, env.dusk, info, true);
+        }
+      } else {
+        buildLotGeometry(b, flatB, emissiveB, glassB, addLotTree, tile, env, info, town);
+      }
+      if (building && b.isEmpty) continue;
+
       const baseY = z * Z_SCALE;
       if (!b.isEmpty) {
         const qIdx = (u >= 9 ? 1 : 0) + (v >= 9 ? 2 : 0);
@@ -115,6 +135,7 @@ export class Buildings3D {
           dstB.col.push(b.col[k]);
         }
 
+        if (building) continue;
         // Keep exact per-lot CPU collider mesh for raycasting & street-view LOS (never uploaded to GPU)
         const geo = b.build();
         const box3 = geo.boundingBox
@@ -761,7 +782,7 @@ function buildShopLot(b, flatB, emB, u, v, z, lot, dusk, info, town) {
   info.heightZ = h + 0.45;
 }
 
-function buildTechPlateauLot(b, flatB, emB, addTree, u, v, z, lot, season, dusk, info) {
+function buildTechPlateauLot(b, flatB, emB, addTree, u, v, z, lot, season, dusk, info, modeled = false) {
   if (lot.level === 0) {
     addTree(u + 0.35, z * Z_SCALE, v + 0.35, 0.82, true, lot.seed);
     addTree(u + 0.72, z * Z_SCALE, v + 0.68, 0.74, true, lot.seed + 0.2);
@@ -776,26 +797,28 @@ function buildTechPlateauLot(b, flatB, emB, addTree, u, v, z, lot, season, dusk,
   const accentCol = isShared ? '#25a87e' : '#b25cff';
   const h = lot.level >= 3 ? 2.45 : 1.85;
 
-  flatB.addGroundQuad(u + 0.02, v + 0.02, u + 0.98, v + 0.98, z + 0.012, '#8a8d94');
-  addGroundBlob(flatB, u + 0.08, v + 0.1, u + 0.92, v + 0.88, z);
+  if (!modeled) {
+    flatB.addGroundQuad(u + 0.02, v + 0.02, u + 0.98, v + 0.98, z + 0.012, '#8a8d94');
+    addGroundBlob(flatB, u + 0.08, v + 0.1, u + 0.92, v + 0.88, z);
 
-  // Main server hall body with louver ribs
-  b.addBox(u + 0.08, v + 0.1, u + 0.92, v + 0.88, z, z + h, bodyCol);
-  b.facades?.clad('metal', u + 0.08, v + 0.1, u + 0.92, v + 0.88, z, z + h, bodyCol);
-  // Loading shutter, service entrance and three banks of intake louvers.
-  b.facades?.shutter('south', v + 0.887, u + 0.48, u + 0.82, z, 0.9);
-  b.facades?.door('south', v + 0.888, u + 0.215, z, 0.15, 0.76, isShared ? 1 : 2);
-  b.facades?.radiator('east', u + 0.927, v + 0.18, v + 0.8, z + 0.27, z + h - 0.66);
-  b.facades?.radiator('west', u + 0.073, v + 0.18, v + 0.8, z + 0.27, z + h - 0.66);
-  b.facades?.radiator('north', v + 0.093, u + 0.2, u + 0.8, z + 0.27, z + h - 0.66);
-  for (const x of [u + 0.41, u + 0.865]) {
-    b.addCylinder(x, v + 0.94, 0.013, 0.013, z + 0.02, z + 0.24, '#f8c947', 5);
-  }
-  // Crisp corporate/co-op livery accent band wrapping all 4 walls
-  emB.addBox(u + 0.072, v + 0.092, u + 0.928, v + 0.888, z + h - 0.46, z + h - 0.28, accentCol);
-  if (isShared) {
-    // Orange co-op safety accent stripe
-    b.addBox(u + 0.074, v + 0.094, u + 0.926, v + 0.886, z + h - 0.26, z + h - 0.18, '#eb8634');
+    // Main server hall body with louver ribs
+    b.addBox(u + 0.08, v + 0.1, u + 0.92, v + 0.88, z, z + h, bodyCol);
+    b.facades?.clad('metal', u + 0.08, v + 0.1, u + 0.92, v + 0.88, z, z + h, bodyCol);
+    // Loading shutter, service entrance and three banks of intake louvers.
+    b.facades?.shutter('south', v + 0.887, u + 0.48, u + 0.82, z, 0.9);
+    b.facades?.door('south', v + 0.888, u + 0.215, z, 0.15, 0.76, isShared ? 1 : 2);
+    b.facades?.radiator('east', u + 0.927, v + 0.18, v + 0.8, z + 0.27, z + h - 0.66);
+    b.facades?.radiator('west', u + 0.073, v + 0.18, v + 0.8, z + 0.27, z + h - 0.66);
+    b.facades?.radiator('north', v + 0.093, u + 0.2, u + 0.8, z + 0.27, z + h - 0.66);
+    for (const x of [u + 0.41, u + 0.865]) {
+      b.addCylinder(x, v + 0.94, 0.013, 0.013, z + 0.02, z + 0.24, '#f8c947', 5);
+    }
+    // Crisp corporate/co-op livery accent band wrapping all 4 walls
+    emB.addBox(u + 0.072, v + 0.092, u + 0.928, v + 0.888, z + h - 0.46, z + h - 0.28, accentCol);
+    if (isShared) {
+      // Orange co-op safety accent stripe
+      b.addBox(u + 0.074, v + 0.094, u + 0.926, v + 0.886, z + h - 0.26, z + h - 0.18, '#eb8634');
+    }
   }
 
   // Rooftop power units
@@ -1215,8 +1238,12 @@ function buildCivicSquareLot(b, flatB, emB, addTree, u, v, z, lot, season, dusk,
       info.isSolid = true;
       info.heightZ = 1.15;
     } else {
-      const treeU = lot.slotIndex === 2 ? u + 0.72 : u + 0.5;
-      const treeV = lot.slotIndex === 2 ? v + 0.68 : v + 0.5;
+      // Leave a clear promenade from the crossing to Town Hall's front steps.
+      if (lot.slotIndex === 2) {
+        flatB.addGroundQuad(u + .32, v, u + .68, v + 1, z + .022, '#dfd4bc');
+      }
+      const treeU = lot.slotIndex === 2 ? u + 0.88 : u + 0.5;
+      const treeV = lot.slotIndex === 2 ? v + 0.54 : v + 0.5;
       addTree(treeU, z * Z_SCALE, treeV, 0.84, false, lot.seed);
       // Park bench under the shade tree
       addBench(flatB, u + 0.22, v + 0.74, z);

@@ -16,12 +16,16 @@ ROOT = HERE.parents[1]
 sys.path.insert(0, str(HERE))
 sys.dont_write_bytecode = True
 import model
+import building_bake
 
 SOURCES = ROOT / 'shots' / 'blender' / 'sources'
 OUTPUT = ROOT / 'public' / 'assets' / 'models'
-MODELS = ('pickup', 'planter', 'bicycle', 'awning', 'marquee', 'cornice', 'lantern', 'freight',
+PROPS = ('pickup', 'planter', 'bicycle', 'awning', 'marquee', 'cornice', 'lantern', 'freight',
           'robotaxi', 'shuttle', 'hauler', 'cooperative', 'courier', 'scout', 'parcel', 'kestrel',
           'service', 'repair', 'sedan', 'workbot', 'partner', 'bench', 'glider', 'arcvan', 'stride')
+BUILDINGS = ('bungalow', 'victorian', 'craftsman', 'townhall', 'schoolhouse', 'schoolwing', 'clinic', 'clinicwing', 'pharmacy',
+          'barn', 'machineshop', 'railshed', 'serverhall', 'diner', 'hardware', 'bookshop', 'grocer', 'bikeshop')
+MODELS = PROPS + BUILDINGS
 
 
 def author(name, path):
@@ -56,11 +60,16 @@ def compile_mesh(name):
     # them into one draw, keeping each plate's exact joint assignment.
     joints = {}
     rig = None
-    for obj in bpy.context.scene.objects:
-        if obj.type != 'MESH' or obj.hide_render:
-            continue
+    objects = [o for o in bpy.context.scene.objects if o.type == 'MESH' and not o.hide_render]
+    architecture = name in BUILDINGS
+    overview_indices = 0
+    if architecture:
+        objects.sort(key=building_bake.visible_from_above, reverse=True)
+    for obj in objects:
         evaluated = obj.evaluated_get(graph)
         mesh = evaluated.data
+        if architecture and building_bake.visible_from_above(obj):
+            overview_indices += len(mesh.loop_triangles) * 3
         matrix = evaluated.matrix_world
         normal_matrix = matrix.to_3x3().inverted().transposed()
         offset = len(verts)
@@ -78,6 +87,8 @@ def compile_mesh(name):
                 normals.append((normal_matrix @ corner_normals[loop].vector).normalized())
                 colors.append(tuple(painted[loop].color if painted is not None else color))
 
+    if architecture:
+        building_bake.occlusion(verts, faces, normals, colors)
     data = bpy.data.meshes.new(name)
     data.from_pydata(verts, [], faces)
     data.update()
@@ -91,6 +102,8 @@ def compile_mesh(name):
     bpy.context.scene.collection.objects.link(model_obj)
     bpy.ops.object.select_all(action='DESELECT')
     model_obj.select_set(True)
+    if architecture:
+        model_obj['overviewIndices'] = overview_indices
     if rig:
         # The source armature is in metres. Scale a copy into town units.
         armature = bpy.data.objects.new(name + ' Rig', rig.data.copy())
@@ -107,7 +120,7 @@ def compile_mesh(name):
     out = OUTPUT / (name + '.glb')
     result = bpy.ops.export_scene.gltf(
         filepath=str(out), export_format='GLB', use_selection=True,
-        export_animations=False, export_materials='NONE', export_vertex_color='ACTIVE',
+        export_extras=architecture, export_animations=False, export_materials='NONE', export_vertex_color='ACTIVE',
         export_active_vertex_color_when_no_material=True, export_yup=True,
         export_texcoords=False, export_normals=True)
     if 'FINISHED' not in result:

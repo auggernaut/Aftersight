@@ -11,6 +11,24 @@ const catalogue = {
   stride: ['Stride', 'Humanoid courier', 'A coral shell, thirteen moving joints and an insulated pack for doorstep deliveries.', .49, .085],
   glider: ['Glider cab', 'Autonomous transit', 'An iris-blue two-seater with a low glass canopy and flush wheels.', .95, .22],
   arcvan: ['Arc van', 'Co-op transit', 'A sea-green shuttle with panoramic windows and sliding doors.', -.94, .22],
+  bookshop: ['Main St. Books', 'Main Street', 'A cart of used books at the curb and an open book carved over the reading room.', -.42, .17],
+  grocer: ['Sunnyside Grocer', 'Main Street', 'Crates of fresh fruit under a striped canopy. A gilded sun sits between the dormers.', .35, .19],
+  hardware: ['Morales Hardware', 'Main Street', 'Crossed hammers mark the family store. Look for the paint tins and the key cutting sign.', -.4, .17],
+  bikeshop: ['Bluebird', 'Main Street', 'A vaulted garage with a winged wheel, a repair bench and an air pump.', .37, .17],
+  diner: ['Cedar Valley Diner', 'Main Street', 'A rooftop garden over the corner café. The game adds the kitchen, signs and awnings.', .81, .47],
+  bungalow: ['Porch cottage', 'Neighborhood', 'A porch swing and wind chimes by the front door, with sunflowers at the foot of the steps.', -.53, .23],
+  victorian: ['Elmwood duplex', 'Neighborhood', 'Twin entry doors share a porch with an octagonal tower and a brass finial.', .31, .19],
+  craftsman: ['Cedar Street', 'Neighborhood', 'Heavy timber trusses, a stone chimney and morning coffee on the porch.', -.49, .23],
+  townhall: ['Town Hall', 'Civic Square', 'Four clock faces overlook the square from a copper cupola above the columned entrance.', -.42, .20],
+  schoolhouse: ['Cedar Valley High', 'Public school', 'Brick arches, a cedar crest and broad steps lead into the main building.', .44, .2],
+  schoolwing: ['Field House', 'Public school', 'A practice hoop and a basketball on a bench outside the vaulted gym.', -.47, .19],
+  clinic: ['Valley Health', 'Health care', 'Curved glass wraps around the waiting room beside the tiled entrance tower.', .48, .27],
+  clinicwing: ['Diagnostics', 'Health care', 'A flask medallion, privacy windows and cedar fins beneath a butterfly roof.', -.49, .2],
+  pharmacy: ['Open Pharmacy', 'Health care', 'The co-op opens a dispensing window with a striped canopy and shelves of medicine.', .44, .21],
+  railshed: ['Old Rail Shed', 'Rail yard', 'Arched windows, a freight clock and stacked crates beside the sliding doors.', .64, .20],
+  machineshop: ['Mill Street', 'Workshop', 'A sawtooth roof brings daylight to the workshop behind the loading bays.', .58, .26],
+  barn: ['Heritage Acres', 'Farm', 'A gambrel roof over the hayloft, a concrete silo and a spare wagon wheel.', .59, .20],
+  serverhall: ['Compute hall', 'Infrastructure', 'A secured loading bay and banks of cooling fins. The town chooses the power equipment.', .60, .32],
   robotaxi: ['Pebble robotaxi', 'Autonomous transit', 'Smoked glass, a roof sensor and a ribbon of violet light.', .87, .26],
   shuttle: ['Valley shuttle', 'Co-op transit', 'The 01 line carries a fir crest and a roof of solar cells.', -.96, .23],
   hauler: ['Meridian freight', 'Autonomous freight', 'A cabless electric tractor with a detachable cargo pod.', .88, .29],
@@ -179,6 +197,13 @@ async function studio() {
       obj.material = material;
       obj.castShadow = obj.receiveShadow = true;
       const { index, attributes } = obj.geometry;
+      if (obj.userData.overviewIndices) {
+        const paint = attributes.color;
+        for (let k = 0; k < paint.count; k++) {
+          const ao = paint.getW(k);
+          paint.setXYZW(k, paint.getX(k) * ao, paint.getY(k) * ao, paint.getZ(k) * ao, 1);
+        }
+      }
       triangles += (index || attributes.position).count / 3;
     });
     if (model === lineup) {

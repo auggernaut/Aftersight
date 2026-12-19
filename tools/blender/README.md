@@ -40,6 +40,20 @@ The plates in `stride.blend` are parented to bones. Use Pose Mode to check the h
 
 Run `npm run build`, then `node tools/blender/preview.mjs` to bundle the game and its assets into `shots/blender/AfterSight-Blender.html`. To keep an earlier copy, pass another output path as the first argument. Test the file with `PREVIEW_FILE=shots/blender/AfterSight-Blender.html node e2e/streetLife.mjs`.
 
+## Tour the architecture
+
+After packing the game, run `node tools/blender/tour.mjs` and open `shots/blender/AfterSight-Architecture.html`. Use the arrows or the building list to visit 16 stops. Play starts traffic and Dusk starts the lighting cycle. The tour has a separate storage key and disables campaign saves. Inspect the pharmacy and the compute hall in the model studio or unlock them through town decisions.
+
+```sh
+node e2e/architecture.mjs
+PHONE=1 node e2e/architecture.mjs
+node e2e/buildingTour.mjs
+```
+
+The 3D buildings use a ten-metre lot with the entrance facing positive Z in the game. Most building scripts use centimetres through the helpers in `pickup.py`. The renderer turns the front toward the street or square. The diner has two fixed street faces for its kitchen artwork, signs and canopies. Model the compute hall up to 6.66 m so cooling equipment and the selected power source fit on top.
+
+The exporter bakes contact shadows into vertex alpha. Use `#234968`, `#436786`, `#628caa` or `#91b7c2` for glass that reflects the sky and lights up at dusk. The town draws the large parts first and adds the remaining details within 4.6 tiles. Set the Blender custom property `streetOnly` on objects that should only be visible up close. Re-export the scene after changing a mesh or material to rebuild both the shadows and the overview.
+
 ## Try the future fleet
 
 Run `node tools/blender/tour.mjs` after packing the offline game. Open `shots/blender/AfterSight-Fleet.html` to follow vehicles in a preview town with both transportation fleets enabled. Use the arrows or pick a vehicle from the list. Select Stride courier to follow a delivery on foot. Play and Pause control traffic. Dusk starts the lighting cycle. Day holds the daylight. This preview disables campaign saves and uses its own storage key. The regular game still unlocks vehicles through town decisions.
@@ -48,6 +62,6 @@ Run `node e2e/fleet.mjs` to test the standalone tour on desktop and an emulated 
 
 ## Add a model
 
-Add a Python module with a `build()` function. Use `model.py` helpers with Y up and distances in tiles. Add the name to `MODELS` in `export.py` and `modelNames` in `src/render/models.js`. Add the expected size to `e2e/models.test.mjs` and a caption to `viewer.mjs`. In the game, reuse the loaded geometry. Keep a simple procedural shape available if the download fails.
+Add a Python module with a `build()` function. Use `model.py` helpers with Y up and distances in tiles. Register buildings in `BUILDINGS` in `export.py` and `buildingNames` in `src/render/models.js`, then map their lots in `src/render/architecture.js`. For other models, update `PROPS` and `modelNames`. Add the expected size to `e2e/models.test.mjs` and a caption to `viewer.mjs`. In the game, reuse the loaded geometry. Keep a simple procedural shape available if the download fails.
 
 The exporter evaluates the modifiers, combines the visible meshes and writes a single indexed primitive with normals and vertex colors. The game supplies the scene lighting, lantern glass and vehicle lights. Distant vehicles use their simpler town shapes. The compiled models ship with the game, so the normal Vite build needs only Node and the npm packages.
