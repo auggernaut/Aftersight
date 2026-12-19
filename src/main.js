@@ -1,4 +1,7 @@
 import './style.css';
+import { loadArt } from './render/art.js';
+import { loadModels } from './render/models.js';
+import { findWalker, neighborProfile } from './data/neighbors.js';
 import { GameEngine } from './sim/engine.js';
 import { TownRenderer } from './render/renderer.js';
 import { HudView } from './ui/hud.js';
@@ -10,10 +13,12 @@ import { PinLayer } from './ui/pinLayer.js';
 import { ResidentPinLayer } from './ui/residentPinLayer.js';
 import { computeVitality, formatMonth } from './sim/state.js';
 import { computeCashflowBreakdown, getMeterFactors } from './sim/metrics.js';
-import { auditRoads, evolveTown } from './sim/town.js';
+import { auditRoads, evolveTown, isRoadTile } from './sim/town.js';
 import { getAmbientSummary, syncAgentCounts, syncResidentWalkers } from './sim/agents.js';
 import { getResidentAtTile, getResidentById } from './sim/residents.js';
 import { soundManager } from './audio/soundManager.js';
+
+await Promise.all([loadArt(), loadModels()]);
 
 const backdropCanvas = document.getElementById('backdropCanvas');
 const canvas = document.getElementById('townCanvas');
@@ -119,6 +124,7 @@ meterPanel = new MeterPanel({
   onClose: () => {
     hud?.setActiveMetric(null);
     engine?.setMeterPanelOpen(false);
+    positionResidentPins();
   },
   onUserClose: () => {
     soundManager.playSfx('sfx-ui-tap', { volume: 0.55 });
@@ -160,18 +166,24 @@ function dismissOverlaysForStreet() {
 }
 
 function openStreetResident(residentOrId, { highlightNewest = false, suppressSwoopSfx = false } = {}) {
-  const resident =
-    typeof residentOrId === 'string'
-      ? getResidentById(engine.state, residentOrId)
-      : residentOrId;
-  if (!resident || !streetView) return;
-
-  const hadNews = engine.hasResidentNews(resident.id);
+  const id = typeof residentOrId === 'string' ? residentOrId : residentOrId?.id;
+  if (!id || !streetView) return;
+  const walker = findWalker(engine.agents, id);
+  const resident = getResidentById(engine.state, id);
+  if (!resident && !walker) return;
+  const person = resident || {
+    ...neighborProfile(walker), u: Math.floor(walker.u), v: Math.floor(walker.v),
+  };
+  const hadNews = Boolean(resident && engine.hasResidentNews(id));
+  if (hadNews) engine.markResidentNewsRead(id);
+  if (streetView.isOpen() && walker) {
+    if (streetView.focusResident(person, engine.state, engine.town, walker, { highlightNewest: highlightNewest || hadNews })) {
+      soundManager.playSfx('sfx-ui-tap', { volume: 0.45, cooldownMs: 180 });
+    }
+    return;
+  }
   dismissOverlaysForStreet();
-  engine.markResidentNewsRead(resident.id);
-  const walker = (engine.agents?.residentWalkers || []).find((w) => w.id === resident.id);
-  const walkerPos = walker ? { u: walker.u, v: walker.v } : null;
-  streetView.openResident(resident, engine.state, engine.town, walkerPos, {
+  streetView.openResident(person, engine.state, engine.town, walker, {
     highlightNewest: Boolean(highlightNewest || hadNews),
     suppressSwoopSfx: Boolean(suppressSwoopSfx),
   });
@@ -205,6 +217,7 @@ function toggleMeterPanel(metricKey, anchorEl = null) {
   engine.setMeterPanelOpen(true);
   hud.setActiveMetric(metricKey);
   meterPanel.open(metricKey, engine.state, anchorEl || hud.getMetricItem(metricKey));
+  positionResidentPins();
 }
 
 hud = new HudView({
@@ -273,7 +286,7 @@ renderer = new TownRenderer(canvas, {
   onTapWalker: (residentId) => {
     openStreetResident(residentId);
   },
-  onTapTile: (u, v, cx, cy) => {
+  onTapTile: (u, v, cx, cy, vehicle) => {
     if (streetView?.isActive()) {
       return;
     }
@@ -293,6 +306,14 @@ renderer = new TownRenderer(canvas, {
       hud.showLotTip(null);
       return;
     }
+    if (vehicle || isRoadTile(u, v, engine.town)) {
+      hud.showLotTip(null);
+      if (vehicle) {
+        dismissOverlaysForStreet();
+        streetView.openTrip(vehicle, engine.town);
+      }
+      return;
+    }
     const resident = getResidentAtTile(engine.state, u, v);
     if (resident && resident.status === 'left') {
       openStreetResident(resident);
@@ -308,15 +329,7 @@ renderer = new TownRenderer(canvas, {
   onFrameProject: (P, town) => {
     const inTownView = renderer.cameraMode === 'town' && !renderer.title;
     pinLayer.updatePositions(P, town, inTownView);
-    const suppressResidentPins = Boolean(
-      engine.openPinId || meterPanel.isOpen() || residentCard.isOpen(),
-    );
-    const decisionObstacles = inTownView ? pinLayer.getObstaclePositions() : [];
-    residentPinLayer.updatePositions(
-      (id) => renderer.getResidentScreenPos(id),
-      inTownView,
-      { obstacles: decisionObstacles, suppressed: suppressResidentPins },
-    );
+    positionResidentPins(inTownView);
     const openPin = engine.getOpenPin();
     if (openPin && inTownView) {
       const pos = pinLayer.getScreenPosition(openPin.id);
@@ -331,6 +344,17 @@ renderer = new TownRenderer(canvas, {
   },
 });
 
+function positionResidentPins(inTownView = renderer.cameraMode === 'town' && !renderer.title) {
+  residentPinLayer.updatePositions(
+    (id) => renderer.getResidentScreenPos(id),
+    inTownView,
+    {
+      obstacles: inTownView ? pinLayer.getObstaclePositions() : [],
+      suppressed: Boolean(engine.openPinId || meterPanel.isOpen() || residentCard.isOpen()),
+    },
+  );
+}
+
 streetView = new StreetViewController({
   mapRenderer: renderer,
   onOpen: () => {
@@ -338,6 +362,10 @@ streetView = new StreetViewController({
   },
   onClose: () => {
     engine?.setStreetViewOpen(false);
+    if (resizeAfterStreet) {
+      resizeAfterStreet = false;
+      syncAgentCounts(engine.agents, engine.state, engine.town);
+    }
   },
   onSwoopIn: () => {
     soundManager.playSfx('sfx-swoop-in');
@@ -353,18 +381,7 @@ streetView = new StreetViewController({
       soundManager.playSfx('sfx-ui-tap', { volume: 0.45, cooldownMs: 180 });
     }
   },
-  onSelectResident: (residentId) => {
-    if (!engine?.state) return;
-    const resident = getResidentById(engine.state, residentId);
-    if (!resident) return;
-    const hadNews = engine.hasResidentNews(resident.id);
-    engine.markResidentNewsRead(resident.id);
-    const walker = (engine.agents?.residentWalkers || []).find((w) => w.id === resident.id);
-    const walkerPos = walker ? { u: walker.u, v: walker.v } : null;
-    if (streetView.focusResident(resident, engine.state, engine.town, walkerPos, { highlightNewest: hadNews })) {
-      soundManager.playSfx('sfx-ui-tap', { volume: 0.45, cooldownMs: 180 });
-    }
-  },
+  onSelectResident: (id) => openStreetResident(id),
   onMoveStep: () => {
     soundManager.playSfx('sfx-ui-tap', { volume: 0.3, cooldownMs: 260 });
   },
@@ -397,6 +414,9 @@ engine = new GameEngine({
   },
   onPinsChange: (pins, openPinId, state) => {
     pinLayer.sync(pins, openPinId, state);
+    // Place new targets together before their first paint. A busy frame
+    // should never leave several tappable pins stacked at the origin.
+    if (engine && pins.length) renderer.projectPins(engine.town);
     const nextIds = new Set((pins || []).map((p) => p.id));
     if (!pinsBaselineSynced) {
       knownPinIds = nextIds;
@@ -423,6 +443,8 @@ engine = new GameEngine({
     const target = renderer.focusPin(pin, engine.town);
     if (target) {
       cardView.positionNear(target.x, target.y);
+      const pos = pinLayer.getScreenPosition(pin.id);
+      if (pos && !pos.offscreen) cardView.updateLeader(pos.x, pos.y, pin.kind);
     }
   },
   onPinClose: (reason) => {
@@ -437,6 +459,8 @@ engine = new GameEngine({
   },
   onResidentNewsChange: (newsIds, residents) => {
     residentPinLayer.sync(newsIds, residents);
+    // Attach fresh news to its walker before the browser can paint a new pin.
+    if (newsIds.length && engine) positionResidentPins();
     const nextIds = new Set(newsIds || []);
     if (!residentNewsBaselineSynced) {
       knownResidentNewsIds = nextIds;
@@ -481,8 +505,10 @@ engine = new GameEngine({
   },
 });
 
+let resizeAfterStreet = false;
 window.addEventListener('resize', () => {
-  if (engine && engine.agents && engine.town) {
+  if (streetView?.isActive()) resizeAfterStreet = true;
+  else if (engine?.agents && engine.town) {
     syncAgentCounts(engine.agents, engine.state, engine.town);
   }
   const openPin = engine.getOpenPin();
@@ -499,6 +525,8 @@ window.addEventListener('resize', () => {
   streetView?.handleResize();
 });
 
+btnStart.disabled = false;
+btnStart.textContent = 'Begin term';
 if (engine.hasSavedGame()) {
   btnContinue.classList.remove('hidden');
   btnStart.textContent = 'New valley';
@@ -537,10 +565,11 @@ btnContinue.addEventListener('click', () => {
 
 let lastTime = performance.now();
 function frame(now) {
-  const dt = Math.min(0.1, (now - lastTime) / 1000);
+  const dt = (now - lastTime) / 1000;
   lastTime = now;
   engine.tickVisual(dt);
   renderer.render(engine.town, engine.agents, engine.state, dt);
+  streetView.update(now, engine.town);
   if (now - lastAudioMixAt >= 100) {
     lastAudioMixAt = now;
     soundManager.updateMix(engine.state, renderer.swoopT);

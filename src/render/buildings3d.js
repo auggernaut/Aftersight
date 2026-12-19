@@ -17,10 +17,12 @@ import {
   shadeHex,
 } from './shared3d.js';
 import { pickBroadleafColor, pickPineColor } from './terrain3d.js';
+import { models } from './models.js';
+import { FacadeArt } from './facades.js';
+import { addBlooms, addStorefronts } from './storefronts3d.js';
 
-const HOUSE_WALLS = ['#efe4cf', '#f4efe2', '#e4d0b5', '#d5dde3', '#ead4bf', '#dfe6db'];
-const HOUSE_ROOFS = ['#cf4f37', '#37637b', '#e47c39', '#225b62', '#ab4536', '#8f4751'];
-const AWNING_COLS = ['#cf543e', '#2f8c7a', '#d89b32', '#3c77b4'];
+const HOUSE_WALLS = ['#fff0d7', '#81b8ac', '#efc48e', '#f5e3c9', '#ffe4ba', '#e5e9d8'];
+const HOUSE_ROOFS = ['#d45834', '#455366', '#cf6133', '#3e6467', '#684e40', '#a64533'];
 
 const _mat4 = new Matrix4();
 const _col = new Color();
@@ -28,6 +30,7 @@ const _col = new Color();
 export class Buildings3D {
   constructor(terrain3d) {
     this.terrain3d = terrain3d;
+    this.facades = typeof document === 'undefined' ? null : new FacadeArt();
     this.group = new Group();
     this.group.name = 'BuildingsRoot';
     this.buildingMeshes = []; // Individual vertical building meshes for exact raycasting & LOS checks
@@ -63,6 +66,7 @@ export class Buildings3D {
     // 4 spatial quadrants so street-view frustum culling skips 50-75% of behind-camera buildings (only 4 draw calls!)
     const quadBuildings = [new MeshBuilder(), new MeshBuilder(), new MeshBuilder(), new MeshBuilder()];
     const flatB = new MeshBuilder();
+    flatB.streetFurniture = this.group;
     const emissiveB = new MeshBuilder();
     const glassB = new MeshBuilder();
     const lotTrunks = [];
@@ -94,6 +98,8 @@ export class Buildings3D {
       const { u, v, elev: z } = tile;
 
       const b = new MeshBuilder();
+      b.facades = this.facades;
+      b.shopGroup = this.group;
       const info = { heightZ: 0.4, isSolid: false };
 
       buildLotGeometry(b, flatB, emissiveB, glassB, addLotTree, tile, env, info, town);
@@ -166,7 +172,7 @@ export class Buildings3D {
     for (let q = 0; q < 4; q++) {
       const qGeo = quadBuildings[q].build();
       if (qGeo) {
-        const m = new Mesh(qGeo, SHARED_LAMBERT_VC);
+        const m = new Mesh(qGeo, this.facades?.stone ?? SHARED_LAMBERT_VC);
         m.name = `BuildingsQuad_${q}`;
         this.quadMeshes.push(m);
         this.group.add(m);
@@ -174,6 +180,7 @@ export class Buildings3D {
       }
     }
 
+    this.facades?.finish(this.group, this.disposables);
     const flatGeo = flatB.build();
     if (flatGeo) {
       const m = new Mesh(flatGeo, SHARED_LAMBERT_VC);
@@ -292,7 +299,7 @@ function buildLotGeometry(b, flatB, emB, glassB, addTree, tile, env, info, town)
       buildHouseLot(b, flatB, emB, addTree, u, v, z, lot, season, dusk, info);
       break;
     case 'commercial':
-      buildShopLot(b, flatB, emB, u, v, z, lot, dusk, info);
+      buildShopLot(b, flatB, emB, u, v, z, lot, dusk, info, town);
       break;
     case 'tech_plateau':
       buildTechPlateauLot(b, flatB, emB, addTree, u, v, z, lot, season, dusk, info);
@@ -385,6 +392,26 @@ function buildDemolishedLot(b, flatB, u, v, z, condition, seed) {
   }
 }
 
+// Dormers sit clear of the chimney and are omitted on roofs with solar.
+function addDormer(b, axis, u, v, z, eave, roof, dusk) {
+  const color = '#f6e8cd';
+  const rise = 0.184;
+  const base = z + 0.457;
+  const shade = shadeHex(roof, 0.83);
+  const across = axis === 'u';
+  const center = across ? u + 0.5 : v + 0.43;
+  const face = across ? 'south' : 'east';
+  const back = (across ? v : u) + 0.5;
+  const front = eave - 0.045;
+  const left = center - 0.077;
+  const right = center + 0.077;
+  const bounds = across ? [left, back, right, front] : [back, left, front, right];
+  const [u0, v0, u1, v1] = bounds;
+  b.addBox(...bounds, z + 0.14, base, color, { noTop: true });
+  b.addGable(u0 - 0.012, v0 - 0.012, u1 + 0.012, v1 + 0.012, base, rise, shade, color, across ? 'v' : 'u');
+  b.facades?.pane(face, front + 0.004, center - 0.041, center + 0.041, z + 0.265, base - 0.045, true, dusk);
+}
+
 function buildHouseLot(b, flatB, emB, addTree, u, v, z, lot, season, dusk, info) {
   const boarded = lot.condition === 'boarded';
   const worn = lot.condition === 'worn';
@@ -409,8 +436,10 @@ function buildHouseLot(b, flatB, emB, addTree, u, v, z, lot, season, dusk, info)
     flatB.addGroundQuad(u + 0.18, v + 0.76, u + 0.52, v + 0.91, z + 0.025, '#59b9e3');
     b.addBox(u + 0.12, v + 0.14, u + 0.86, v + 0.72, z, z + 1.85, '#eee5d4', { noTop: true });
     b.addGable(u + 0.08, v + 0.1, u + 0.9, v + 0.76, z + 1.85, 0.72, '#585c66', '#eee5d4', 'u');
+    b.facades?.clad('stone', u + 0.12, v + 0.14, u + 0.86, v + 0.72, z, z + 1.85, '#efe9db');
+    b.facades?.door('north', v + 0.127, u + 0.49, z, 0.19, 0.81, 3);
     b.addWindowGrid(u + 0.12, v + 0.14, u + 0.86, v + 0.72, z + 0.2, z + 1.75, {
-      floors: 2, colsU: 3, colsV: 2, litChance: dusk > 0.25 ? 0.55 : 0.25, dusk, seed: lot.seed,
+      floors: 2, colsU: 3, colsV: 2, northDoor: true, litChance: dusk > 0.25 ? 0.55 : 0.25, dusk, seed: lot.seed,
     }, emB);
     info.heightZ = 2.6;
     return;
@@ -431,8 +460,14 @@ function buildHouseLot(b, flatB, emB, addTree, u, v, z, lot, season, dusk, info)
     addGroundBlob(flatB, u + 0.15, v + 0.15, u + 0.85, v + 0.82, z);
     b.addBox(u + 0.15, v + 0.15, u + 0.85, v + 0.82, z, z + h, lot.owner === 'coop' ? '#e7efe6' : wall);
     b.addBox(u + 0.13, v + 0.13, u + 0.87, v + 0.84, z + h, z + h + 0.22, lot.owner === 'coop' ? '#2f9674' : '#7b634e');
+    b.facades?.clad('brick', u + 0.15, v + 0.15, u + 0.85, v + 0.82, z, z + h, lot.owner === 'coop' ? '#e7efe6' : wall);
+    b.facades?.door('south', v + 0.83, u + 0.5, z, 0.165, 0.76, lot.slotIndex);
+    b.addBox(u + 0.36, v + 0.82, u + 0.64, v + 0.95, z + 0.78, z + 0.86, roof, { withBottom: true });
+    for (const floor of [0.99, 1.88]) {
+      b.addBox(u + 0.13, v + 0.13, u + 0.87, v + 0.84, z + floor, z + floor + 0.063, '#eee0cb', { withBottom: true });
+    }
     b.addWindowGrid(u + 0.15, v + 0.15, u + 0.85, v + 0.82, z + 0.18, z + h - 0.12, {
-      floors: 3, colsU: 3, colsV: 2, litChance: dusk > 0.25 ? 0.76 : 0.35, dusk, seed: lot.seed,
+      floors: 3, colsU: 3, colsV: 2, southDoor: true, litChance: dusk > 0.25 ? 0.76 : 0.35, dusk, seed: lot.seed,
     }, emB);
     if (lot.solar) {
       b.addSolarPanel(u + 0.22, v + 0.22, u + 0.78, v + 0.74, z + h + 0.22);
@@ -444,11 +479,11 @@ function buildHouseLot(b, flatB, emB, addTree, u, v, z, lot, season, dusk, info)
   }
 
   // Starter cottage (L1) or 2-story Duplex / Land Trust home (L2)
-  const h = lot.level >= 2 ? 1.96 : 1.24;
-  const u0 = lot.level >= 2 ? u + 0.15 : u + 0.22;
-  const u1 = lot.level >= 2 ? u + 0.85 : u + 0.78;
-  const v0 = lot.level >= 2 ? v + 0.18 : v + 0.24;
-  const v1 = lot.level >= 2 ? v + 0.76 : v + 0.72;
+  const h = lot.level >= 2 ? 2.17 : 1.43;
+  const u0 = lot.level >= 2 ? u + 0.101 : u + 0.149;
+  const u1 = lot.level >= 2 ? u + 0.899 : u + 0.851;
+  const v0 = lot.level >= 2 ? v + 0.097 : v + 0.134;
+  const v1 = lot.level >= 2 ? v + 0.76 : v + 0.734;
 
   addGroundBlob(flatB, u0, v0, u1, v1, z);
   if (lot.owner === 'coop' && !boarded) {
@@ -456,38 +491,114 @@ function buildHouseLot(b, flatB, emB, addTree, u, v, z, lot, season, dusk, info)
   }
 
   b.addBox(u0, v0, u1, v1, z, z + h, wall, { noTop: true });
-  // Front door on south face (plus back/side door trim)
+  b.facades?.clad('wood', u0, v0, u1, v1, z, z + h, wall);
+  // Foundation skirt and fascia give the eaves depth from street level.
+  b.addBox(u0 - 0.012, v0 - 0.012, u1 + 0.012, v1 + 0.012, z, z + 0.125, '#a39682');
+  b.addBox(u0 - 0.037, v0 - 0.037, u1 + 0.037, v1 + 0.037, z + h - 0.07, z + h, boarded ? '#847464' : '#efe1c7', { withBottom: true, noTop: true });
+  if (!boarded) b.facades?.door('south', v1 + 0.022, u + 0.5, z, 0.16, 0.7, lot.slotIndex);
+  // Front door on south face
   b.addBox(u + 0.44, v1 - 0.01, u + 0.56, v1 + 0.018, z, z + 0.68, boarded ? '#4a3d30' : '#6c4832');
 
   b.addWindowGrid(u0, v0, u1, v1, z + 0.16, z + h - 0.1, {
     floors: lot.level >= 2 ? 2 : 1,
     colsU: lot.level >= 2 ? 3 : 2,
+    southDoor: true,
     colsV: 2,
     boarded,
-    litChance: boarded ? 0 : worn ? 0.2 : dusk > 0.25 ? 0.8 : 0.35,
+    litChance: boarded ? 0 : worn ? 0.23 : dusk > 0.2 ? 0.79 : 0.45,
     dusk,
     seed: lot.seed,
   }, emB);
 
+  if (!boarded) {
+    // Projecting sills and corner boards give the clapboards real depth.
+    for (const x of [u0, u1]) {
+      for (const y of [v0, v1]) {
+        b.addBox(x - 0.014, y - 0.014, x + 0.014, y + 0.014, z + 0.125, z + h - 0.068, '#fff2db');
+      }
+    }
+    const stories = lot.level >= 2 ? 2 : 1;
+    const story = (h - 0.26) / stories;
+    const bay = (u1 - u0) / (stories + 1);
+    for (let i = 0; i < stories; i++) {
+      const sill = z + 0.16 + (i + 0.22) * story - 0.041;
+      for (const x of [u0 + bay * 0.5, u1 - bay * 0.5]) {
+        b.addBox(x - bay * 0.372, v1, x + bay * 0.372, v1 + 0.031, sill, sill + 0.037, '#fff3dc', { withBottom: true });
+      }
+    }
+  }
   const axis = lot.slotIndex % 2 === 0 ? 'u' : 'v';
   if (!boarded && lot.seed > 0.35) {
-    if (axis === 'v') {
-      b.addBox(u0 + 0.08, v1 - 0.2, u0 + 0.19, v1 - 0.09, z + h, z + h + 0.85, '#8c5a4a');
-    } else {
-      b.addBox(u1 - 0.2, v0 + 0.08, u1 - 0.09, v0 + 0.19, z + h, z + h + 0.85, '#8c5a4a');
-    }
+    const cx = axis === 'v' ? u0 + 0.08 : u1 - 0.2;
+    const cv = axis === 'v' ? v1 - 0.2 : v0 + 0.08;
+    b.addBox(cx, cv, cx + 0.11, cv + 0.11, z + h, z + h + 0.85, '#8c5a4a');
+    b.addBox(cx - 0.012, cv - 0.012, cx + 0.122, cv + 0.122, z + h + 0.8, z + h + 0.88, '#b67656', { top: '#543c35' });
   }
 
   const roofColor = lot.owner === 'coop' && !boarded ? '#2d7d64' : roof;
   b.addGable(u0 - 0.04, v0 - 0.04, u1 + 0.04, v1 + 0.04, z + h, 0.82, roofColor, wall, axis);
 
+  b.facades?.shingles(u0 - 0.04, v0 - 0.04, u1 + 0.04, v1 + 0.04, z + h, 0.82, roofColor, axis);
+  if (!boarded) {
+    const crest = z + h + 0.82;
+    const a = axis === 'v' ? [u + 0.5, v0 - 0.04, crest] : [u0 - 0.04, (v0 + v1) / 2, crest];
+    const c = axis === 'v' ? [u + 0.5, v1 + 0.04, crest] : [u1 + 0.04, (v0 + v1) / 2, crest];
+    b.addBeam(a, c, 0.013, shadeHex(roofColor, 1.12));
+  }
+  // Painted verge boards and a small louver at each gable end.
+  for (const edge of [-1, 1]) {
+    const pt = (side, rise) => axis === 'v'
+      ? [u + 0.5 + side * (u1 - u0 + 0.08) / 2, (v0 + v1) / 2 + edge * (v1 - v0 + 0.08) / 2, z + h + rise]
+      : [u + 0.5 + edge * (u1 - u0 + 0.08) / 2, (v0 + v1) / 2 + side * (v1 - v0 + 0.08) / 2, z + h + rise];
+    for (const side of [-1, 1]) b.addBeam(pt(side, 0), pt(0, 0.82), 0.012, shadeHex(roofColor, 0.76));
+    const [gx, gv] = pt(0, 0);
+    const side = axis === 'v' ? (edge > 0 ? 'south' : 'north') : (edge > 0 ? 'east' : 'west');
+    const center = axis === 'v' ? gx : gv;
+    const plane = (axis === 'v' ? gv : gx) + edge * 0.004;
+    b.facades?.shutter(side, plane, center - 0.061, center + 0.061, z + h + 0.18, 0.24, true);
+  }
   if (lot.solar && !boarded) {
     b.addSlopedSolarPanel(u0 - 0.02, v0 - 0.02, u1 + 0.02, v1 + 0.02, z + h, 0.82, axis);
+  } else if (!boarded && lot.slotIndex % 3 !== 1) {
+    addDormer(b, axis, u, v, z + h, axis === 'u' ? v1 : u1, roofColor, dusk);
   }
 
   if (!boarded) {
-    // Sheltered front porch with lintel and 2 cream posts
-    b.addBox(u + 0.36, v1, u + 0.64, v1 + 0.13, z + 0.7, z + 0.8, roofColor);
+    // Alternate gabled and flat porch roofs. Leave the path open for the steps.
+    const peaked = lot.seed < 0.5;
+    b.addBox(u + 0.35, v1, u + 0.65, v1 + 0.14, z + 0.7, z + 0.764, peaked ? '#fff0cf' : roofColor, { withBottom: true });
+    if (peaked) {
+      b.addGable(u + 0.339, v1, u + 0.661, v1 + 0.148, z + 0.764, 0.282, roofColor, '#f6e3c7', 'v');
+    }
+    b.addBox(u + 0.36, v1, u + 0.64, v1 + 0.14, z + 0.02, z + 0.085, '#c2b39d');
+    flatB.addBox(u + 0.403, v1 + 0.14, u + 0.597, v1 + 0.18, z + 0.013, z + 0.052, '#e3c9a6');
+    // Clipped hedges stay behind the curb. Keep them in the ground batch
+    // so low garden details never change collision or framing.
+    if (!worn) {
+      for (const x of [u0, u1 - 0.135]) {
+        flatB.addBox(x, v1 + 0.035, x + 0.135, v1 + 0.125, z + 0.015, z + 0.18, '#427551', {
+          top: season === 'winter' ? '#dce1da' : '#75a754',
+        });
+        if (season !== 'winter') addBlooms(b.facades, x + 0.068, v1 + 0.094, z + 0.094, 0.148, 0.19);
+      }
+      if (lot.seed > 0.34) {
+        for (const a of [0.06, 0.94]) {
+          const nearGate = a < 0.5 ? 0.395 : 0.605;
+          b.facades?.fence(u + a, v + 0.94, u + nearGate, v + 0.94, z);
+          b.facades?.fence(u + a, v + 0.1, u + a, v + 0.94, z);
+          for (const p of [a, nearGate]) {
+            flatB.addBox(u + p - 0.014, v + 0.928, u + p + 0.014, v + 0.952, z + 0.013, z + 0.316, '#efe6d8');
+          }
+        }
+      }
+    }
+    if (dusk > 0.2 && !worn) {
+      emB.addCylinder(u + 0.5, v1 + 0.085, 0.018, 0.013, z + 0.625, z + 0.697, '#ffe49c', 7);
+      b.facades?.pools.quad('south', v1 + 0.111, u + 0.395, u + 0.605, z + 0.37, z + 0.94, '#ad6330');
+      const y = (z + 0.09) * Z_SCALE;
+      b.facades?.pools.panel([[u + 0.31, y, v1 + 0.216], [u + 0.69, y, v1 + 0.216],
+        [u + 0.69, y, v1 - 0.072], [u + 0.31, y, v1 - 0.072]], '#99662d');
+    }
     b.addBox(u + 0.37, v1 + 0.09, u + 0.4, v1 + 0.12, z, z + 0.72, '#fff4d7');
     b.addBox(u + 0.6, v1 + 0.09, u + 0.63, v1 + 0.12, z, z + 0.72, '#fff4d7');
   } else {
@@ -503,10 +614,19 @@ function buildHouseLot(b, flatB, emB, addTree, u, v, z, lot, season, dusk, info)
   info.heightZ = h + 0.88;
 }
 
-function buildShopLot(b, flatB, emB, u, v, z, lot, dusk, info) {
+// Facilities with a bespoke shopfront still need street-facing entrances and
+// glazing on their other walls when the camera moves around the block.
+function addPavilionSides(b, u0, v0, u1, v1, z, h, color, dusk) {
+  b.facades?.clad('wood', u0, v0, u1, v1, z, z + h, color);
+  b.facades?.door('north', v0 - 0.01, (u0 + u1) / 2, z, 0.17, 0.81, 1);
+  b.addWindowGrid(u0, v0, u1, v1, z + 0.12, z + Math.min(h - 0.1, 1.25), {
+    floors: 1, colsU: 3, colsV: 2, northDoor: true, skipFaces: ['south'], dusk, seed: u0 + v0,
+  });
+}
+
+function buildShopLot(b, flatB, emB, u, v, z, lot, dusk, info, town) {
   const boarded = lot.condition === 'boarded';
   const vibrant = lot.condition === 'vibrant';
-  const worn = lot.condition === 'worn';
   info.isSolid = true;
 
   flatB.addGroundQuad(u + 0.02, v + 0.02, u + 0.98, v + 0.98, z + 0.01, boarded ? '#99948b' : '#c9c3b6');
@@ -520,8 +640,11 @@ function buildShopLot(b, flatB, emB, u, v, z, lot, dusk, info) {
     b.addBox(u + 0.16, v + 0.16, u + 0.84, v + 0.82, z + h, z + h + 0.35, '#2b3442');
     const crownCol = lot.archetype === 'enterprise_tower' ? '#b05eff' : '#63b8e8';
     emB.addBox(u + 0.11, v + 0.11, u + 0.89, v + 0.87, z + h - 0.32, z + h - 0.14, crownCol);
+    b.facades?.clad('metal', u + 0.12, v + 0.12, u + 0.88, v + 0.86, z, z + h - 0.32, col);
+    b.facades?.door('south', v + 0.872, u + 0.5, z, 0.17, 0.88, 2);
+    b.facades?.door('north', v + 0.108, u + 0.5, z, 0.17, 0.88, 2);
     b.addWindowGrid(u + 0.12, v + 0.12, u + 0.88, v + 0.86, z + 0.3, z + h - 0.45, {
-      floors: 5, colsU: 3, colsV: 2, litChance: dusk > 0.2 ? 0.65 : 0.4, dusk, seed: lot.seed,
+      floors: 5, colsU: 3, colsV: 2, southDoor: true, northDoor: true, litChance: dusk > 0.2 ? 0.65 : 0.4, dusk, seed: lot.seed,
     }, emB);
     info.heightZ = h + 0.4;
     return;
@@ -529,6 +652,8 @@ function buildShopLot(b, flatB, emB, u, v, z, lot, dusk, info) {
 
   // Supper Hall
   if (lot.archetype === 'supper_hall') {
+    addPavilionSides(b, u + 0.1, v + 0.1, u + 0.9, v + 0.58, z, 1.45, '#f2e4cc', dusk);
+    b.facades?.sign('north', v + 0.094, u + 0.16, u + 0.84, z + 1.055, 'Supper Hall');
     flatB.addGroundQuad(u + 0.03, v + 0.03, u + 0.97, v + 0.97, z + 0.012, '#d9cdb8');
     flatB.addGroundQuad(u + 0.08, v + 0.56, u + 0.92, v + 0.94, z + 0.02, '#e6d8be');
     b.addBox(u + 0.1, v + 0.1, u + 0.9, v + 0.58, z, z + 1.45, '#f2e4cc', { noTop: true });
@@ -555,6 +680,8 @@ function buildShopLot(b, flatB, emB, u, v, z, lot, dusk, info) {
 
   // Co-op Market Pavilion
   if (lot.archetype === 'coop_market') {
+    addPavilionSides(b, u + 0.12, v + 0.16, u + 0.88, v + 0.74, z, 1.55, '#eadcc7', dusk);
+    b.facades?.sign('south', v + 0.748, u + 0.18, u + 0.82, z + 1.07, 'Co-op Market');
     flatB.addGroundQuad(u + 0.04, v + 0.04, u + 0.96, v + 0.96, z + 0.012, '#d9d1c1');
     b.addBox(u + 0.12, v + 0.16, u + 0.88, v + 0.74, z, z + 1.55, '#eadcc7', { noTop: true });
     b.addGable(u + 0.08, v + 0.12, u + 0.92, v + 0.78, z + 1.55, 0.78, '#289473', '#eadcc7', 'u');
@@ -577,6 +704,7 @@ function buildShopLot(b, flatB, emB, u, v, z, lot, dusk, info) {
 
   // Chain Strip
   if (lot.archetype === 'chain_strip') {
+    addPavilionSides(b, u + 0.08, v + 0.1, u + 0.92, v + 0.58, z, 1.35, '#dcd9d2', dusk);
     flatB.addGroundQuad(u + 0.04, v + 0.56, u + 0.96, v + 0.96, z + 0.015, '#5c6068');
     b.addBox(u + 0.08, v + 0.1, u + 0.92, v + 0.58, z, z + 1.65, '#dcd9d2');
     b.addBox(u + 0.06, v + 0.08, u + 0.94, v + 0.6, z + 1.35, z + 1.78, lot.slotIndex % 2 === 0 ? '#c93838' : '#2d5ea8');
@@ -585,17 +713,15 @@ function buildShopLot(b, flatB, emB, u, v, z, lot, dusk, info) {
     return;
   }
 
-  // Organic Main Street shops (L1-L4, including Mei's Diner)
-  const brick = boarded
-    ? '#857d75'
-    : lot.owner === 'coop'
-      ? '#d8c4a6'
-      : ['#b5654d', '#c4835a', '#d2b48c', '#a95c48'][lot.slotIndex % 4];
-  const h = lot.level >= 4 ? 4.4 : lot.level === 3 ? 3.2 : lot.level === 2 ? 2.15 : 1.55;
-  const u0 = u + 0.1;
-  const u1 = u + 0.9;
-  const v0 = v + 0.12;
-  const v1 = v + 0.82;
+  // Leave enough room for the shopfronts, including corner locations.
+  const diner = /Diner/.test(lot.label);
+  const brick = boarded ? '#978a80' : lot.owner === 'coop' ? '#ecd4b5' :
+    diner ? '#ec8963' : ['#bc6753', '#d68a5f', '#dfc194', '#bc6754'][lot.slotIndex % 4];
+  const h = lot.level >= 4 ? 4.4 : lot.level === 3 ? 3.35 : lot.level === 2 ? (diner ? 2.36 : 2.25) : 1.55;
+  const u0 = u + (diner ? 0.047 : 0.13);
+  const u1 = u + (diner ? 0.82 : 0.87);
+  const v0 = v + (diner ? 0.047 : 0.13);
+  const v1 = v + (diner ? 0.83 : 0.87);
   const hasSolar = Boolean(lot.solar && !boarded);
   const hasGreenRoof = Boolean(!hasSolar && lot.level >= 3 && vibrant && !boarded);
   const hasNewsroom = Boolean(lot.newsroom && !boarded);
@@ -603,69 +729,27 @@ function buildShopLot(b, flatB, emB, u, v, z, lot, dusk, info) {
 
   addGroundBlob(flatB, u0, v0, u1, v1, z);
   b.addBox(u0, v0, u1, v1, z, z + h, brick);
+  b.facades?.clad('brick', u0, v0, u1, v1, z, z + h, brick);
   // Decorative parapet cornice
-  b.addBox(u0 - 0.025, v0 - 0.025, u1 + 0.025, v1 + 0.025, z + h, z + h + 0.2, '#f5d6a5');
+  b.addBox(u0 - 0.025, v0 - 0.025, u1 + 0.025, v1 + 0.025, z + h, z + h + 0.2, '#f5d6a5', { withBottom: true });
+  b.addBox(u0 - 0.032, v0 - 0.032, u1 + 0.032, v1 + 0.032, z + h + 0.1, z + h + 0.145, '#a5795c');
   b.addGroundQuad(u0 + 0.04, v0 + 0.04, u1 - 0.04, v1 - 0.04, z + h + 0.21, '#78675a');
   if (!hasSolar && !hasGreenRoof) {
-    b.addBox(u0 + 0.09, v0 + 0.14, u0 + 0.3, v0 + 0.34, z + h + 0.21, z + h + 0.52, '#d4d1bd');
-  }
-
-  // Ground-floor storefront glass on south face (+ north face so street view from any angle looks inviting)
-  const shopGlass = boarded ? '#5c5853' : dusk > 0.22 ? '#ffd67a' : '#85b3cb';
-  const glassDst = !boarded && dusk > 0.22 ? emB : b;
-  glassDst.addBox(u0 + 0.08, v1 - 0.01, u1 - 0.08, v1 + 0.015, z + 0.08, z + 0.82, shopGlass);
-  glassDst.addBox(u0 + 0.14, v0 - 0.015, u1 - 0.14, v0 + 0.01, z + 0.1, z + 0.8, shopGlass);
-
-  if (boarded) {
-    b.addBeam([u0 + 0.08, v1 + 0.02, z + 0.1], [u1 - 0.08, v1 + 0.02, z + 0.8], 0.018, '#3b2c1e');
-    b.addBeam([u1 - 0.08, v1 + 0.02, z + 0.1], [u0 + 0.08, v1 + 0.02, z + 0.8], 0.018, '#3b2c1e');
-  } else {
-    const awningCol = worn ? '#888078' : lot.owner === 'coop' ? '#2c9b78' : AWNING_COLS[lot.awning % AWNING_COLS.length];
-    // Sloped striped 3D awning out front (+Z)
-    for (let s = 0; s < 7; s++) {
-      const sa = u0 + 0.04 + (s / 7) * (u1 - u0 - 0.08);
-      const sb = u0 + 0.04 + ((s + 1) / 7) * (u1 - u0 - 0.08);
-      const col = s % 2 === 0 ? awningCol : '#fff3d8';
-      b.addQuadRaw(
-        [sa, (z + 0.98) * Z_SCALE, v1],
-        [sa, (z + 0.76) * Z_SCALE, v1 + 0.15],
-        [sb, (z + 0.76) * Z_SCALE, v1 + 0.15],
-        [sb, (z + 0.98) * Z_SCALE, v1],
-        col,
-      );
-      // Front valance flap
-      b.addQuadRaw(
-        [sa, (z + 0.68) * Z_SCALE, v1 + 0.15],
-        [sb, (z + 0.68) * Z_SCALE, v1 + 0.15],
-        [sb, (z + 0.76) * Z_SCALE, v1 + 0.15],
-        [sa, (z + 0.76) * Z_SCALE, v1 + 0.15],
-        shadeHex(col, 0.92),
-      );
+    b.addBox(u0 + 0.09, v0 + 0.14, u0 + 0.3, v0 + 0.34, z + h + 0.21, z + h + 0.47, '#b6ada0');
+    b.facades?.radiator('south', v0 + 0.345, u0 + 0.1, u0 + 0.29, z + h + 0.25, z + h + 0.44);
+    b.addCylinder(u0 + 0.2, v0 + 0.24, 0.07, 0.07, z + h + 0.47, z + h + 0.51, '#576168', 10);
+    if (diner) {
+      b.addCylinder(u1 - 0.17, v1 - 0.24, 0.026, 0.026, z + h + 0.2, z + h + 0.47, '#8f8c7f');
+      b.addCylinder(u1 - 0.17, v1 - 0.24, 0.032, 0.032, z + h + 0.44, z + h + 0.47, '#b6b6af');
     }
   }
 
-  if (h > 1.8) {
-    b.addWindowGrid(u0, v0, u1, v1, z + 1.05, z + h - 0.15, {
-      floors: Math.max(1, Math.round((h - 1.1) / 0.95)),
-      colsU: 3,
-      colsV: 2,
-      boarded,
-      litChance: boarded ? 0 : vibrant ? (dusk > 0.2 ? 0.82 : 0.45) : 0.3,
-      dusk,
-      seed: lot.seed,
-    }, emB);
-  }
+  addStorefronts(b, flatB, emB, town, u, v, lot, [u0, v0, u1, v1], z, h, dusk);
 
   if (hasSolar) {
     b.addSolarPanel(u0 + 0.12, v0 + 0.12, u1 - 0.12, roofMaxV, z + h + 0.21);
   } else if (hasGreenRoof) {
     b.addGroundQuad(u0 + 0.14, v0 + 0.14, u1 - 0.14, hasNewsroom ? v1 - 0.21 : v1 - 0.14, z + h + 0.23, '#59a653');
-  }
-
-  // Sidewalk cafe umbrella when vibrant
-  if (vibrant && !boarded && lot.seed > 0.35) {
-    b.addCylinder(u + 0.3, v + 0.91, 0.01, 0.01, z + 0.02, z + 0.45, '#5e4b3c', 5);
-    b.addCylinder(u + 0.3, v + 0.91, 0.09, 0.01, z + 0.38, z + 0.5, '#e5684b', 6);
   }
 
   // Gazette press marquee
@@ -697,6 +781,16 @@ function buildTechPlateauLot(b, flatB, emB, addTree, u, v, z, lot, season, dusk,
 
   // Main server hall body with louver ribs
   b.addBox(u + 0.08, v + 0.1, u + 0.92, v + 0.88, z, z + h, bodyCol);
+  b.facades?.clad('metal', u + 0.08, v + 0.1, u + 0.92, v + 0.88, z, z + h, bodyCol);
+  // Loading shutter, service entrance and three banks of intake louvers.
+  b.facades?.shutter('south', v + 0.887, u + 0.48, u + 0.82, z, 0.9);
+  b.facades?.door('south', v + 0.888, u + 0.215, z, 0.15, 0.76, isShared ? 1 : 2);
+  b.facades?.radiator('east', u + 0.927, v + 0.18, v + 0.8, z + 0.27, z + h - 0.66);
+  b.facades?.radiator('west', u + 0.073, v + 0.18, v + 0.8, z + 0.27, z + h - 0.66);
+  b.facades?.radiator('north', v + 0.093, u + 0.2, u + 0.8, z + 0.27, z + h - 0.66);
+  for (const x of [u + 0.41, u + 0.865]) {
+    b.addCylinder(x, v + 0.94, 0.013, 0.013, z + 0.02, z + 0.24, '#f8c947', 5);
+  }
   // Crisp corporate/co-op livery accent band wrapping all 4 walls
   emB.addBox(u + 0.072, v + 0.092, u + 0.928, v + 0.888, z + h - 0.46, z + h - 0.28, accentCol);
   if (isShared) {
@@ -717,10 +811,13 @@ function buildTechPlateauLot(b, flatB, emB, addTree, u, v, z, lot, season, dusk,
   if (lot.cooling === 'river') {
     b.addBox(u + 0.18, v + 0.52, u + 0.52, v + 0.8, z + h, z + h + 0.72, '#cfd4dc');
     b.addBox(u + 0.58, v + 0.54, u + 0.84, v + 0.78, z + h, z + h + 0.56, '#bfc6d0');
+    b.facades?.radiator('south', v + 0.805, u + 0.2, u + 0.5, z + h + 0.26, z + h + 0.64);
+    b.facades?.radiator('south', v + 0.785, u + 0.6, u + 0.82, z + h + 0.13, z + h + 0.48);
     // River cooling intake pipe running down side wall
     b.addBeam([u + 0.36, v + 0.82, z + h + 0.2], [u + 0.36, v + 0.94, z + 0.15], 0.03, '#8da4b8');
   } else if (lot.cooling === 'closed') {
     b.addBox(u + 0.16, v + 0.54, u + 0.84, v + 0.76, z + h, z + h + 0.34, '#8fa6ba');
+    b.facades?.radiator('south', v + 0.765, u + 0.18, u + 0.82, z + h + 0.05, z + h + 0.29);
   }
 
   // Vegetated earth acoustic berm + buffer trees along town-facing ridge edges
@@ -785,6 +882,11 @@ function buildCoopSiteLot(b, flatB, emB, u, v, z, lot, dusk, info) {
     b.addBox(u + 0.1, v + 0.12, u + 0.9, v + 0.64, z, z + 1.38, '#e8dcc7', { noTop: true });
     b.addGable(u + 0.06, v + 0.08, u + 0.94, v + 0.68, z + 1.38, 0.62, '#249470', '#e8dcc7', 'u');
     b.addSlopedSolarPanel(u + 0.09, v + 0.1, u + 0.91, v + 0.66, z + 1.38, 0.62, 'u');
+    b.facades?.clad('wood', u + 0.1, v + 0.12, u + 0.9, v + 0.64, z, z + 1.38, '#e8dcc7');
+    b.facades?.sign('south', v + 0.648, u + 0.16, u + 0.84, z + 0.97, 'Bot Library');
+    b.addWindowGrid(u + 0.1, v + 0.12, u + 0.9, v + 0.64, z + 0.18, z + 1.22, {
+      floors: 1, colsU: 3, colsV: 2, skipFaces: ['south'], dusk, seed: lot.seed,
+    }, emB);
     // 3 open lending bays
     const bayDst = dusk > 0.2 ? emB : b;
     for (let i = 0; i < 3; i++) {
@@ -807,8 +909,11 @@ function buildCoopSiteLot(b, flatB, emB, u, v, z, lot, dusk, info) {
     flatB.addGroundQuad(u + 0.02, v + 0.02, u + 0.98, v + 0.98, z + 0.012, '#d4d0c2');
     b.addBox(u + 0.1, v + 0.12, u + 0.9, v + 0.86, z, z + h, lot.archetype === 'coop_commons' ? '#ede6d8' : '#d6c4b0');
     b.addBox(u + 0.08, v + 0.1, u + 0.92, v + 0.88, z + h, z + h + 0.26, '#269e78');
+    b.facades?.clad('brick', u + 0.1, v + 0.12, u + 0.9, v + 0.86, z, z + h, lot.archetype === 'coop_commons' ? '#ede6d8' : '#d6c4b0');
+    b.facades?.door('north', v + 0.11, u + 0.5, z, 0.18, 0.78, 1);
+    b.facades?.sign('north', v + 0.095, u + 0.15, u + 0.85, z + h - 0.01, lot.archetype === 'coop_commons' ? 'Co-op Compute' : 'Library Annex');
     b.addWindowGrid(u + 0.1, v + 0.12, u + 0.9, v + 0.86, z + 0.2, z + h - 0.15, {
-      floors: 2, colsU: 3, colsV: 2, litChance: dusk > 0.2 ? 0.9 : 0.6, dusk, seed: lot.seed,
+      floors: 2, colsU: 3, colsV: 2, northDoor: true, litChance: dusk > 0.2 ? 0.9 : 0.6, dusk, seed: lot.seed,
     }, emB);
     if (lot.solar) {
       b.addSolarPanel(u + 0.18, v + 0.2, u + 0.82, v + 0.78, z + h + 0.26);
@@ -821,6 +926,18 @@ function buildCoopSiteLot(b, flatB, emB, u, v, z, lot, dusk, info) {
   flatB.addGroundQuad(u + 0.05, v + 0.05, u + 0.95, v + 0.95, z + 0.012, boarded ? '#8f8876' : '#aba495');
   b.addBox(u + 0.16, v + 0.2, u + 0.84, v + 0.8, z, z + 1.15, boarded ? '#7e6c63' : '#9c5b48', { noTop: true });
   b.addGable(u + 0.14, v + 0.18, u + 0.86, v + 0.82, z + 1.15, 0.55, '#595550', '#9c5b48', 'u');
+  b.facades?.clad('brick', u + 0.16, v + 0.2, u + 0.84, v + 0.8, z, z + 1.15, boarded ? '#7e6c63' : '#9c5b48');
+  b.facades?.shingles(u + 0.14, v + 0.18, u + 0.86, v + 0.82, z + 1.15, 0.55, '#595550', 'u');
+  for (const x of [u + 0.14, u + 0.86]) {
+    for (const d of [0.18, 0.82]) b.addBeam([x, v + d, z + 1.15], [x, v + 0.5, z + 1.7], 0.013, '#b29875');
+    b.addBeam([x, v + 0.18, z + 1.15], [x, v + 0.82, z + 1.15], 0.014, '#b29875');
+    b.facades?.shutter(x > u + 0.5 ? 'east' : 'west', x + (x > u + 0.5 ? 0.003 : -0.003), v + 0.43, v + 0.57, z + 1.235, 0.238, true);
+  }
+  b.facades?.shutter('north', v + 0.191, u + 0.25, u + 0.75, z, 0.78);
+  b.facades?.sign('north', v + 0.19, u + 0.2, u + 0.8, z + 0.81, lot.slotIndex ? 'Freight' : 'Cedar Valley Rail');
+  b.addWindowGrid(u + 0.16, v + 0.2, u + 0.84, v + 0.8, z + 0.15, z + 1.03, {
+    floors: 1, colsU: 3, colsV: 2, boarded, skipFaces: ['north'], dusk, litChance: 0,
+  }, emB);
   if (boarded) {
     b.addBeam([u + 0.3, v + 0.81, z + 0.1], [u + 0.7, v + 0.81, z + 0.85], 0.016, '#3d2c1e');
     b.addBeam([u + 0.7, v + 0.81, z + 0.1], [u + 0.3, v + 0.81, z + 0.85], 0.016, '#3d2c1e');
@@ -834,6 +951,8 @@ function buildDepotLot(b, flatB, emB, u, v, z, lot, info) {
   flatB.addGroundQuad(u + 0.04, v + 0.04, u + 0.96, v + 0.96, z + 0.012, '#9c9a92');
 
   if (lot.archetype === 'robot_coop') {
+    b.facades?.clad('metal', u + 0.1, v + 0.12, u + 0.9, v + 0.74, z, z + 1.65, '#dfd9cb');
+    b.facades?.shutter('north', v + 0.113, u + 0.18, u + 0.82, z, 1.02);
     b.addBox(u + 0.1, v + 0.12, u + 0.9, v + 0.74, z, z + 1.65, '#dfd9cb');
     b.addBox(u + 0.08, v + 0.1, u + 0.92, v + 0.76, z + 1.65, z + 1.9, '#289c78');
     b.addBox(u + 0.2, v + 0.73, u + 0.45, v + 0.76, z, z + 0.92, '#313f47');
@@ -845,6 +964,9 @@ function buildDepotLot(b, flatB, emB, u, v, z, lot, info) {
   }
 
   if (lot.archetype === 'makers_guild') {
+    addPavilionSides(b, u + 0.12, v + 0.14, u + 0.88, v + 0.8, z, 1.4, '#c27150', 0);
+    b.facades?.shutter('south', v + 0.806, u + 0.26, u + 0.74, z, 0.88);
+    b.facades?.sign('north', v + 0.133, u + 0.18, u + 0.82, z + 1.02, 'Makers Guild');
     b.addBox(u + 0.12, v + 0.14, u + 0.88, v + 0.8, z, z + 1.4, '#c27150', { noTop: true });
     b.addGable(u + 0.1, v + 0.12, u + 0.9, v + 0.82, z + 1.4, 0.65, '#467a69', '#c27150', 'u');
     b.addSlopedSolarPanel(u + 0.12, v + 0.14, u + 0.88, v + 0.8, z + 1.4, 0.65, 'u');
@@ -855,6 +977,8 @@ function buildDepotLot(b, flatB, emB, u, v, z, lot, info) {
   if (lot.archetype === 'lights_out_factory') {
     flatB.addGroundQuad(u + 0.05, v + 0.05, u + 0.95, v + 0.95, z + 0.015, '#686d76');
     b.addBox(u + 0.1, v + 0.12, u + 0.9, v + 0.8, z, z + 1.8, '#4e5563');
+    b.facades?.shutter('north', v + 0.113, u + 0.18, u + 0.82, z, 1.02);
+    b.facades?.radiator('south', v + 0.807, u + 0.18, u + 0.82, z + 0.24, z + 1.19);
     b.addBox(u + 0.16, v + 0.22, u + 0.44, v + 0.46, z + 1.8, z + 2.15, '#6c7482');
     emB.addBox(u + 0.095, v + 0.115, u + 0.905, v + 0.805, z + 1.38, z + 1.5, '#58b8e6');
     b.addBeam([u + 0.08, v + 0.92, z + 0.22], [u + 0.92, v + 0.92, z + 0.22], 0.012, '#9ca4b0');
@@ -863,6 +987,8 @@ function buildDepotLot(b, flatB, emB, u, v, z, lot, info) {
   }
 
   if (lot.archetype === 'corp_warehouse') {
+    b.facades?.clad('metal', u + 0.06, v + 0.08, u + 0.94, v + 0.86, z, z + 1.75, '#737882');
+    b.facades?.shutter('north', v + 0.073, u + 0.18, u + 0.82, z, 1.02);
     b.addBox(u + 0.06, v + 0.08, u + 0.94, v + 0.86, z, z + 1.75, '#737882');
     b.addBox(u + 0.14, v + 0.85, u + 0.36, v + 0.875, z, z + 0.72, '#383c42');
     b.addBox(u + 0.62, v + 0.85, u + 0.84, v + 0.875, z, z + 0.72, '#383c42');
@@ -871,6 +997,8 @@ function buildDepotLot(b, flatB, emB, u, v, z, lot, info) {
   }
 
   if (lot.archetype === 'robot_corp') {
+    b.facades?.shutter('north', v + 0.113, u + 0.18, u + 0.82, z, 1.02);
+    b.facades?.radiator('south', v + 0.767, u + 0.18, u + 0.82, z + 0.24, z + 1.19);
     b.addBox(u + 0.1, v + 0.12, u + 0.9, v + 0.76, z, z + 1.7, '#454a57');
     emB.addBox(u + 0.095, v + 0.115, u + 0.905, v + 0.765, z + 1.3, z + 1.48, '#a653f5');
     b.addBox(u + 0.58, v + 0.8, u + 0.74, v + 0.92, z, z + 0.36, '#8b4be0');
@@ -881,13 +1009,63 @@ function buildDepotLot(b, flatB, emB, u, v, z, lot, info) {
   // Starter freight depot
   b.addBox(u + 0.14, v + 0.18, u + 0.86, v + 0.78, z, z + 1.25, boarded ? '#7b756d' : '#a88f76', { noTop: true });
   b.addGable(u + 0.1, v + 0.14, u + 0.9, v + 0.82, z + 1.25, 0.65, '#416076', '#dba56a', 'u');
+  b.facades?.clad('metal', u + 0.14, v + 0.18, u + 0.86, v + 0.78, z, z + 1.25, boarded ? '#7b756d' : '#bba184');
+  b.facades?.sign('north', v + 0.174, u + 0.16, u + 0.84, z + 0.9, lot.slotIndex ? 'Repairs' : 'Machine Shop');
+  b.facades?.door('north', v + 0.173, u + 0.5, z, 0.16, 0.81, 2);
+  b.addWindowGrid(u + 0.14, v + 0.18, u + 0.86, v + 0.78, z + 0.16, z + 0.98, {
+    floors: 1, colsU: 3, colsV: 2, northDoor: true, boarded, skipFaces: ['south'],
+  }, emB);
   for (const a of [u + 0.22, u + 0.56]) {
+    b.facades?.shutter('south', v + 0.8, a, a + 0.22, z, 0.92);
     b.addBox(a, v + 0.77, a + 0.22, v + 0.795, z, z + 0.92, '#354452');
   }
   if (boarded) {
     b.addBeam([u + 0.25, v + 0.8, z + 0.15], [u + 0.75, v + 0.8, z + 0.9], 0.016, '#3c2c1f');
   }
   info.heightZ = 1.95;
+}
+
+// Each dial lives in its own local plane. Hand lengths and hour markers stay
+// identical on all four sides, including the back of the clock seen from Oak.
+function addTowerClocks(b, emB, x, v, y, dusk) {
+  for (const [dx, dv] of [[0, 1], [1, 0], [0, -1], [-1, 0]]) {
+    const point = (across, up, out) => [x + dv * across + dx * out, y + up, v - dx * across + dv * out];
+    const circle = (radius, angle, out) => point(Math.cos(angle) * radius, Math.sin(angle) * radius, out);
+    for (const [r, out, color] of [[0.146, 0.206, '#273e49'], [0.133, 0.21, '#db9351'], [0.122, 0.214, dusk > 0.2 ? '#ffdf88' : '#fff4d6']]) {
+      for (let i = 0; i < 24; i++) {
+        const a = i * Math.PI / 12;
+        emB.addTriRaw(point(0, 0, out), circle(r, a, out), circle(r, a + Math.PI / 12, out), color);
+      }
+    }
+    for (let i = 0; i < 12; i++) {
+      const a = i * Math.PI / 6;
+      const inner = i % 3 === 0 ? 0.085 : 0.098;
+      emB.addQuadRaw(circle(inner, a - 0.04, 0.216), circle(0.113, a - 0.04, 0.216),
+        circle(0.113, a + 0.04, 0.216), circle(inner, a + 0.04, 0.216), '#795030');
+    }
+    for (const [angle, length] of [[2.54, 0.066], [0.52, 0.096]]) {
+      emB.addTriRaw(circle(0.011, angle - Math.PI / 2, 0.22), circle(length, angle, 0.22),
+        circle(0.011, angle + Math.PI / 2, 0.22), '#203840');
+    }
+    b.addBox(x + dx * 0.221 - 0.012, v + dv * 0.221 - 0.012, x + dx * 0.221 + 0.012, v + dv * 0.221 + 0.012, y - 0.011, y + 0.011, '#ba6739', { rawY: true });
+  }
+}
+
+function addBench(flatB, x, v, z) {
+  if (models.bench && flatB.streetFurniture) {
+    const bench = new Mesh(models.bench, SHARED_LAMBERT_VC);
+    bench.name = 'Civic Square bench';
+    bench.rotation.y = Math.PI;
+    bench.position.set(x + 0.12, (z + 0.02) * Z_SCALE, v + 0.04);
+    flatB.streetFurniture.add(bench);
+    return;
+  }
+  for (const u of [x + 0.038, x + 0.202]) {
+    flatB.addBox(u - 0.009, v, u + 0.009, v + 0.08, z + 0.02, z + 0.17, '#334d50');
+    flatB.addBox(u - 0.009, v + 0.069, u + 0.009, v + 0.085, z + 0.17, z + 0.36, '#334d50');
+  }
+  flatB.addBox(x, v, x + 0.24, v + 0.08, z + 0.15, z + 0.2, '#c48449');
+  flatB.addBox(x, v + 0.067, x + 0.24, v + 0.089, z + 0.25, z + 0.36, '#b97541');
 }
 
 function buildCivicSquareLot(b, flatB, emB, addTree, u, v, z, lot, season, dusk, vitality, info) {
@@ -933,14 +1111,24 @@ function buildCivicSquareLot(b, flatB, emB, addTree, u, v, z, lot, season, dusk,
     // Main civic building block
     b.addBox(u + 0.14, v + 0.14, u + 0.86, v + 0.8, z + 0.14, floor, wallCol);
 
+    b.facades?.clad('stone', u + 0.14, v + 0.14, u + 0.86, v + 0.8, z + 0.14, floor, wallCol);
+    const hallName = lot.archetype === 'commons_hall' ? 'Commons Hall' : 'Town Hall';
+    b.facades?.sign('south', v + 0.917, u + 0.23, u + 0.77, floor - 0.05, hallName);
+    b.facades?.sign('west', u + 0.047, v + 0.22, v + 0.76, floor - 0.05, hallName);
+    b.facades?.door('south', v + 0.824, u + 0.5, z + 0.14, 0.19, 0.81, 3);
+    b.facades?.door('west', u + 0.116, v + 0.49, z + 0.14, 0.19, 0.81, 3);
     // Classical front portico columns & pediment on south (+Z) and west (-X, facing Cross Ave!)
     for (const cu of [u + 0.2, u + 0.38, u + 0.62, u + 0.8]) {
       b.addCylinder(cu, v + 0.85, 0.032, 0.028, z + 0.14, floor - 0.05, '#f7f2e6', 7);
+      b.addBox(cu - 0.041, v + 0.809, cu + 0.041, v + 0.891, z + 0.14, z + 0.25, '#d8c49e');
+      b.addBox(cu - 0.043, v + 0.807, cu + 0.043, v + 0.893, floor - 0.201, floor - 0.116, '#fff7ec', { withBottom: true });
     }
     b.addBox(u + 0.14, v + 0.78, u + 0.86, v + 0.9, floor - 0.12, floor + 0.06, '#f2ead8');
     // West portico columns facing Cross Avenue (u=8)!
     for (const cv of [v + 0.24, v + 0.42, v + 0.58, v + 0.74]) {
       b.addCylinder(u + 0.09, cv, 0.028, 0.024, z + 0.14, floor - 0.05, '#f7f2e6', 7);
+      b.addBox(u + 0.053, cv - 0.037, u + 0.127, cv + 0.037, z + 0.14, z + 0.25, '#d8c49e');
+      b.addBox(u + 0.05, cv - 0.04, u + 0.13, cv + 0.04, floor - 0.201, floor - 0.116, '#fff7ec', { withBottom: true });
     }
     b.addBox(u + 0.06, v + 0.18, u + 0.16, v + 0.8, floor - 0.12, floor + 0.06, '#f2ead8');
     // Grand wooden doors on south & west
@@ -952,7 +1140,8 @@ function buildCivicSquareLot(b, flatB, emB, addTree, u, v, z, lot, season, dusk,
     }, emB);
 
     // Copper-teal roof cornice
-    b.addBox(u + 0.07, v + 0.09, u + 0.91, v + 0.91, floor, floor + 0.24, roof);
+    b.addBox(u + 0.07, v + 0.09, u + 0.91, v + 0.91, floor, floor + 0.24, roof, { withBottom: true });
+    b.addBox(u + 0.05, v + 0.07, u + 0.93, v + 0.93, floor + 0.21, floor + 0.25, '#518b84', { withBottom: true });
 
     // Rooftop solar sitting directly ON the Town Hall roof when built!
     if (lot.solar) {
@@ -962,59 +1151,19 @@ function buildCivicSquareLot(b, flatB, emB, addTree, u, v, z, lot, season, dusk,
 
     // Iconic golden-cream Clock Tower rising above the roof
     b.addBox(u + 0.3, v + 0.29, u + 0.7, v + 0.69, floor + 0.24, floor + 2.25, '#f6dcaa');
-    b.addBox(u + 0.26, v + 0.25, u + 0.74, v + 0.73, floor + 2.15, floor + 2.42, roof);
+    b.addBox(u + 0.26, v + 0.25, u + 0.74, v + 0.73, floor + 2.15, floor + 2.42, roof, { withBottom: true });
+    b.addBox(u + 0.252, v + 0.242, u + 0.748, v + 0.738, floor + 2.28, floor + 2.33, '#eac38c');
 
-    // 4-sided Round Clock Faces with dark teal rims + clean clock hands
-    const clkZ = floor + 1.38;
-    const clkCol = dusk > 0.2 ? '#ffdb70' : '#fff9e2';
-    const clkR = 0.115;
-    const addClockFace = (face) => {
-      const segs = 12;
-      const cy = clkZ * Z_SCALE;
-      const rimR = clkR * 1.15;
-      const pushDisc = (dst, cx, cz, rad, col, offset) => {
-        for (let s = 0; s < segs; s++) {
-          const a0 = (s / segs) * Math.PI * 2;
-          const a1 = ((s + 1) / segs) * Math.PI * 2;
-          const c0 = Math.cos(a0) * rad;
-          const s0 = Math.sin(a0) * rad;
-          const c1 = Math.cos(a1) * rad;
-          const s1 = Math.sin(a1) * rad;
-          if (face === 'south') {
-            dst.addTriRaw([cx, cy, cz + offset], [cx + c0, cy + s0, cz + offset], [cx + c1, cy + s1, cz + offset], col);
-          } else if (face === 'west') {
-            dst.addTriRaw([cx - offset, cy, cz], [cx - offset, cy + s0, cz + c0], [cx - offset, cy + s1, cz + c1], col);
-          } else if (face === 'east') {
-            dst.addTriRaw([cx + offset, cy, cz], [cx + offset, cy + s0, cz - c0], [cx + offset, cy + s1, cz - c1], col);
-          } else {
-            dst.addTriRaw([cx, cy, cz - offset], [cx - c0, cy + s0, cz - offset], [cx - c1, cy + s1, cz - offset], col);
-          }
-        }
-      };
-      if (face === 'south') {
-        pushDisc(b, u + 0.5, v + 0.692, rimR, '#28424d', 0.005);
-        pushDisc(emB, u + 0.5, v + 0.692, clkR, clkCol, 0.011);
-        b.addBox(u + 0.493, v + 0.703, u + 0.507, v + 0.71, cy, cy + clkR * 0.68, '#20323c', { rawY: true });
-        b.addBox(u + 0.498, v + 0.703, u + 0.5 + clkR * 0.52, v + 0.71, cy - 0.006, cy + 0.008, '#20323c', { rawY: true });
-      } else if (face === 'west') {
-        pushDisc(b, u + 0.298, v + 0.49, rimR, '#28424d', 0.005);
-        pushDisc(emB, u + 0.298, v + 0.49, clkR, clkCol, 0.011);
-        b.addBox(u + 0.28, v + 0.483, u + 0.287, v + 0.497, cy, cy + clkR * 0.68, '#20323c', { rawY: true });
-        b.addBox(u + 0.28, v + 0.488, u + 0.287, v + 0.49 + clkR * 0.52, cy - 0.006, cy + 0.008, '#20323c', { rawY: true });
-      } else if (face === 'east') {
-        pushDisc(b, u + 0.702, v + 0.49, rimR, '#28424d', 0.005);
-        pushDisc(emB, u + 0.702, v + 0.49, clkR, clkCol, 0.011);
-        b.addBox(u + 0.713, v + 0.483, u + 0.72, v + 0.497, cy, cy + clkR * 0.68, '#20323c', { rawY: true });
-        b.addBox(u + 0.713, v + 0.49 - clkR * 0.52, u + 0.72, v + 0.495, cy - 0.006, cy + 0.008, '#20323c', { rawY: true });
-      } else {
-        pushDisc(b, u + 0.5, v + 0.288, rimR, '#28424d', 0.005);
-        pushDisc(emB, u + 0.5, v + 0.288, clkR, clkCol, 0.011);
+    b.facades?.clad('stone', u + 0.3, v + 0.29, u + 0.7, v + 0.69, floor + 0.24, floor + 2.15, '#f6dcaa');
+    for (const level of [0.34, 0.78, 2.08]) {
+      b.addBox(u + 0.284, v + 0.274, u + 0.716, v + 0.706, floor + level, floor + level + 0.065, '#eac38c', { withBottom: true });
+    }
+    for (const cu of [u + 0.3, u + 0.7]) {
+      for (const cv of [v + 0.29, v + 0.69]) {
+        b.addBox(cu - 0.018, cv - 0.018, cu + 0.018, cv + 0.018, floor + 0.24, floor + 2.15, '#fff2d5');
       }
-    };
-    addClockFace('south');
-    addClockFace('west');
-    addClockFace('east');
-    addClockFace('north');
+    }
+    addTowerClocks(b, emB, u + 0.5, v + 0.49, (floor + 1.44) * Z_SCALE, dusk);
 
     // Copper pyramid spire + flagpole + terracotta flag
     b.addPyramid(u + 0.26, v + 0.25, u + 0.74, v + 0.73, floor + 2.42, floor + 4.05, roof, '#3b9690');
@@ -1043,11 +1192,19 @@ function buildCivicSquareLot(b, flatB, emB, addTree, u, v, z, lot, season, dusk,
   if (lot.slotIndex === 3) {
     // Central stone fountain
     b.addBox(u + 0.28, v + 0.28, u + 0.72, v + 0.72, z + 0.02, z + 0.24, '#e6dfd0');
-    b.addGroundQuad(u + 0.33, v + 0.33, u + 0.67, v + 0.67, z + 0.22, worn ? '#8e8a80' : '#58b3d6');
+    b.addGroundQuad(u + 0.33, v + 0.33, u + 0.67, v + 0.67, z + 0.245, worn ? '#8e8a80' : '#58b3d6');
+    if (!worn) {
+      b.addCylinder(u + 0.5, v + 0.5, 0.05, 0.105, z + 0.45, z + 0.57, '#d7c6ae', 10);
+      b.addCylinder(u + 0.5, v + 0.5, 0.091, 0.091, z + 0.57, z + 0.58, '#6ad5eb', 10);
+      for (const [dx, dv] of [[0, 1], [1, 0], [0, -1], [-1, 0]]) {
+        b.addBeam([u + 0.5 + dx * 0.09, v + 0.5 + dv * 0.09, z + 0.58],
+          [u + 0.5 + dx * 0.135, v + 0.5 + dv * 0.135, z + 0.245], 0.008, '#a5e8f7');
+      }
+    }
     b.addCylinder(u + 0.5, v + 0.5, 0.06, 0.04, z + 0.2, z + 0.56, '#dad2c2', 7);
     // Park benches around fountain
-    b.addBox(u + 0.18, v + 0.78, u + 0.42, v + 0.86, z + 0.02, z + 0.2, '#8c5e3c');
-    b.addBox(u + 0.58, v + 0.78, u + 0.82, v + 0.86, z + 0.02, z + 0.2, '#8c5e3c');
+    addBench(flatB, u + 0.18, v + 0.78, z);
+    addBench(flatB, u + 0.58, v + 0.78, z);
     info.isSolid = false;
     info.heightZ = 0.65;
   } else {
@@ -1062,7 +1219,7 @@ function buildCivicSquareLot(b, flatB, emB, addTree, u, v, z, lot, season, dusk,
       const treeV = lot.slotIndex === 2 ? v + 0.68 : v + 0.5;
       addTree(treeU, z * Z_SCALE, treeV, 0.84, false, lot.seed);
       // Park bench under the shade tree
-      b.addBox(u + 0.22, v + 0.74, u + 0.48, v + 0.82, z + 0.02, z + 0.2, '#8c5e3c');
+      addBench(flatB, u + 0.22, v + 0.74, z);
       info.isSolid = false;
       info.heightZ = 1.4;
     }
@@ -1083,6 +1240,7 @@ function buildCivicSquareLot(b, flatB, emB, addTree, u, v, z, lot, season, dusk,
 function buildSchoolLot(b, flatB, emB, u, v, z, lot, dusk, info) {
   info.isSolid = true;
   if (lot.archetype === 'youth_guild') {
+    addPavilionSides(b, u + 0.12, v + 0.12, u + 0.88, v + 0.72, z, 1.45, '#e6d3b8', dusk);
     flatB.addGroundQuad(u + 0.03, v + 0.03, u + 0.97, v + 0.97, z + 0.01, '#89b86c');
     flatB.addGroundQuad(u + 0.1, v + 0.62, u + 0.9, v + 0.94, z + 0.018, '#d9cfbc');
     b.addBox(u + 0.12, v + 0.12, u + 0.88, v + 0.72, z, z + 1.45, '#e6d3b8', { noTop: true });
@@ -1099,9 +1257,16 @@ function buildSchoolLot(b, flatB, emB, u, v, z, lot, dusk, info) {
   flatB.addGroundQuad(u + 0.03, v + 0.03, u + 0.97, v + 0.97, z + 0.01, '#c7c2b3');
   addGroundBlob(flatB, u + 0.1, v + 0.14, u + 0.9, v + 0.84, z);
   b.addBox(u + 0.1, v + 0.14, u + 0.9, v + 0.84, z, z + h, lot.archetype === 'school_open_ai' ? '#cf7355' : '#b86850');
-  b.addBox(u + 0.08, v + 0.12, u + 0.92, v + 0.86, z + h, z + h + 0.14, '#e6dfd0');
+  b.facades?.clad('brick', u + 0.1, v + 0.14, u + 0.9, v + 0.84, z, z + h, lot.archetype === 'school_open_ai' ? '#cf7355' : '#b86850');
+  b.facades?.door('north', v + 0.126, u + 0.5, z, 0.18, 0.8, 2);
+  b.addBox(u + 0.36, v + 0.035, u + 0.64, v + 0.15, z + 0.81, z + 0.9, '#275662', { withBottom: true });
+  b.addBox(u + 0.08, v + 0.12, u + 0.92, v + 0.86, z + h, z + h + 0.14, '#e6dfd0', { withBottom: true });
+  b.addBox(u + 0.143, v + 0.092, u + 0.857, v + 0.142, z + h - 0.16, z + h + 0.14, '#7f604b', { withBottom: true });
+  const wing = lot.archetype === 'school_helix' ? 'Helix Pavilion' : lot.archetype === 'school_open_ai' ? 'Open AI Wing' : 'East Wing';
+  b.facades?.sign('north', v + 0.086, u + 0.155, u + 0.845, z + h - 0.15, lot.slotIndex ? wing : 'Cedar Valley High');
+  b.addBox(u + 0.09, v + 0.13, u + 0.91, v + 0.85, z, z + 0.16, '#bc9f7b');
   b.addWindowGrid(u + 0.1, v + 0.14, u + 0.9, v + 0.84, z + 0.2, z + h - 0.15, {
-    floors: 2, colsU: 3, colsV: 2, litChance: dusk > 0.25 ? 0.65 : 0.4, dusk, seed: lot.seed,
+    floors: 2, colsU: 3, colsV: 2, northDoor: true, litChance: dusk > 0.25 ? 0.65 : 0.4, dusk, seed: lot.seed,
   }, emB);
   if (lot.archetype === 'school_open_ai') {
     b.addBox(u + 0.2, v + 0.24, u + 0.8, v + 0.72, z + h + 0.14, z + h + 0.48, '#55b0b8');
@@ -1119,8 +1284,14 @@ function buildClinicLot(b, flatB, emB, addTree, u, v, z, lot, season, dusk, info
   const boarded = lot.condition === 'boarded';
 
   if (lot.archetype === 'soccer_park') {
+    for (const x of [u + 0.12, u + 0.88]) {
+      for (const y of [v + 0.37, v + 0.63]) b.addBox(x - 0.01, y - 0.01, x + 0.01, y + 0.01, z + 0.01, z + 0.38, '#f9f6e4');
+      b.addBox(x - 0.01, v + 0.36, x + 0.01, v + 0.64, z + 0.38, z + 0.43, '#f9f6e4', { withBottom: true });
+      flatB.addGroundQuad(x - 0.006, v + 0.16, x + 0.006, v + 0.84, z + 0.021, '#eef5ee');
+    }
+    for (const y of [v + 0.16, v + 0.84]) flatB.addGroundQuad(u + 0.12, y - 0.005, u + 0.88, y + 0.005, z + 0.021, '#eef5ee');
     flatB.addGroundQuad(u + 0.04, v + 0.04, u + 0.96, v + 0.96, z + 0.012, '#4da852');
-    flatB.addGroundQuad(u + 0.49, v + 0.08, u + 0.51, v + 0.92, z + 0.02, '#eef5ee');
+    flatB.addGroundQuad(u + 0.49, v + 0.16, u + 0.51, v + 0.84, z + 0.02, '#eef5ee');
     b.addCylinder(u + 0.1, v + 0.1, 0.016, 0.012, z, z + 1.5, '#47505c', 5);
     b.addCylinder(u + 0.9, v + 0.9, 0.016, 0.012, z, z + 1.5, '#47505c', 5);
     emB.addBox(u + 0.06, v + 0.06, u + 0.14, v + 0.14, z + 1.46, z + 1.58, '#fff7cc');
@@ -1133,6 +1304,7 @@ function buildClinicLot(b, flatB, emB, addTree, u, v, z, lot, season, dusk, info
   info.isSolid = true;
 
   if (lot.archetype === 'pharmacy_coop') {
+    addPavilionSides(b, u + 0.14, v + 0.14, u + 0.86, v + 0.76, z, 1.65, '#f5f7f3', dusk);
     flatB.addGroundQuad(u + 0.04, v + 0.04, u + 0.96, v + 0.96, z + 0.01, '#84b96c');
     flatB.addGroundQuad(u + 0.09, v + 0.09, u + 0.91, v + 0.91, z + 0.018, '#dfd9cb');
     b.addBox(u + 0.14, v + 0.14, u + 0.86, v + 0.76, z, z + 1.65, '#f5f7f3');
@@ -1149,6 +1321,7 @@ function buildClinicLot(b, flatB, emB, addTree, u, v, z, lot, season, dusk, info
   }
 
   if (lot.archetype === 'care_pavilion') {
+    addPavilionSides(b, u + 0.14, v + 0.14, u + 0.86, v + 0.8, z, 1.85, '#f3f5ef', dusk);
     flatB.addGroundQuad(u + 0.04, v + 0.04, u + 0.96, v + 0.96, z + 0.01, '#84b96c');
     flatB.addGroundQuad(u + 0.1, v + 0.1, u + 0.9, v + 0.9, z + 0.018, '#dfd8c8');
     b.addBox(u + 0.14, v + 0.14, u + 0.86, v + 0.8, z, z + 1.85, '#f3f5ef');
@@ -1170,6 +1343,8 @@ function buildClinicLot(b, flatB, emB, addTree, u, v, z, lot, season, dusk, info
   flatB.addGroundQuad(u + 0.04, v + 0.04, u + 0.96, v + 0.96, z + 0.012, '#cbc6b8');
 
   if (lot.archetype === 'hybrid_clinic') {
+    b.facades?.door('south', v + 0.854, u + 0.5, z, 0.18, 0.8, 1);
+    b.facades?.clad('stone', u + 0.12, v + 0.14, u + 0.88, v + 0.84, z, z + 2.1, '#f4f6f4');
     b.addBox(u + 0.12, v + 0.14, u + 0.88, v + 0.84, z, z + 2.1, '#f4f6f4');
     b.addBox(u + 0.1, v + 0.12, u + 0.9, v + 0.86, z + 2.1, z + 2.32, '#2d9e7b');
     b.addGroundQuad(u + 0.44, v + 0.3, u + 0.56, v + 0.7, z + 2.35, '#d9534f');
@@ -1178,13 +1353,15 @@ function buildClinicLot(b, flatB, emB, addTree, u, v, z, lot, season, dusk, info
     b.addBox(u + 0.47, v + 0.84, u + 0.53, v + 0.87, z + 1.55, z + 1.98, '#d9534f');
     b.addBox(u + 0.41, v + 0.84, u + 0.59, v + 0.87, z + 1.71, z + 1.83, '#d9534f');
     b.addWindowGrid(u + 0.12, v + 0.14, u + 0.88, v + 0.84, z + 0.2, z + 1.5, {
-      floors: 2, colsU: 3, colsV: 2, litChance: 0.8, dusk, seed: lot.seed,
+      floors: 2, colsU: 3, colsV: 2, southDoor: true, litChance: 0.8, dusk, seed: lot.seed,
     }, emB);
     info.heightZ = 2.4;
     return;
   }
 
   if (lot.archetype === 'ai_kiosk') {
+    b.facades?.clad('metal', u + 0.18, v + 0.18, u + 0.82, v + 0.82, z, z + 1.55, '#dde3ec');
+    b.facades?.door('south', v + 0.828, u + 0.5, z, 0.18, 0.81, 2);
     b.addBox(u + 0.18, v + 0.18, u + 0.82, v + 0.82, z, z + 1.55, '#dde3ec');
     emB.addBox(u + 0.175, v + 0.175, u + 0.825, v + 0.825, z + 0.9, z + 1.18, '#9f52eb');
     info.heightZ = 1.6;
@@ -1194,8 +1371,11 @@ function buildClinicLot(b, flatB, emB, addTree, u, v, z, lot, season, dusk, info
   // Starter Valley Health Clinic
   b.addBox(u + 0.2, v + 0.22, u + 0.8, v + 0.78, z, z + 1.25, boarded ? '#8f8980' : '#ebe6db');
   if (!boarded) {
-    b.addWindowGrid(u + 0.2, v + 0.22, u + 0.8, v + 0.78, z + 0.14, z + 1.05, { floors: 1, colsU: 3, colsV: 2, dusk, seed: lot.seed }, emB);
-    b.addBox(u + 0.16, v + 0.18, u + 0.84, v + 0.82, z + 1.25, z + 1.46, '#328595');
+    b.facades?.clad('stone', u + 0.2, v + 0.22, u + 0.8, v + 0.78, z, z + 1.25, '#ebe6db');
+    b.facades?.door('south', v + 0.79, u + 0.5, z, 0.15, 0.79, 1);
+    b.facades?.sign('south', v + 0.787, u + 0.25, u + 0.75, z + 0.91, 'Clinic');
+    b.addWindowGrid(u + 0.2, v + 0.22, u + 0.8, v + 0.78, z + 0.14, z + 1.05, { floors: 1, colsU: 3, colsV: 2, southDoor: true, dusk, seed: lot.seed }, emB);
+    b.addBox(u + 0.16, v + 0.18, u + 0.84, v + 0.82, z + 1.25, z + 1.46, '#328595', { withBottom: true });
     b.addGroundQuad(u + 0.28, v + 0.44, u + 0.72, v + 0.56, z + 1.48, '#fffcdd');
     b.addGroundQuad(u + 0.44, v + 0.28, u + 0.56, v + 0.72, z + 1.48, '#fffcdd');
     // Street-facing red cross emblem on south & west fascia
@@ -1211,6 +1391,7 @@ function buildClinicLot(b, flatB, emB, addTree, u, v, z, lot, season, dusk, info
 
 function buildWetlandBankLot(b, flatB, emB, addTree, u, v, z, lot, season, info, town) {
   if (lot.archetype === 'music_theater') {
+    addPavilionSides(b, u + 0.14, v + 0.16, u + 0.86, v + 0.8, z, 1.65, '#f2e2c8', 0);
     info.isSolid = true;
     flatB.addGroundQuad(u + 0.04, v + 0.04, u + 0.96, v + 0.96, z + 0.01, '#7cb86c');
     flatB.addGroundQuad(u + 0.1, v + 0.1, u + 0.9, v + 0.9, z + 0.018, '#e0d3be');
@@ -1233,6 +1414,7 @@ function buildWetlandBankLot(b, flatB, emB, addTree, u, v, z, lot, season, info,
   }
 
   if (lot.archetype === 'private_spa') {
+    addPavilionSides(b, u + 0.14, v + 0.12, u + 0.86, v + 0.58, z, 1.55, '#f6f3ec', 0);
     info.isSolid = true;
     flatB.addGroundQuad(u + 0.05, v + 0.05, u + 0.95, v + 0.95, z + 0.012, '#d6d1c6');
     flatB.addGroundQuad(u + 0.2, v + 0.66, u + 0.8, v + 0.88, z + 0.024, '#4bc7e0');
@@ -1381,6 +1563,7 @@ function buildWetlandBankLot(b, flatB, emB, addTree, u, v, z, lot, season, info,
     }
 
     const isScience = lot.archetype === 'science_lab';
+    addPavilionSides(b, u + 0.14, v + 0.16, u + 0.86, v + 0.82, z, 1.55, isScience ? '#e6eff2' : '#f2e6d3', 0);
     flatB.addGroundQuad(u + 0.04, v + 0.04, u + 0.96, v + 0.96, z + 0.01, '#76b56d');
     flatB.addGroundQuad(u + 0.1, v + 0.1, u + 0.9, v + 0.9, z + 0.018, '#ddd5c5');
     b.addBox(u + 0.14, v + 0.16, u + 0.86, v + 0.82, z, z + 1.55, isScience ? '#e6eff2' : '#f2e6d3', { noTop: true });
@@ -1438,6 +1621,9 @@ function buildFarmLot(b, flatB, glassB, u, v, z, lot, season, info) {
     const isRobotBarn = lot.archetype === 'robot_barn';
     b.addBox(u + 0.16, v + 0.2, u + 0.72, v + 0.76, z, z + 1.15, parched ? '#8f5246' : '#a83c32', { noTop: true });
     b.addGable(u + 0.13, v + 0.17, u + 0.75, v + 0.79, z + 1.15, 0.75, isRobotBarn ? '#2a8f71' : '#4b4c52', '#a83c32', 'u');
+    b.facades?.clad('wood', u + 0.16, v + 0.2, u + 0.72, v + 0.76, z, z + 1.15, parched ? '#8f5246' : '#a83c32');
+    b.facades?.shingles(u + 0.13, v + 0.17, u + 0.75, v + 0.79, z + 1.15, 0.75, isRobotBarn ? '#2a8f71' : '#4b4c52', 'u');
+    b.facades?.shutter('west', u + 0.125, v + 0.405, v + 0.555, z + 1.29, 0.24, true);
     // Classic barn door with white X trim on south & west faces
     b.addBox(u + 0.29, v + 0.75, u + 0.58, v + 0.775, z, z + 0.84, '#943831');
     b.addBeam([u + 0.29, v + 0.78, z + 0.04], [u + 0.58, v + 0.78, z + 0.82], 0.014, '#ffe4be');

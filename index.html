@@ -18,6 +18,7 @@
     <div id="app">
       <div id="mapStage" class="map-stage">
         <canvas id="backdropCanvas" aria-hidden="true"></canvas>
+        <canvas id="skyCanvas" aria-hidden="true"></canvas>
         <canvas id="townCanvas" aria-label="Living isometric valley town"></canvas>
         <div id="residentPinLayer" class="resident-pin-layer hidden" aria-label="Resident stories"></div>
         <div id="pinLayer" class="pin-layer hidden" aria-label="Map decisions"></div>
@@ -124,7 +125,16 @@
         <button id="streetBack" class="street-back" type="button" aria-label="Back to town">
           <span aria-hidden="true">←</span> Town
         </button>
-        <div id="streetInfo" class="street-info"></div>
+        <div class="street-wayfinder">
+          <svg id="streetNeedle" width="22" height="22" viewBox="0 0 22 22" aria-label="North">
+            <circle cx="11" cy="11" r="10" fill="#fff8e8"/>
+            <path d="M11 2 15 12 11 10 7 12Z" fill="#c74830"/>
+            <path d="M11 20 15 12 11 10 7 12Z" fill="#305e61"/>
+          </svg>
+          <span id="streetLocation"></span>
+        </div>
+        <div id="streetHint" hidden></div>
+        <div id="streetInfo" class="street-info" aria-live="polite"></div>
       </section>
 
       <div id="menuPopover" class="menu-popover hidden" role="menu">
@@ -140,7 +150,7 @@
           <p class="title-sub">You’re the mayor. Shape a small town as AI and robots arrive.</p>
           <div class="title-actions">
             <button id="btnContinue" class="btn-primary hidden" type="button">Continue</button>
-            <button id="btnStart" class="btn-primary" type="button">Begin term</button>
+            <button id="btnStart" class="btn-primary" type="button" disabled>Loading valley…</button>
           </div>
           <p class="title-hint"><span>Tap pins on the map to decide &nbsp; · &nbsp; </span>Drag to pan &nbsp; · &nbsp; Pinch or scroll to zoom</p>
         </div>

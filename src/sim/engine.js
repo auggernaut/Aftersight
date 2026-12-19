@@ -333,15 +333,18 @@ export class GameEngine {
   }
 
   tickVisual(dt) {
-    const clockPaused =
-      this.running &&
-      (this.speed === 0 ||
-        Boolean(this.openPinId) ||
-        this.meterPanelOpen ||
-        this.residentCardOpen ||
-        this.streetViewOpen);
-    const agentSpeedMult = this.speed === 2 ? 1.45 : 1;
-    stepAgents(this.agents, this.town, this.state, dt, { paused: clockPaused, speedMult: agentSpeedMult });
+    // Street View holds calendar time, but only the person being interviewed
+    // stops walking. Explicit pause and the other modal overlays still freeze traffic.
+    const paused = this.running && (this.speed === 0 || Boolean(this.openPinId)
+      || this.meterPanelOpen || this.residentCardOpen);
+    const speedMult = !this.streetViewOpen && this.speed === 2 ? 1.45 : 1;
+    // Count slow frames toward the calendar, but never catch up a
+    // suspended tab. Use small steps so no one skips a curb or a turn.
+    const elapsed = Math.max(0, Math.min(0.6, dt));
+    const steps = paused ? 1 : Math.max(1, Math.ceil(elapsed / 0.08));
+    for (let i = 0; i < steps; i++) {
+      stepAgents(this.agents, this.town, this.state, elapsed / steps, { paused, speedMult });
+    }
 
     // Sim keeps running while pins sit on the map; pause while a choice sheet, meter panel, resident card, or street view is open
     if (
@@ -356,7 +359,7 @@ export class GameEngine {
     }
 
     const mult = this.speed === 2 ? 2.4 : 1;
-    this.monthAccumulator += dt * mult;
+    this.monthAccumulator += elapsed * mult;
 
     while (this.monthAccumulator >= BASE_MONTH_SECONDS) {
       this.monthAccumulator -= BASE_MONTH_SECONDS;

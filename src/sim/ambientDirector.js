@@ -19,8 +19,8 @@
  *       - Corp: faster, larger clusters of graphite/violet crew bots at construction & depot sites.
  *       - Co-op: fewer, calmer warm-white/emerald/orange crew bots working beside humans (visible trade-off).
  *  3. Transit (corpRobotaxis vs shuttleCoop):
- *       - Corp: sleek dark-graphite/violet driverless robotaxis with roof lidar pucks.
- *       - Co-op: warm-white/emerald electric shuttles with lit rider windows & fewer private cars.
+ *       - Corp: low violet Glider robotaxis with a panoramic roof.
+ *       - Co-op: sea-green Arc vans with wraparound glass and fewer private cars.
  *  4. Solar Microgrid vs Emergency Diesel (solarCoop vs dieselEmergency):
  *       - solarCoop: 2 human technicians in emerald/orange vests + utility cart tending the solar field.
  *       - dieselEmergency: fuel tankers visiting the diesel yard (while it exists) + dark exhaust.
@@ -31,8 +31,9 @@
  *       - lightsOutFactory: sealed dark factory with ONLY corp robots outside, no commuters.
  *       - microfactoryCoop / makersGuild: mixed co-op workers in emerald vests + green bots moving in & out.
  *  7. Logistics & Sharing (corpWarehouses vs coopMarket / botLibrary):
- *       - corpWarehouses: dense swarm of corp 6-wheel sidewalk delivery bots + driverless freight trucks.
- *       - coopMarket / botLibrary: calmer shared green sidewalk bots + pedestrians carrying companion bots.
+ *       - corpWarehouses: six-wheel delivery robots and driverless freight trucks.
+ *       - coopMarket / botLibrary: shared green sidewalk bots and pedestrians carrying companion bots.
+ *       Both fleets also send Stride couriers on foot as delivery demand grows.
  *  8. Cedar River Freight (corpRiverFreight vs riverBarges vs kayakRiver):
  *       - Fast dark-graphite/violet autonomous freight barges vs warm-white/emerald co-op solar barges vs kayaks.
  *  9. Labor Conflict (unionStrike):
@@ -332,10 +333,10 @@ export function planAmbientMix(state, town, opts = {}) {
       owner: 'coop',
       hasCart: true,
       u: anchor.u + 0.56,
-      v: anchor.v + 0.50,
+      v: anchor.v + 0.93,
       tileU: anchor.u,
       tileV: anchor.v,
-      zOff: 0.22,
+      zOff: 0.02,
       patrolSpan: 0.16,
       phase: 0.2,
       speed: 0.55,
@@ -346,10 +347,10 @@ export function planAmbientMix(state, town, opts = {}) {
       owner: 'coop',
       hasCart: false,
       u: anchor2.u + 0.52,
-      v: anchor2.v + 0.90,
+      v: anchor2.v + 0.93,
       tileU: anchor2.u,
       tileV: anchor2.v,
-      zOff: 0.16,
+      zOff: 0.02,
       patrolSpan: 0.18,
       phase: 2.3,
       speed: 0.5,
@@ -403,12 +404,12 @@ export function planAmbientMix(state, town, opts = {}) {
         id: `maker_human_${t.u}_${t.v}_0`,
         kind: 'worker',
         owner: 'coop',
-        u: t.u + 0.76,
-        v: t.v + 0.88,
+        u: t.u + 0.81,
+        v: t.v + 0.92,
         tileU: t.u,
         tileV: t.v,
         zOff: 0.04,
-        patrolSpan: 0.14,
+        patrolSpan: 0.105,
         phase: 0.9,
         speed: 0.65,
       });
@@ -421,12 +422,12 @@ export function planAmbientMix(state, town, opts = {}) {
           id: `maker_human_${t.u}_${t.v}_0`,
           kind: 'worker',
           owner: 'coop',
-          u: t.u + 0.26,
-          v: t.v + 0.9,
+          u: t.u + 0.10,
+          v: t.v + 0.94,
           tileU: t.u,
           tileV: t.v,
           zOff: 0.04,
-          patrolSpan: 0.16,
+          patrolSpan: 0.04,
           phase: 0.4,
           speed: 0.7,
         },
@@ -434,12 +435,12 @@ export function planAmbientMix(state, town, opts = {}) {
           id: `maker_human_${t.u}_${t.v}_1`,
           kind: 'worker',
           owner: 'coop',
-          u: t.u + 0.72,
-          v: t.v + 0.88,
+          u: t.u + 0.81,
+          v: t.v + 0.92,
           tileU: t.u,
           tileV: t.v,
           zOff: 0.04,
-          patrolSpan: 0.14,
+          patrolSpan: 0.105,
           phase: 2.6,
           speed: 0.62,
         },
@@ -486,12 +487,12 @@ export function planAmbientMix(state, town, opts = {}) {
         id: 'agri_coop_farmer_0',
         kind: 'worker',
         owner: 'coop',
-        u: f1.u + 0.74,
-        v: f1.v + 0.84,
+        u: f1.u + 0.81,
+        v: f1.v + 0.90,
         tileU: f1.u,
         tileV: f1.v,
         zOff: 0.04,
-        patrolSpan: 0.16,
+        patrolSpan: 0.105,
         phase: 1.1,
         speed: 0.58,
       },
@@ -500,7 +501,7 @@ export function planAmbientMix(state, town, opts = {}) {
         kind: 'worker',
         owner: 'coop',
         u: f2.u + 0.44,
-        v: f2.v + 0.65,
+        v: f2.v + 0.93,
         tileU: f2.u,
         tileV: f2.v,
         zOff: 0.04,
@@ -530,8 +531,8 @@ export function planAmbientMix(state, town, opts = {}) {
         tileU: picketLot.u,
         tileV: picketLot.v,
         zOff: 0.04,
-        patrolSpan: 0.14,
-        phase: i * 1.05,
+        patrolSpan: 0.06,
+        phase: i * 0.25,
         speed: 1.15,
         signColor: i % 2 === 0 ? '#e35542' : '#f0b63a',
       });
@@ -552,15 +553,11 @@ export function planAmbientMix(state, town, opts = {}) {
   targetIdle = clamp(targetIdle, 0, isPhone ? 5 : 8);
 
   const isRelaxedPostLabor = Boolean((flags.dividendActive || flags.postLaborCharter) && mood >= 58);
+  // Keep the center clear for the fountain, market tents and shade trees.
+  // Benches occupy the strips just south of the fountain.
   const idleOffsets = [
-    [0.24, 0.78],
-    [0.42, 0.82],
-    [0.64, 0.78],
-    [0.78, 0.64],
-    [0.26, 0.44],
-    [0.74, 0.38],
-    [0.48, 0.34],
-    [0.62, 0.56],
+    [0.14, 0.33], [0.86, 0.34], [0.14, 0.50], [0.86, 0.50],
+    [0.14, 0.66], [0.88, 0.66], [0.34, 0.94], [0.63, 0.94],
   ];
   for (let i = 0; i < targetIdle; i++) {
     const pt = plazaAnchors[i % plazaAnchors.length];
@@ -584,21 +581,20 @@ export function planAmbientMix(state, town, opts = {}) {
   // 4g. High mood gatherings (mood >= 65) at Town Square, Supper Hall, Co-op Market
   if (mood >= 65) {
     const gatherSqCount = mood >= 78 ? (isPhone ? 4 : 6) : (isPhone ? 3 : 4);
+    // Pairs meet on the north side, facing their conversation partner.
     const gatherPts = [
-      [0.32, 0.52],
-      [0.44, 0.58],
-      [0.56, 0.50],
-      [0.36, 0.66],
-      [0.62, 0.62],
-      [0.50, 0.42],
+      [0.30, 0.18], [0.49, 0.18], [0.65, 0.18],
+      [0.84, 0.18], [0.42, 0.05], [0.61, 0.05],
     ];
     for (let i = 0; i < gatherSqCount; i++) {
-      const pt = plazaAnchors[(i + 1) % plazaAnchors.length];
+      const pt = plazaAnchors[Math.floor(i / 2) % plazaAnchors.length];
       const [ou, ov] = gatherPts[i % gatherPts.length];
       siteSpecs.push({
         id: `gather_sq_${i}`,
         kind: 'gather',
         subRole: 'plaza',
+        du: i % 2 ? -1 : 1,
+        dv: 0,
         owner: 'human',
         u: pt.u + ou,
         v: pt.v + ov,
@@ -614,10 +610,7 @@ export function planAmbientMix(state, town, opts = {}) {
     if (flags.supperHalls) {
       const supperLot = findMatchingLots(town, (l) => l.archetype === 'supper_hall')[0] || { u: 11, v: 9 };
       const tableSpots = [
-        [0.24, 0.80],
-        [0.40, 0.78],
-        [0.62, 0.80],
-        [0.78, 0.78],
+        [0.24, 0.93], [0.40, 0.93], [0.60, 0.93], [0.76, 0.93],
       ];
       const supperCount = isPhone ? 3 : 4;
       for (let i = 0; i < supperCount; i++) {
@@ -626,6 +619,7 @@ export function planAmbientMix(state, town, opts = {}) {
           id: `gather_supper_${i}`,
           kind: 'gather',
           subRole: 'supper',
+          du: 0, dv: -1,
           owner: 'human',
           u: supperLot.u + ou,
           v: supperLot.v + ov,
@@ -643,9 +637,7 @@ export function planAmbientMix(state, town, opts = {}) {
       const marketLot = findMatchingLots(town, (l) => l.archetype === 'coop_market')[0];
       if (marketLot) {
         const mSpots = [
-          [0.25, 0.92],
-          [0.52, 0.94],
-          [0.76, 0.92],
+          [0.25, 0.98], [0.52, 0.98], [0.76, 0.98],
         ];
         const mCount = isPhone ? 2 : 3;
         for (let i = 0; i < mCount; i++) {
@@ -653,6 +645,7 @@ export function planAmbientMix(state, town, opts = {}) {
             id: `gather_market_${i}`,
             kind: 'gather',
             subRole: 'market',
+            du: 0, dv: -1,
             owner: 'human',
             u: marketLot.u + mSpots[i][0],
             v: marketLot.v + mSpots[i][1],

@@ -264,9 +264,13 @@ export class HudView {
     el.dataset.value = String(value);
     el.textContent = text;
     hostEl.appendChild(el);
-    setTimeout(() => {
-      el.remove();
-    }, 1550);
+    // A choice can rebuild the town before the next paint. Give the player
+    // the full reading time after that first frame, including on slow GPUs.
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      if (!el.isConnected) return;
+      el.classList.add('drifting');
+      setTimeout(() => el.remove(), 1850);
+    }));
   }
 
   showToast() {

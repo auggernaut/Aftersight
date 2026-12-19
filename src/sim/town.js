@@ -2,6 +2,8 @@ import { hash2 } from './rng.js';
 import { computeVitality } from './state.js';
 
 export const GRID_SIZE = 18;
+export const WEST_CITY = 'Millhaven';
+export const EAST_CITY = 'Fairview';
 
 const HOUSE_NAMES = [
   'Cedar St. Bungalow', 'Maple Ave. Porch House', 'Sycamore Cottage', 'Elmwood Duplex',
@@ -64,6 +66,21 @@ export function roadRingForTile(u, v) {
   if (u === 2 && v === 13) return 3; // Southwest farm lane
 
   return -1;
+}
+
+// Intersection tiles take the name on the east–west blade.
+function roadName(u, v) {
+  if (v === 8) return 'Main Street';
+  if (v === 5) return 'Oak Street';
+  if (v === 12) return 'Maple Street';
+  if (v === 2) return 'Northside Boulevard';
+  if (v === 15) return 'South Meadow Avenue';
+  if (v === 10 && u <= 4) return 'Energy Meadow Lane';
+  if (u === 8) return 'Cross Avenue';
+  if (u === 5) return 'Mill Street';
+  if (u === 12) return 'River Road';
+  if (u === 2) return v === 13 ? 'Farm Lane' : 'West Creek Avenue';
+  return 'Ridge Road';
 }
 
 export function isRoadAtStage(u, v, roadStage = 0) {
@@ -231,7 +248,7 @@ export function createTown(seed = 202603) {
       } else if (roadRing === 0) {
         kind = 'road';
         elev = ridge ? 0.35 : 0;
-        label = v === 8 ? 'Main Street' : u === 8 ? 'Cross Avenue' : u === 4 ? 'Ridge Road' : u === 5 ? 'Mill Street' : 'Valley Street';
+        label = roadName(u, v);
         owner = 'town';
       } else if (roadRing > 0) {
         // Future expansion road — starts as open meadow / scattered trees!
@@ -553,7 +570,7 @@ export function evolveTown(town, state, opts = {}) {
       if (tile.kind !== 'road') {
         tile.kind = 'road';
         tile.owner = 'town';
-        tile.label = tile.v === 8 ? 'West Main Street' : tile.v === 2 ? 'Northside Blvd' : tile.v === 15 ? 'South Meadow Ave' : 'New Valley Street';
+        tile.label = roadName(tile.u, tile.v);
         if (!isInit && tile.plannedRoadRing > prevRoadStage) {
           changedSpots.push({ u: tile.u, v: tile.v, priority: 2, tone: 'growth', label: 'New roads platted' });
         }

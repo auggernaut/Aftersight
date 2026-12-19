@@ -6,7 +6,7 @@ import {
   MeshBasicMaterial,
   MeshLambertMaterial,
 } from 'three';
-import { GRID_SIZE, isRoadTile } from '../sim/town.js';
+import { streetElevation } from './streets3d.js';
 
 export const Z_SCALE = 0.36;
 
@@ -24,26 +24,8 @@ export function sampleWalkSurfaceY(u, v, town) {
   const fu = u - tu;
   const fv = v - tv;
 
-  if (tile.kind === 'bridge') {
-    const onRail = fv <= 0.125 || fv >= 0.875;
-    return (onRail ? 0.28 : 0.12) * Z_SCALE;
-  }
-
-  if (tile.kind === 'road') {
-    const eastRoad = isRoadTile(tu + 1, tv, town);
-    const westRoad = isRoadTile(tu - 1, tv, town);
-    const southRoad = isRoadTile(tu, tv + 1, town);
-    const northRoad = isRoadTile(tu, tv - 1, town);
-
-    const onNorthCurb = !northRoad && !(tv === 0 && southRoad) && fv <= 0.12;
-    const onSouthCurb = !southRoad && !(tv === GRID_SIZE - 1 && northRoad) && fv >= 0.88;
-    const onWestCurb = !westRoad && !(tu === 0 && eastRoad) && fu <= 0.12;
-    const onEastCurb = !eastRoad && !(tu === GRID_SIZE - 1 && westRoad) && fu >= 0.88;
-
-    if (onNorthCurb || onSouthCurb || onWestCurb || onEastCurb) {
-      return (z + 0.055) * Z_SCALE;
-    }
-    return (z + 0.025) * Z_SCALE;
+  if (tile.kind === 'road' || tile.kind === 'bridge') {
+    return streetElevation(tile, fu, fv, town) * Z_SCALE;
   }
 
   if (tile.kind === 'lot' && tile.lot) {
@@ -404,10 +386,11 @@ export class MeshBuilder {
     rx = (rx / rLen) * radius;
     ry = (ry / rLen) * radius;
     rz = (rz / rLen) * radius;
-    // up2 = r x f
-    let tx = ry * fz - rz * fy;
-    let ty = rz * fx - rx * fz;
-    let tz = rx * fy - ry * fx;
+    // Use f × r so the faces of this beam wind outwards. The reverse
+    // leaves only the back faces visible when a beam meets another mesh.
+    let tx = fy * rz - fz * ry;
+    let ty = fz * rx - fx * rz;
+    let tz = fx * ry - fy * rx;
     const tLen = Math.hypot(tx, ty, tz) || 1;
     tx = (tx / tLen) * radius;
     ty = (ty / tLen) * radius;
@@ -506,6 +489,12 @@ export class MeshBuilder {
     const fEps = 0.004;
 
     const placeWin = (target, face, a0, a1, zb0, zb1, isLit) => {
+      if (opts.skipFaces?.includes(face)) return;
+      if (!boarded && target.facades) {
+        const plane = face === 'south' ? v1 + eps : face === 'north' ? v0 - eps : face === 'east' ? u1 + eps : u0 - eps;
+        target.facades.pane(face, plane, a0, a1, zb0, zb1, isLit, dusk);
+        return;
+      }
       const y0 = zb0 * Z_SCALE;
       const y1 = zb1 * Z_SCALE;
       const col = boarded ? '#6e5842' : isLit ? glassLit : glassDark;
@@ -547,9 +536,10 @@ export class MeshBuilder {
         const ua = u0 + i * wu + wu * 0.2;
         const ub = ua + wu * 0.6;
         const r = (Math.sin((i + 1) * 19.3 + (f + 1) * 7.1 + seed * 91) + 1) * 0.5;
-        placeWin(this, 'south', ua, ub, za, zb, r < litChance);
+        const middle = f === 0 && i === (colsU - 1) / 2;
+        if (!(middle && opts.southDoor)) placeWin(this, 'south', ua, ub, za, zb, r < litChance);
         const rN = (Math.sin((i + 5) * 17.1 + (f + 2) * 9.3 + seed * 67) + 1) * 0.5;
-        placeWin(this, 'north', ua, ub, za, zb, rN < litChance);
+        if (!(middle && opts.northDoor)) placeWin(this, 'north', ua, ub, za, zb, rN < litChance);
       }
       for (let i = 0; i < colsV; i++) {
         const va = v0 + i * wv + wv * 0.2;
@@ -568,6 +558,12 @@ export class MeshBuilder {
     geo.setAttribute('position', new BufferAttribute(new Float32Array(this.pos), 3));
     geo.setAttribute('normal', new BufferAttribute(new Float32Array(this.norm), 3));
     geo.setAttribute('color', new BufferAttribute(new Float32Array(this.col), 3));
+    // Material IDs for the merged street mesh. Leave every other mesh lean.
+    if (this.streetRanges) {
+      const layers = new Uint8Array(this.pos.length / 3);
+      for (const [start, end, layer] of this.streetRanges) layers.fill(layer, start / 3, end / 3);
+      geo.setAttribute('streetLayer', new BufferAttribute(layers, 1));
+    }
     geo.computeBoundingBox();
     geo.computeBoundingSphere();
     return geo;

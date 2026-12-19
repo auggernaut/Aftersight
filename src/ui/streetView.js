@@ -16,6 +16,12 @@ const STATUS_META = {
 
 const FLIGHT_DURATION_S = 0.7;
 
+const VEHICLE_NAMES = {
+  car: 'Car', autoTruck: 'Autonomous freight', humanTruck: 'Freight truck',
+  robotaxi: 'Glider robotaxi', shuttle: 'Arc shuttle', serviceVan: 'Service van',
+  fuelTanker: 'Fuel tanker', deliveryBot: 'Delivery robot',
+};
+
 export class StreetViewController {
   constructor({
     mapRenderer,
@@ -42,7 +48,12 @@ export class StreetViewController {
     this.infoEl = document.getElementById('streetInfo');
 
     this.phase = 'closed'; // 'closed' | 'entering' | 'open' | 'exiting'
-    this.kind = null; // 'resident' | 'building' | null
+    this.kind = null;
+    this.speaker = null;
+    this.tip = document.getElementById('streetHint');
+    this.wayfinder = document.getElementById('streetLocation');
+    this.compass = document.getElementById('streetNeedle');
+    if (mapRenderer) mapRenderer.onStreetNavigate = () => this.clearFocus();
     this.activeResidentId = null;
     this.activeU = null;
     this.activeV = null;
@@ -82,23 +93,24 @@ export class StreetViewController {
     return {
       open: this.phase !== 'closed',
       kind: this.kind,
-      id: this.kind === 'resident' ? this.activeResidentId : null,
+      id: this.kind === 'resident' ? this.activeResidentId : this.vehicle?.id ?? null,
       u: this.activeU,
       v: this.activeV,
       transitioning: this.phase === 'entering' || this.phase === 'exiting',
     };
   }
 
-  openResident(resident, state, town, walkerWorldPos = null, { highlightNewest = false, suppressSwoopSfx = false } = {}) {
+  openResident(resident, state, town, walker = null, { highlightNewest = false, suppressSwoopSfx = false } = {}) {
     if (!resident || !this.host) return;
     const tile = town?.get(resident.u, resident.v) || null;
-    const worldU = walkerWorldPos ? walkerWorldPos.u : resident.u + 0.5;
-    const worldV = walkerWorldPos ? walkerWorldPos.v : resident.v + 0.5;
+    const worldU = walker ? walker.u : resident.u + 0.5;
+    const worldV = walker ? walker.v : resident.v + 0.5;
     const worldZ = tile ? tile.elev + 0.25 : 0.25;
 
     this.enter({
       kind: 'resident',
       resident,
+      walker,
       highlightNewest: Boolean(highlightNewest),
       suppressSwoopSfx: Boolean(suppressSwoopSfx),
       tile,
@@ -110,6 +122,13 @@ export class StreetViewController {
       worldU,
       worldV,
       worldZ,
+    });
+  }
+
+  openTrip(vehicle, town) {
+    this.enter({
+      kind: 'vehicle', vehicle, town,
+      u: Math.floor(vehicle.u), v: Math.floor(vehicle.v),
     });
   }
 
@@ -139,6 +158,8 @@ export class StreetViewController {
     const tile = town.get(u, v);
     if (!tile || !tile.lot) return false;
 
+    this.mapRenderer?.clearStreetKeys();
+    this.setSpeaker(null);
     this.kind = 'building';
     this.activeResidentId = null;
     this.activeU = u;
@@ -153,12 +174,14 @@ export class StreetViewController {
   }
 
   /** Switch focus to a walking resident while staying in Street View (no zoom-out). */
-  focusResident(resident, state, town, walkerWorldPos = null, { highlightNewest = false } = {}) {
+  focusResident(resident, state, town, walker = null, { highlightNewest = false } = {}) {
     if (this.phase !== 'open' || !resident || !this.host) return false;
     const tile = town?.get(resident.u, resident.v) || null;
-    const worldU = walkerWorldPos ? walkerWorldPos.u : resident.u + 0.5;
-    const worldV = walkerWorldPos ? walkerWorldPos.v : resident.v + 0.5;
+    const worldU = walker ? walker.u : resident.u + 0.5;
+    const worldV = walker ? walker.v : resident.v + 0.5;
 
+    this.mapRenderer?.clearStreetKeys();
+    this.setSpeaker(walker);
     this.kind = 'resident';
     this.activeResidentId = resident.id;
     this.activeU = resident.u;
@@ -166,6 +189,7 @@ export class StreetViewController {
     this.renderInfo({
       kind: 'resident',
       resident,
+      walker,
       highlightNewest: Boolean(highlightNewest),
       tile,
       state,
@@ -183,6 +207,7 @@ export class StreetViewController {
     this.resetPinchState();
     const wasClosed = this.phase === 'closed';
 
+    this.setSpeaker(cfg.walker);
     this.kind = cfg.kind;
     this.activeResidentId = cfg.id;
     this.activeU = cfg.u;
@@ -210,7 +235,7 @@ export class StreetViewController {
     } else {
       delete this.host.dataset.residentId;
       delete this.host.dataset.status;
-      this.host.setAttribute('aria-label', `${cfg.tile?.lot?.label || 'Building'} street view`);
+      if (!cfg.vehicle) this.host.setAttribute('aria-label', `${cfg.tile?.lot?.label || 'Building'} street view`);
     }
 
     // Show container at opacity 0; fade in smoothly as the 3D camera approaches landing
@@ -243,6 +268,7 @@ export class StreetViewController {
   close() {
     if (this.phase === 'closed' || this.phase === 'exiting') return;
     this.resetPinchState();
+    this.setSpeaker(null);
     this.phase = 'exiting';
     this.onSwoopOut();
 
@@ -285,6 +311,7 @@ export class StreetViewController {
 
   closeImmediate() {
     if (this.phase === 'closed') return;
+    this.setSpeaker(null);
     this.resetPinchState();
     this.phase = 'closed';
     this.kind = null;
@@ -313,36 +340,121 @@ export class StreetViewController {
     // 3D canvas handles resize directly
   }
 
+  setSpeaker(walker) {
+    if (this.speaker) this.speaker.talking = false;
+    this.vehicle = null;
+    this.speaker = walker || null;
+    if (this.speaker) this.speaker.talking = true;
+    if (this.mapRenderer) this.mapRenderer.speaker = this.speaker;
+    this.hideHint();
+  }
+
+  clearFocus() {
+    if (this.phase !== 'open' || !this.kind) return;
+    this.setSpeaker(null);
+    this.kind = null;
+    this.activeResidentId = null;
+    this.activeU = this.activeV = null;
+    this.infoEl.replaceChildren();
+    delete this.host.dataset.kind;
+    delete this.host.dataset.residentId;
+    delete this.host.dataset.status;
+    this.host.setAttribute('aria-label', 'Street view');
+    this.mapRenderer.releaseStreetFocus();
+  }
+
+  inspectTrip(vehicle) {
+    this.mapRenderer?.clearStreetKeys();
+    this.clearFocus();
+    this.kind = 'vehicle';
+    this.host.dataset.kind = 'vehicle';
+    this.renderTrip(vehicle);
+  }
+
+  renderTrip(vehicle) {
+    this.vehicle = vehicle;
+    this.tripDestination = vehicle.destination;
+    this.host.setAttribute('aria-label', 'Trip to ' + vehicle.destination.label);
+    this.infoEl.className = 'street-info street-info-building';
+    const name = vehicle.humanoid ? 'Stride courier' : vehicle.pickup ? 'Orchard pickup' : VEHICLE_NAMES[vehicle.kind] || 'Delivery robot';
+    this.infoEl.innerHTML = `
+      <div class="street-bldg-title">${name}</div>
+      <div class="street-trip">${escapeHtml(vehicle.origin.label)} <span aria-hidden="true">→</span> ${escapeHtml(vehicle.destination.label)}</div>
+      <div class="street-bldg-sub">${escapeHtml(vehicle.purpose)}</div>
+    `;
+  }
+
+  hideHint() {
+    this.tip.hidden = true;
+    this.hover = null;
+    this.mapRenderer?.clearStreetHover();
+    this.host.style.cursor = '';
+  }
+
+  // Recheck the target under a stationary pointer as traffic passes by.
+  update(now, town) {
+    if (this.phase !== 'open') return;
+    const rig = this.mapRenderer.streetRig;
+    if (!rig) return;
+    if (this.vehicle && this.vehicle.destination !== this.tripDestination) this.renderTrip(this.vehicle);
+    const tile = town.get(Math.floor(rig.pos.x), Math.floor(rig.pos.z));
+    const label = tile?.lot?.label || tile?.label || 'Cedar Valley';
+    if (this.wayfinder.textContent !== label) this.wayfinder.textContent = label;
+    this.compass.style.transform = `rotate(${rig.yaw + Math.PI}rad)`;
+    if (!this.hover || now < this.nextHoverAt) return;
+    this.nextHoverAt = now + 100;
+    const { x, y } = this.hover;
+    const hit = this.mapRenderer.updateStreetHover(x, y);
+    this.host.style.cursor = hit ? 'pointer' : 'grab';
+    const text = hit?.kind === 'resident' ? `View ${hit.name}`
+      : hit?.kind === 'vehicle' ? 'See trip'
+      : hit?.kind === 'building' ? town.get(hit.u, hit.v)?.lot?.label : '';
+    this.tip.hidden = !text;
+    if (text) {
+      this.tip.textContent = text;
+      this.tip.style.left = Math.min(window.innerWidth - this.tip.offsetWidth - 10, x + 14) + 'px';
+      this.tip.style.top = (y < 60 ? y + 18 : y - 38) + 'px';
+    }
+  }
+
   renderInfo(cfg) {
     if (!this.infoEl) return;
+    this.infoEl.scrollTop = 0;
+    if (cfg.vehicle) return this.renderTrip(cfg.vehicle);
     if (cfg.kind === 'resident' && cfg.resident) {
       const resident = cfg.resident;
       const statusKey = resident.status || 'staying';
       const meta = STATUS_META[statusKey] || STATUS_META.staying;
-      const roleMeta = resident.placeName
-        ? `${resident.job} · ${resident.placeName}`
-        : resident.job;
-      const historyHtml = renderResidentHistoryHtml(resident, {
-        highlightNewest: Boolean(cfg.highlightNewest),
-      });
-
+      const home = cfg.walker?.homeTile;
+      const place = resident.placeName || (home && cfg.town.get(home.u, home.v)?.lot?.label);
+      const roleMeta = place ? `${resident.job} · ${place}` : resident.job;
+      const line = cfg.walker?.purpose;
+      const showStatus = !resident.neighbor;
+      const history = resident.history || [];
+      const latest = history.at(-1)?.text;
+      const situation = resident.situation || (resident.neighbor ? line : null);
+      const covered = situation && (latest === situation || latest === `${resident.name}: ${situation}`);
       this.infoEl.className = 'street-info street-info-resident';
-      this.infoEl.dataset.status = meta.tone;
+      this.infoEl.dataset.status = showStatus ? meta.tone : 'neighbor';
       this.infoEl.dataset.hasNewest = cfg.highlightNewest ? 'true' : 'false';
       this.infoEl.innerHTML = `
         <div class="street-res-head">
           <div class="resident-name-row">
             <h2 class="resident-name">${escapeHtml(resident.name)}</h2>
-            <span class="resident-status" data-status="${meta.tone}">${escapeHtml(meta.label)}</span>
+            ${showStatus ? `<span class="resident-status" data-status="${meta.tone}">${meta.label}</span>` : ''}
           </div>
           <div class="resident-role">${escapeHtml(roleMeta)}</div>
+          <button type="button" class="street-dismiss" aria-label="Close profile">×</button>
         </div>
-        <p class="resident-situation">${escapeHtml(resident.situation)}</p>
-        <div class="resident-section">
+        ${situation && !covered ? `<p class="resident-situation">${escapeHtml(situation)}${/[.!?]$/.test(situation) ? '' : '.'}</p>` : ''}
+        ${line && line !== situation ? `<p class="resident-activity"><span>Now</span> ${escapeHtml(line)}</p>` : ''}
+        ${history.length ? `<div class="resident-section">
           <div class="resident-section-title">Recent story</div>
-          ${historyHtml}
-        </div>
+          ${renderResidentHistoryHtml(resident, { highlightNewest: Boolean(cfg.highlightNewest) })}
+        </div>` : ''}
       `;
+      this.infoEl.querySelector('.street-dismiss').addEventListener('click', () => this.clearFocus());
+      if (cfg.walker) this.mapRenderer.speechStart = this.mapRenderer.clock;
     } else {
       const lot = cfg.tile?.lot;
       const title = lot?.label || cfg.tile?.label || 'Cedar Valley';
@@ -365,8 +477,7 @@ export class StreetViewController {
     this.ptrPinchStartZoom = 1;
     this.lookDrag = null;
     this.multiTouch = false;
-    if (this.host) this.host.style.cursor = '';
-    this.mapRenderer?.clearStreetHover();
+    this.hideHint();
     this.mapRenderer?.clearStreetKeys();
   }
 
@@ -381,12 +492,12 @@ export class StreetViewController {
   bindEvents() {
     if (!this.host) return;
 
+    let backPtrId = null;
     if (this.backBtn) {
-      let backPtrId = null;
       this.backBtn.addEventListener('pointerdown', (e) => {
         if (this.phase !== 'open') return;
         e.stopPropagation();
-        backPtrId = e.pointerId;
+        backPtrId = e.isPrimary ? e.pointerId : null;
       });
       this.backBtn.addEventListener('pointerup', (e) => {
         if (backPtrId !== e.pointerId) return;
@@ -403,6 +514,7 @@ export class StreetViewController {
       this.backBtn.addEventListener('click', (e) => {
         e.stopPropagation();
         e.preventDefault();
+        if (this.multiTouch && e.detail !== 0) return;
         if (this.phase === 'open') {
           swallowGhostClick(e.clientX, e.clientY);
           this.close();
@@ -478,6 +590,7 @@ export class StreetViewController {
       'wheel',
       (e) => {
         if (this.phase !== 'open') return;
+        if (this.infoEl.contains(e.target) && this.infoEl.scrollHeight > this.infoEl.clientHeight) return;
         e.preventDefault();
         e.stopPropagation();
         if (e.deltaY > 0) {
@@ -510,6 +623,11 @@ export class StreetViewController {
         if (e.touches.length >= 2) {
           e.preventDefault();
           this.activeTouchPinch = true;
+          backPtrId = null;
+          // The second finger may start on the card, outside the world’s
+          // pointer handler. Never promote the remaining finger to a tap.
+          this.lookDrag = null;
+          this.multiTouch = true;
           const t0 = e.touches[0];
           const t1 = e.touches[1];
           this.touchPinchStartDist = Math.hypot(t0.clientX - t1.clientX, t0.clientY - t1.clientY);
@@ -528,6 +646,8 @@ export class StreetViewController {
           const t0 = e.touches[0];
           const t1 = e.touches[1];
           const dist = Math.hypot(t0.clientX - t1.clientX, t0.clientY - t1.clientY);
+          this.lookDrag = null;
+          this.multiTouch = true;
           if (!this.activeTouchPinch || this.touchPinchStartDist <= 0) {
             this.activeTouchPinch = true;
             this.touchPinchStartDist = dist;
@@ -561,7 +681,8 @@ export class StreetViewController {
     // PointerEvent drag-to-look, tap-to-walk/click building/resident, hover ring & 2-finger pinch fallback
     this.host.addEventListener('pointerdown', (e) => {
       if (this.phase !== 'open') return;
-      if (isChromeTarget(e.target)) return;
+      if (isChromeTarget(e.target) || e.button !== 0) return;
+      this.hideHint();
       try {
         this.host.setPointerCapture(e.pointerId);
       } catch {
@@ -575,6 +696,8 @@ export class StreetViewController {
       if (this.pointers.size === 1) {
         this.lookDrag = {
           id: e.pointerId,
+          // Use the moving target the player pressed, even if it walks away before release.
+          hit: this.mapRenderer?.pickStreetTarget(e.clientX, e.clientY, { pointerType: e.pointerType }),
           startX: e.clientX,
           startY: e.clientY,
           lastX: e.clientX,
@@ -599,12 +722,11 @@ export class StreetViewController {
       if (!this.pointers.has(e.pointerId)) {
         if (e.pointerType === 'mouse') {
           if (isChromeTarget(e.target)) {
-            this.mapRenderer?.clearStreetHover();
-            this.host.style.cursor = '';
+            this.hideHint();
             return;
           }
-          const hoverKind = this.mapRenderer?.updateStreetHover(e.clientX, e.clientY);
-          this.host.style.cursor = hoverKind ? 'pointer' : 'grab';
+          this.hover = { x: e.clientX, y: e.clientY };
+          this.nextHoverAt = 0;
         }
         return;
       }
@@ -612,7 +734,7 @@ export class StreetViewController {
 
       if (this.pointers.size === 1 && this.lookDrag && this.lookDrag.id === e.pointerId && !this.activeTouchPinch) {
         const totalDist = Math.hypot(e.clientX - this.lookDrag.startX, e.clientY - this.lookDrag.startY);
-        if (!this.lookDrag.moved && totalDist > 9) {
+        if (!this.lookDrag.moved && totalDist > (e.pointerType === 'mouse' ? 4 : 9)) {
           this.lookDrag.moved = true;
           this.mapRenderer?.clearStreetHover();
           this.host.style.cursor = 'grabbing';
@@ -620,8 +742,8 @@ export class StreetViewController {
         if (this.lookDrag.moved) {
           const dx = e.clientX - this.lookDrag.lastX;
           const dy = e.clientY - this.lookDrag.lastY;
-          const sens = window.innerWidth < 640 ? 0.0052 : 0.0038;
-          this.mapRenderer?.streetLook(dx * sens, dy * sens);
+          const sens = (window.innerWidth < 640 ? 0.0052 : 0.0038) / this._getZoom();
+          this.mapRenderer?.streetLook(dx * sens, dy * sens, { immediate: true });
         }
         this.lookDrag.lastX = e.clientX;
         this.lookDrag.lastY = e.clientY;
@@ -652,7 +774,7 @@ export class StreetViewController {
         this.lookDrag &&
         this.lookDrag.id === e.pointerId &&
         !this.lookDrag.moved;
-      const tapPointerType = this.lookDrag?.pointerType || e.pointerType || 'mouse';
+      const hit = this.lookDrag?.hit;
       this.pointers.delete(e.pointerId);
 
       if (this.pointers.size === 0) {
@@ -667,13 +789,15 @@ export class StreetViewController {
 
       if (wasTap) {
         swallowGhostClick(e.clientX, e.clientY);
-        const hit = this.mapRenderer?.pickStreetTarget(e.clientX, e.clientY, { pointerType: tapPointerType });
-        if (!hit) return;
+        if (!hit) return this.clearFocus();
         if (hit.kind === 'resident') {
           this.onSelectResident(hit.id);
         } else if (hit.kind === 'building') {
           this.onSelectBuilding(hit.u, hit.v);
+        } else if (hit.kind === 'vehicle') {
+          this.inspectTrip(hit.vehicle);
         } else if (hit.kind === 'ground') {
+          this.clearFocus();
           if (this.mapRenderer?.streetMoveTo(hit.x, hit.z)) {
             this.onMoveStep();
           }
@@ -684,8 +808,7 @@ export class StreetViewController {
     this.host.addEventListener('pointercancel', endPtr);
     this.host.addEventListener('pointerleave', () => {
       if (this.pointers.size === 0) {
-        this.mapRenderer?.clearStreetHover();
-        this.host.style.cursor = '';
+        this.hideHint();
       }
     });
   }

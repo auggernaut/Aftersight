@@ -1,0 +1,53 @@
+# Cedar Valley models
+
+The playable game uses the small binary glTF files in `public/assets/models/`. The scripts in this directory build the original, editable scenes in Blender 4.5. The game never loads Blender or Python.
+
+## Build the models
+
+Run these commands from the project root. The first run of `uv` downloads Blender's Python module into an isolated environment.
+
+```sh
+uv run tools/blender/export.py
+node --test e2e/models.test.mjs
+npm run build
+node e2e/blender.mjs
+```
+
+To use a local Blender 4.5 installation instead, start a fresh background process. Pass one or more model names after the separator or leave the list empty to build them all.
+
+```sh
+blender --background --factory-startup --python-exit-code 1 --python tools/blender/export.py -- pickup freight
+```
+
+## Edit a scene
+
+1. Open a file from `shots/blender/sources/` in Blender. The collections group the parts. The files use metres. One map tile measures ten metres. Vehicles face Blender’s negative Y axis, which becomes positive Z in the game.
+2. Edit the meshes, bevels or materials. The exporter bakes the viewport display color of each material into the mesh. For gradients, it uses the active face corner color attribute when present. Keep a material on every visible mesh. Convert new text and curves to meshes. Disable rendering on any reference meshes.
+3. Save the file. Export it with `uv run tools/blender/export.py --edited pickup`, substituting the name of the file. Rebuild the game to test the change.
+4. Back up any edits you want to keep. The source scenes live in the ignored `shots/` folder. Update the matching Python generator to reproduce changes in a fresh checkout.
+
+The exporter protects existing scenes by default. **`--replace` overwrites the named Blender scenes** with their scripted versions. Use it after editing a generator, for example `uv run tools/blender/export.py --replace lantern`.
+
+## Inspect the collection
+
+After installing the game's npm packages, run `node tools/blender/viewer.mjs`. Open `shots/blender/AfterSight-Model-Studio.html` in a WebGL browser. Drag to turn a model, scroll or pinch to zoom, or use Spin. The standalone file includes every model and both fonts. Select Stride and press Walk to run the courier’s walk cycle. Fleet lineup shows the courier, Glider cab and Arc van at the same scale. The earlier Pebble cab and Valley shuttle are available in the studio for comparison. Run `node e2e/studio.mjs` to check the viewer on desktop and phone layouts.
+
+### Pose Stride
+
+The plates in `stride.blend` are parented to bones. Use Pose Mode to check the hinges and return the skeleton to its rest pose before exporting. The exporter converts the bone assignments to a single skinned mesh. Keep bone names and lengths in sync with `src/render/stride.js`. The game and viewer share the same walk cycle.
+
+## Play offline
+
+Run `npm run build`, then `node tools/blender/preview.mjs` to bundle the game and its assets into `shots/blender/AfterSight-Blender.html`. To keep an earlier copy, pass another output path as the first argument. Test the file with `PREVIEW_FILE=shots/blender/AfterSight-Blender.html node e2e/streetLife.mjs`.
+
+## Try the future fleet
+
+Run `node tools/blender/tour.mjs` after packing the offline game. Open `shots/blender/AfterSight-Fleet.html` to follow vehicles in a preview town with both transportation fleets enabled. Use the arrows or pick a vehicle from the list. Select Stride courier to follow a delivery on foot. Play and Pause control traffic. Dusk starts the lighting cycle. Day holds the daylight. This preview disables campaign saves and uses its own storage key. The regular game still unlocks vehicles through town decisions.
+
+Run `node e2e/fleet.mjs` to test the standalone tour on desktop and an emulated phone.
+
+## Add a model
+
+Add a Python module with a `build()` function. Use `model.py` helpers with Y up and distances in tiles. Add the name to `MODELS` in `export.py` and `modelNames` in `src/render/models.js`. Add the expected size to `e2e/models.test.mjs` and a caption to `viewer.mjs`. In the game, reuse the loaded geometry. Keep a simple procedural shape available if the download fails.
+
+The exporter evaluates the modifiers, combines the visible meshes and writes a single indexed primitive with normals and vertex colors. The game supplies the scene lighting, lantern glass and vehicle lights. Distant vehicles use their simpler town shapes. The compiled models ship with the game, so the normal Vite build needs only Node and the npm packages.

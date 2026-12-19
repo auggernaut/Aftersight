@@ -1,0 +1,66 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import test from 'node:test';
+import { Vector3 } from 'three';
+import { modelNames, readModel } from '../src/render/models.js';
+
+// Bounds are in tiles, in the order width, height and depth. This catches
+// swapping Blender's Z-up convention with the game's Y-up, or missing the
+// conversion from metres when saving a new version by hand.
+const envelopes = {
+  glider: [0.192, 0.143, 0.449],
+  arcvan: [0.252, 0.277, 0.617],
+  stride: [0.062, 0.178, 0.041],
+  robotaxi: [0.195, 0.215, 0.35],
+  shuttle: [0.225, 0.292, 0.5],
+  hauler: [0.232, 0.28, 0.5],
+  cooperative: [0.232, 0.28, 0.5],
+  service: [0.205, 0.255, 0.389],
+  repair: [0.205, 0.255, 0.389],
+  sedan: [0.202, 0.169, 0.348],
+  courier: [0.131, 0.170, 0.162],
+  parcel: [0.131, 0.170, 0.162],
+  scout: [0.261, 0.079, 0.259],
+  kestrel: [0.261, 0.079, 0.259],
+  workbot: [0.187, 0.231, 0.16],
+  partner: [0.187, 0.231, 0.16],
+  bench: [0.20, 0.103, 0.071],
+  awning: [0.75, 0.12, 0.16],
+  bicycle: [0.29, 0.18, 0.086],
+  cornice: [0.87, 0.12, 0.046],
+  freight: [0.24, 0.25, 0.45],
+  lantern: [0.108, 0.60, 0.108],
+  marquee: [0.6, 0.108, 0.052],
+  pickup: [0.2, 0.164, 0.354],
+  planter: [0.163, 0.176, 0.163],
+};
+
+// The previous cab and bus remain in the studio collection.
+for (const name of [...modelNames, 'robotaxi', 'shuttle']) {
+  test(name + ' loads as a single game-scale painted mesh', async () => {
+    const file = await readFile(new URL('../public/assets/models/' + name + '.glb', import.meta.url));
+    const result = await readModel(file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength), name);
+    const geometry = name === 'stride' ? result.getObjectByProperty('isSkinnedMesh', true).geometry : result;
+    try {
+      const { position, normal, color } = geometry.attributes;
+      assert.equal(position.count, normal.count);
+      assert.equal(position.count, color.count);
+      assert.ok(geometry.index.count > 0 && geometry.index.count <= 30000);
+      assert.equal(geometry.index.count % 3, 0);
+      assert.ok(geometry.index.array.every(i => i < position.count));
+      assert.ok(position.array.every(Number.isFinite));
+      const vector = new Vector3();
+      for (let i = 0; i < normal.count; i++) {
+        assert.ok(Math.abs(vector.fromBufferAttribute(normal, i).length() - 1) < 0.002);
+      }
+      geometry.computeBoundingBox();
+      const size = geometry.boundingBox.getSize(vector).toArray();
+      assert.ok(size.every((v, i) => Math.abs(v / envelopes[name][i] - 1) < 0.12), size);
+      if (!['awning', 'cornice', 'marquee', 'lantern', 'scout', 'kestrel'].includes(name)) {
+        assert.ok(Math.abs(geometry.boundingBox.min.y) < 0.001, 'base rests on the ground');
+      }
+    } finally {
+      geometry.dispose();
+    }
+  });
+}

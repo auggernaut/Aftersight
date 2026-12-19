@@ -39,6 +39,13 @@ function startStaticServer(rootDir) {
   });
 }
 
+async function reloadTitle(page) {
+  await page.reload({ waitUntil: 'networkidle' });
+  // Network idle can precede shader compilation on software WebGL. Verify
+  // the first rendered frame separately from the Continue and HUD checks.
+  await page.waitForFunction(() => window.__AS?.renderStats().drawCalls > 0, null, { timeout: 10000 });
+}
+
 function findChrome() {
   const candidates = [
     process.env.CHROME_PATH,
@@ -449,7 +456,7 @@ async function verifyAudio(page, { useTouch = false, label = 'desktop', hudShot,
   }
 
   // Reload and re-enter game -> mute persists
-  await page.reload({ waitUntil: 'networkidle' });
+  await reloadTitle(page);
   await page.waitForSelector('#titleScreen', { state: 'visible', timeout: 4000 });
   const hasContinue = await page.locator('#btnContinue:not(.hidden)').count();
   await tapOrClick(hasContinue > 0 ? '#btnContinue' : '#btnStart');
@@ -512,6 +519,10 @@ async function verifyAudio(page, { useTouch = false, label = 'desktop', hudShot,
     return window.__aftersightAudio.lastSfx;
   });
   assert.strictEqual(choiceSfx, 'sfx-choice-confirm', `${label}: choosing option must set lastSfx to sfx-choice-confirm, got ${choiceSfx}`);
+
+  // The choice rebuilds the 3D town. Capture that result before timing
+  // the next independent sound cue and camera flight on software WebGL.
+  await saveShot(page, label + '-audio-choice.png');
 
   // openStreetResident -> sfx-swoop-in; closeStreet -> sfx-swoop-out
   const swoopResIn = await page.evaluate(() => {
@@ -603,10 +614,13 @@ async function verifyRotationAndStreetNav(page, { useTouch = false, label = 'des
     window.__AS.startNew(202603);
     window.__AS.setDaylight(true);
     window.__AS.fastForward(1);
+    // Keep this pin and the target buildings fixed during the orbit checks.
+    window.__AS.engine.setSpeed(0);
     window.__AS.renderer.resetCamera({ instant: true });
   });
   await page.waitForSelector('.map-pin', { state: 'visible', timeout: 3000 });
   await page.waitForTimeout(160);
+  await saveShot(page, label + '-before-rotation.png');
 
   // 1. #rotateView geometry, visibility, touch target, non-overlap & cluster bounds
   const rotGeom = await page.evaluate(() => {
@@ -852,6 +866,8 @@ async function verifyRotationAndStreetNav(page, { useTouch = false, label = 'des
   }, null, { timeout: 3500 });
   await page.waitForTimeout(120);
 
+  // Restore foot traffic for the walk and target selection checks.
+  await page.evaluate(() => window.__AS.engine.setSpeed(1));
   const initialStreet = await page.evaluate(() => ({
     mode: window.__aftersightCamera.mode,
     streetYaw: window.__aftersightCamera.streetYaw,
@@ -1718,7 +1734,14 @@ async function run() {
 
     // --- MAP PINS CORE BEHAVIOR (DESKTOP) ---
     // 1. Pins appear on the map over time while the sim keeps running (no auto-opening free-floating card)
-    await page.evaluate(() => window.__AS.fastForward(1));
+    // Start the pin lifetime here, independent of the time taken by the
+    // WebGL screenshots and camera checks above.
+    await page.evaluate(() => {
+      window.__AS.startNew(202603);
+      window.__AS.setDaylight(true);
+      window.__AS.renderer.resetCamera();
+      window.__AS.fastForward(1);
+    });
     await page.waitForSelector('.map-pin[data-card-id="keystone_arrival"]', { state: 'visible', timeout: 3000 });
     const cardHiddenBeforeTap = await page.locator('#cardHost').evaluate((el) => el.classList.contains('hidden'));
     assert(cardHiddenBeforeTap, 'Decisions must appear as map pins instead of auto-opening a free-floating card');
@@ -1730,6 +1753,9 @@ async function run() {
     assert(multiPinSnap.pins.length >= 2 && multiPinSnap.pins.length <= 3, `Expected 2-3 active map pins, got ${multiPinSnap.pins.length}`);
     await saveShot(page, 'v2-desktop-pins.png');
 
+    // Hold the two decisions in place while measuring their hit targets.
+    // The separate expiry test below advances past the full deadline.
+    await page.evaluate(() => window.__AS.engine.setSpeed(0));
     // 2. Pin tap targets are >= 44x44 CSS px across zoom levels
     for (const zFactor of [1, 0.65, 1.8]) {
       if (zFactor !== 1) {
@@ -1799,6 +1825,7 @@ async function run() {
     assert(openCheck.leaderVisible, 'Leader line should connect anchored desktop popover to the pin');
     await saveShot(page, 'v2-desktop-pin-open.png');
 
+    await page.evaluate(() => window.__AS.engine.setSpeed(1));
     // Dismissing via close button leaves the pin on the map
     await page.click('.card-close');
     await page.waitForSelector('#cardHost', { state: 'hidden', timeout: 2000 });
@@ -3115,7 +3142,7 @@ async function run() {
       residentsBeforeReload.some((r) => r.history.length > 0),
       'Expected at least one resident to have recorded events before reload'
     );
-    await page.reload({ waitUntil: 'networkidle' });
+    await reloadTitle(page);
     await page.waitForSelector('#btnContinue:not(.hidden)', { timeout: 2500 });
     await page.click('#btnContinue');
     const reloadedSnap = await page.evaluate(() => ({

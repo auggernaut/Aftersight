@@ -4,6 +4,11 @@ import {
   DirectionalLight,
   DoubleSide,
   EdgesGeometry,
+  Fog,
+  Frustum,
+  Matrix4,
+  BasicShadowMap,
+  PCFShadowMap,
   Group,
   HemisphereLight,
   LineBasicMaterial,
@@ -13,6 +18,7 @@ import {
   PerspectiveCamera,
   Plane,
   PlaneGeometry,
+  Ray,
   Raycaster,
   RingGeometry,
   Scene,
@@ -21,36 +27,41 @@ import {
   Vector3,
   WebGLRenderer,
 } from 'three';
-import { GRID_SIZE } from '../sim/town.js';
+import { neighborProfile } from '../data/neighbors.js';
+import { GRID_SIZE, isRoadTile } from '../sim/town.js';
+import { nearestTraffic, tripVantage } from './tripView.js';
+import { HUMAN_SCALE, HUMAN_HEIGHT, HUMAN_EYES } from './humanScale.js';
 import { hash2 } from '../sim/rng.js';
 import { computeVitality, getSeason } from '../sim/state.js';
 import { SLAB_BOTTOM_INSET, SLAB_BOTTOM_Z, Terrain3D } from './terrain3d.js';
-import { VALLEY_HORIZON_RATIO, drawBirds, paintValley, paintValleyCorners } from './valley.js';
+import { art } from './art.js';
+import { VALLEY_HORIZON_RATIO, drawPanorama, drawBirds, paintValley, paintValleyCorners } from './valley.js';
 import { Buildings3D } from './buildings3d.js';
+import { SurfaceIndex } from './surfaceIndex.js';
+import { StreetLighting } from './streetLighting.js';
+import { SceneryCache } from './sceneryCache.js';
 import { Characters3D } from './characters3d.js';
 import { Traffic3D, getVehicleStreetPos } from './traffic3d.js';
 import { Z_SCALE, mixColorHex, sampleWalkSurfaceY } from './shared3d.js';
 
 const TILE_W = 64;
 const TILE_H = 32;
-const TOWN_FOV = 30;
+const TOWN_FOV = 19;
 const STREET_FOV = 46;
-const TOWN_PITCH = (38 * Math.PI) / 180;
+const TOWN_PITCH = (30 * Math.PI) / 180;
 const DEFAULT_TOWN_YAW = Math.PI / 4;
 const BASE_BACKDROP_HEADING = -Math.PI * 0.75; // camera forward atan2(x,z) at DEFAULT_TOWN_YAW
 const COS_PITCH = Math.cos(TOWN_PITCH);
 const SIN_PITCH = Math.sin(TOWN_PITCH);
 const INV_SQRT2 = Math.SQRT1_2;
 
-const STREET_MIN_PITCH = (-12 * Math.PI) / 180;
-const STREET_MAX_PITCH = (38 * Math.PI) / 180;
+const STREET_MIN_PITCH = (-48 * Math.PI) / 180;
+const STREET_MAX_PITCH = (60 * Math.PI) / 180;
 const TWIST_THRESHOLD_RAD = (5 * Math.PI) / 180;
 
 const DRAG_THRESHOLD_PX = 8;
 const WALKER_HIT_TOUCH_PX = 26;
 const WALKER_HIT_MOUSE_PX = 18;
-const WALKER_HIT_STREET_MOUSE_PX = 28;
-const WALKER_HIT_STREET_TOUCH_PX = 40;
 
 const PULSE_COLORS = {
   coop: { stroke: '#2ce0a2', fill: '#2ce0a2', badgeBg: '#16654c' },
@@ -72,7 +83,10 @@ const _v3 = new Vector3();
 const _v3b = new Vector3();
 const _v3c = new Vector3();
 const _ndc = new Vector2();
+const _streetFrustum = new Frustum();
+const _viewProjection = new Matrix4();
 const _raycaster = new Raycaster();
+const _localRay = new Ray();
 const _groundPlane = new Plane(new Vector3(0, 1, 0), 0);
 const _hitPt = new Vector3();
 const _hitPt2 = new Vector3();
@@ -81,7 +95,7 @@ const _losDir = new Vector3();
 const _downDir = new Vector3(0, -1, 0);
 const _rayOrigin = new Vector3();
 const _camFwd = new Vector3();
-const _fitCam = new PerspectiveCamera(TOWN_FOV, 1, 0.05, 220);
+const _fitCam = new PerspectiveCamera(TOWN_FOV, 1, 0.05, 1024);
 const _fitV3 = new Vector3();
 
 // Full floating diorama envelope (all 4 corners, Cedar Ridge pines, cutaway slab bottom, waterfall bottom)
@@ -153,7 +167,8 @@ export class TownRenderer {
   ) {
     this.canvas = canvas;
     this.backdropCanvas = backdropCanvas || document.getElementById('backdropCanvas');
-    this.backdropCtx = this.backdropCanvas ? this.backdropCanvas.getContext('2d') : null;
+    this.backdropCtx = this.backdropCanvas?.getContext('2d', { alpha: false, willReadFrequently: true });
+    this.skyCtx = document.getElementById('skyCanvas')?.getContext('2d');
     this.valleyCache = document.createElement('canvas');
     this.valleyCornersCache = document.createElement('canvas');
     this.valleyPanoWidth = 1;
@@ -174,6 +189,11 @@ export class TownRenderer {
     this.width = 1;
     this.height = 1;
     this.dpr = 1;
+    // Start with native CSS pixels and MSAA. Increase detail as soon as
+    // the frame rate shows enough headroom for a denser WebGL buffer.
+    this.pixelLimit = 1;
+    this.slowWindows = 0;
+    this.fastWindows = 0;
 
     // Town camera state (scalar zoom + dynamic yaw + target in world grid coords; panX/panY kept synced for API compat)
     this.zoom = 1;
@@ -196,7 +216,6 @@ export class TownRenderer {
 
     this.autoDayCycle = true;
     this.clock = 0;
-    this.streetClock = 0;
     this.selectedTile = null;
     this.focusedPin = null;
     this.refitTimer = 0;
@@ -264,13 +283,14 @@ export class TownRenderer {
     try {
       this.glRenderer = new WebGLRenderer({
         canvas: this.canvas,
-        antialias: true,
+        // The static color/depth pass already uses four samples. Avoid a
+        // second multisample resolve on high-density phone displays.
+        antialias: window.devicePixelRatio <= 1 || this.stageEl?.clientWidth >= 640,
         alpha: true,
         powerPreference: 'high-performance',
         preserveDrawingBuffer: false,
       });
       this.glRenderer.outputColorSpace = SRGBColorSpace;
-      this.glRenderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
       this.glRenderer.setClearColor(0x000000, 0);
     } catch {
       this.webglFailed = true;
@@ -280,18 +300,41 @@ export class TownRenderer {
 
     this.scene = new Scene();
 
-    this.camera = new PerspectiveCamera(TOWN_FOV, 1, 0.05, 220);
+    this.camera = new PerspectiveCamera(TOWN_FOV, 1, 0.05, 1024);
 
     // Warm sunlit lighting: single warm directional sun + bright hemisphere sky/ground light (fast & warm!)
     this.hemiLight = new HemisphereLight('#fffaf0', '#7ca07a', 1.48);
     this.scene.add(this.hemiLight);
 
     this.sunLight = new DirectionalLight('#fff4d8', 1.25);
-    this.sunLight.position.set(10, 26, 22);
+    // Static sun map. Repaint only when the landscape changes. Moving figures
+    // have separate contact shadows so the scene stays inexpensive to animate.
+    const sun = this.sunLight;
+    sun.position.set(-5, 17, 35);
+    this.fillLight = new DirectionalLight('#ffe4c9', 0.6);
+    this.fillLight.position.set(23, 8, 2);
+    this.fillLight.target.position.set(9, 0, 9);
+    this.scene.add(this.fillLight, this.fillLight.target);
+    sun.target.position.set(9, 0, 9);
+    this.scene.add(sun.target);
+    this.glRenderer.shadowMap.enabled = true;
+    const compact = this.stageEl?.clientWidth < 640;
+    this.glRenderer.shadowMap.type = compact ? BasicShadowMap : PCFShadowMap;
+    sun.castShadow = true;
+    const shadowSize = compact ? 1024 : 1536;
+    sun.shadow.mapSize.set(shadowSize, shadowSize);
+    Object.assign(sun.shadow.camera, { left: -13, right: 13, top: 12, bottom: -12, near: 15, far: 52 });
+    sun.shadow.camera.updateProjectionMatrix();
+    sun.shadow.autoUpdate = false;
+    sun.shadow.bias = -0.00035;
+    sun.shadow.normalBias = 0.008;
+    sun.shadow.radius = 2.25;
+    this.scene.fog = new Fog('#ffeed4', 75, 90);
     this.scene.add(this.sunLight);
 
     // World sub-systems
     this.terrain3d = new Terrain3D();
+    this.streetLighting = new StreetLighting(this.terrain3d);
     this.buildings3d = new Buildings3D(this.terrain3d);
     this.characters3d = new Characters3D();
     this.traffic3d = new Traffic3D();
@@ -304,6 +347,7 @@ export class TownRenderer {
     // 3D ground highlight rings (selected tile, focused pin, choice pulses)
     this.effectsGroup = new Group();
     this.scene.add(this.effectsGroup);
+    this.scenery = new SceneryCache(this);
 
     const tileFillGeo = new PlaneGeometry(1, 1);
     tileFillGeo.rotateX(-Math.PI / 2);
@@ -656,17 +700,29 @@ export class TownRenderer {
     const v = Math.floor(z);
     const tile = town?.get(u, v);
     if (!tile || tile.kind === 'water') return false;
-    if (this._isInsideSolidBuilding(x, z, 0.16)) return false;
+    if (this._isInsideSolidBuilding(x, z, 0.065)) return false;
+    if (tile.kind === 'bridge' && Math.abs(z - v - 0.5) > 0.39) return false;
+    if (tile.kind === 'trees' || tile.kind === 'grass') {
+      if (this.terrain3d.trees.some(t => (x - t.x) ** 2 + (z - t.z) ** 2 < 0.012)) return false;
+    }
     return true;
+  }
+
+  releaseStreetFocus() {
+    const rig = this.streetRig;
+    if (!rig) return;
+    rig.residentId = null;
+    rig.vehicle = null;
+    rig.kind = null;
+    rig.freeRoam = true;
+    if (rig.glide?.kind === 'focus') rig.glide = null;
   }
 
   streetLook(dyaw, dpitch, { immediate = false } = {}) {
     if (this.cameraMode !== 'street' || !this.streetRig) return;
+    this.onStreetNavigate?.();
     const rig = this.streetRig;
     rig.freeRoam = true;
-    if (rig.glide && rig.glide.lockLook) {
-      rig.glide.lockLook = false;
-    }
     rig.targetYaw += dyaw;
     rig.targetPitch = clampPitch(rig.targetPitch + dpitch);
     if (immediate || this.reducedMotion.matches) {
@@ -683,7 +739,7 @@ export class TownRenderer {
     let nz = z;
     for (let i = 0; i < vehicles.length; i++) {
       const veh = vehicles[i];
-      const { u: vu, v: vv } = getVehicleStreetPos(veh, town, this.streetClock);
+      const { u: vu, v: vv } = getVehicleStreetPos(veh, town);
       const dx = nx - vu;
       const dz = nz - vv;
       const d = Math.hypot(dx, dz);
@@ -719,17 +775,27 @@ export class TownRenderer {
 
   streetMoveTo(x, z) {
     if (this.cameraMode !== 'street' || !this.streetRig) return false;
+    this.onStreetNavigate?.();
     const clampedX = Math.max(0.4, Math.min(GRID_SIZE - 0.4, x));
     const clampedZ = Math.max(0.4, Math.min(GRID_SIZE - 0.4, z));
     if (!this._isWalkablePoint(clampedX, clampedZ, this.lastTown)) return false;
     const nudged = this._nudgeOutOfVehicle(clampedX, clampedZ, this.lastTown);
-    const tx = nudged.x;
-    const tz = nudged.z;
-
     const rig = this.streetRig;
+    const dx = nudged.x - rig.pos.x;
+    const dz = nudged.z - rig.pos.z;
+    // Stop at the near bank / wall even if a distant bit of ground is visible over it.
+    let tx = rig.pos.x;
+    let tz = rig.pos.z;
+    const steps = Math.ceil(Math.hypot(dx, dz) / 0.08);
+    for (let i = 1; i <= steps; i++) {
+      const x = rig.pos.x + dx * i / steps;
+      const z = rig.pos.z + dz * i / steps;
+      if (!this._isWalkablePoint(x, z)) break;
+      tx = x;
+      tz = z;
+    }
     const surfaceY = this._sampleActualSurfaceY(tx, tz, this.lastTown);
-    const eyeClearance = this.width < 640 ? 0.25 : 0.24;
-    const targetPos = new Vector3(tx, surfaceY + eyeClearance, tz);
+    const targetPos = new Vector3(tx, surfaceY + HUMAN_EYES, tz);
 
     rig.freeRoam = true;
     rig.basePos.copy(targetPos);
@@ -743,7 +809,7 @@ export class TownRenderer {
       return true;
     }
 
-    const duration = Math.max(0.45, Math.min(0.65, 0.4 + dist * 0.045));
+    const duration = Math.max(0.18, Math.min(1.2, 0.16 + dist * 0.18));
     rig.glide = {
       kind: 'walk',
       startPos: rig.pos.clone(),
@@ -755,74 +821,50 @@ export class TownRenderer {
     return true;
   }
 
+  _clearStreetPath(from, to, town) {
+    const dx = to.x - from.x;
+    const dz = to.z - from.z;
+    const steps = Math.ceil(Math.hypot(dx, dz) / 0.08);
+    for (let i = 1; i <= steps; i++) {
+      if (!this._isWalkablePoint(from.x + dx * i / steps, from.z + dz * i / steps, town)) return false;
+    }
+    return true;
+  }
+
   streetFocusBuilding(u, v, town = this.lastTown) {
     if (this.cameraMode !== 'street' || !this.streetRig) return false;
-    const rig = this.streetRig;
     const vantage = this._pickBuildingVantage(u, v, town, {
       fromStreet: true,
-      currentPos: rig.pos,
+      currentPos: this.streetRig.pos,
     });
-    const { yaw, pitch } = this._dirToYawPitch(vantage.pos, vantage.target);
-    const endYaw = rig.yaw + normalizeAngle(yaw - rig.yaw);
-
-    rig.kind = 'building';
-    rig.residentId = null;
-    rig.u = u;
-    rig.v = v;
-    rig.basePos.copy(vantage.pos);
-    rig.baseTarget.copy(vantage.target);
-    rig.targetZoomFactor = 1;
-    rig.freeRoam = true;
-    this.streetHoverPt = null;
-
-    if (this.reducedMotion.matches) {
-      rig.glide = null;
-      rig.pos.copy(vantage.pos);
-      rig.curTarget.copy(vantage.target);
-      rig.yaw = endYaw;
-      rig.targetYaw = endYaw;
-      rig.pitch = pitch;
-      rig.targetPitch = pitch;
-      rig.fov = vantage.fov;
-      this._applyStreetCameraNow();
-      return true;
-    }
-
-    rig.glide = {
-      kind: 'focus',
-      startPos: rig.pos.clone(),
-      endPos: vantage.pos.clone(),
-      startYaw: rig.yaw,
-      endYaw,
-      startPitch: rig.pitch,
-      endPitch: pitch,
-      startFov: rig.fov,
-      endFov: vantage.fov,
-      elapsed: 0,
-      duration: 0.58,
-      lockLook: true,
-    };
-    return true;
+    return this._focusStreet(vantage, null, u, v, town);
   }
 
   streetFocusResident(residentId, worldU, worldV, u, v, town = this.lastTown) {
     if (this.cameraMode !== 'street' || !this.streetRig) return false;
+    const vantage = this._pickResidentVantage(worldU, worldV, town, this.streetRig.pos);
+    return this._focusStreet(vantage, residentId, u, v, town);
+  }
+
+  _focusStreet(vantage, residentId, u, v, town) {
     const rig = this.streetRig;
-    const vantage = this._pickResidentVantage(worldU, worldV, town);
     const { yaw, pitch } = this._dirToYawPitch(vantage.pos, vantage.target);
     const endYaw = rig.yaw + normalizeAngle(yaw - rig.yaw);
 
-    rig.kind = 'resident';
+    rig.vehicle = null;
+    rig.kind = residentId ? 'resident' : 'building';
     rig.residentId = residentId;
     rig.u = u;
     rig.v = v;
     rig.basePos.copy(vantage.pos);
     rig.baseTarget.copy(vantage.target);
     rig.targetZoomFactor = 1;
-    rig.freeRoam = false;
+    rig.freeRoam = !residentId;
     this.streetHoverPt = null;
 
-    if (this.reducedMotion.matches) {
+    // Let the player interrupt a glide anywhere along it. When two views
+    // are separated by a house or the river, switch directly to the new one.
+    if (this.reducedMotion.matches || !this._clearStreetPath(rig.pos, vantage.pos, town)) {
       rig.glide = null;
       rig.pos.copy(vantage.pos);
       rig.curTarget.copy(vantage.target);
@@ -846,13 +888,14 @@ export class TownRenderer {
       startFov: rig.fov,
       endFov: vantage.fov,
       elapsed: 0,
-      duration: 0.55,
+      duration: residentId ? 0.38 : 0.58,
       lockLook: true,
     };
     return true;
   }
 
   setStreetKeys(partial) {
+    if (Object.values(partial).some(Boolean)) this.onStreetNavigate?.();
     Object.assign(this.streetKeys, partial);
   }
 
@@ -872,7 +915,10 @@ export class TownRenderer {
     const fwdX = cosP * Math.sin(rig.yaw);
     const fwdY = Math.sin(rig.pitch);
     const fwdZ = cosP * Math.cos(rig.yaw);
-    rig.curTarget.set(rig.pos.x + fwdX * 2.0, rig.pos.y + fwdY * 2.0, rig.pos.z + fwdZ * 2.0);
+    // Preserve the focus distance. A fixed look vector made the camera spring
+    // backwards on the frame after switching from one person to another.
+    const d = rig.freeRoam ? 2 : rig.basePos.distanceTo(rig.baseTarget);
+    rig.curTarget.set(rig.pos.x + fwdX * d, rig.pos.y + fwdY * d, rig.pos.z + fwdZ * d);
     this.camera.position.copy(rig.pos);
     const effFov = rig.fov / Math.max(1, 1 + (rig.zoomFactor - 1) * 0.75);
     if (Math.abs(this.camera.fov - effFov) > 0.01) {
@@ -905,20 +951,10 @@ export class TownRenderer {
     }
     const bldgDist = bldgHit ? bldgHit.distance : Infinity;
 
-    // 2. Check walking residents visible in front of buildings
-    const hitRadius =
-      pointerType === 'touch' || pointerType === 'pen' ? WALKER_HIT_STREET_TOUCH_PX : WALKER_HIT_STREET_MOUSE_PX;
-    const hitWalker = this.hitTestResidentWalker(sx, sy, hitRadius);
-    if (hitWalker) {
-      const wPos = this.characters3d?.getResidentWorldPos(hitWalker.id);
-      if (wPos) {
-        const resDist = this.camera.position.distanceTo(wPos);
-        _v3b.set(wPos.x, wPos.y + 0.16, wPos.z);
-        if (resDist <= bldgDist + 0.45 && this.checkLineOfSight(this.camera.position, _v3b, null, null)) {
-          return { kind: 'resident', id: hitWalker.id, name: hitWalker.name };
-        }
-      }
-    }
+    // Test the same figures and vehicles the renderer presented. A ray against
+    // short vertical capsules gives fingers some slop without selecting through walls.
+    const hit = this._pickAgent(_raycaster.ray, bldgDist, pointerType);
+    if (hit) return hit;
 
     // 3. Raycast walkable ground surfaces so a road/sidewalk in front of a distant building wins
     const groundMeshes = [];
@@ -975,6 +1011,18 @@ export class TownRenderer {
           return { kind: 'building', u, v };
         }
 
+        // Snap a lane tap to a passing vehicle only when it is in sight.
+        // Sidewalks and open ground still work as walking destinations.
+        if (isRoadTile(u, v, this.lastTown) &&
+            sampleWalkSurfaceY(hx, hz, this.lastTown) < ((tile.elev || 0) * (1 - hx + u) + 0.03) * Z_SCALE) {
+          const vehicle = nearestTraffic(this.lastTown, this.lastAgents?.vehicles, hx, hz, 0.7, car => {
+            const y = sampleWalkSurfaceY(car.u, car.v, this.lastTown) + car.height / 2;
+            const p = this._projectRaw(car.u, y, car.v);
+            return !p.behind && p.x > 0 && p.x < this.width && p.y > 0 && p.y < this.height &&
+              this.checkLineOfSight(this.camera.position, _v3b.set(car.u, y, car.v));
+          });
+          if (vehicle) return { kind: 'vehicle', vehicle };
+        }
         const surfaceY = this._sampleActualSurfaceY(hx, hz, this.lastTown);
         return { kind: 'ground', x: hx, y: surfaceY, z: hz };
       }
@@ -991,6 +1039,59 @@ export class TownRenderer {
     return null;
   }
 
+  _pickAgent(ray, limit, pointerType, overhead = false) {
+    const world = this.lastAgents;
+    if (!world) return null;
+    const px = pointerType === 'mouse' ? 5 : 15;
+    const pxScale = px * 2 * Math.tan(this.camera.fov * Math.PI / 360) / this.height;
+    let nearest = Math.min(limit, overhead ? this.camera.far : 14);
+    let best = null;
+    const test = (a, isVehicle) => {
+      if (a.kind === 'crewBot' || !a.id || a.visible === false) return;
+      if (overhead && !isVehicle && this.zoom < 1.1 && !this.activeResidentIds.has(a.id)) return;
+      const dx = a.u - ray.origin.x;
+      const dz = a.v - ray.origin.z;
+      const dist = Math.hypot(dx, dz);
+      const reach = isVehicle ? a.halfLength : 0.056 * HUMAN_SCALE;
+      if (dist > nearest + reach + 0.15 || dx * ray.direction.x + dz * ray.direction.z <= 0) return;
+      const foot = a.surfaceY ?? sampleWalkSurfaceY(a.u, a.v, this.lastTown);
+      const height = isVehicle ? a.height : HUMAN_HEIGHT;
+      if (!height) return;
+      const pad = Math.min(overhead ? 0.055 : 0.09, pxScale * dist);
+      if (isVehicle) {
+        const latX = a.dv || 0, latZ = -(a.du || 0);
+        // Clip the ray to the footprint in the vehicle's own axes.
+        _v3.set(-dx * latX - dz * latZ, ray.origin.y - foot, dx * latZ - dz * latX);
+        _v3b.set(ray.direction.x * latX + ray.direction.z * latZ, ray.direction.y,
+          ray.direction.z * latX - ray.direction.x * latZ);
+        const hw = Math.min(reach, a.kind === 'shuttle' ? 0.126 : 0.105) + pad;
+        _padBox.min.set(-hw, -pad, -reach - pad);
+        _padBox.max.set(hw, height + pad, reach + pad);
+        _localRay.set(_v3, _v3b);
+        if (!_localRay.intersectBox(_padBox, _hitPt)) return;
+        const d = _hitPt.distanceTo(_v3);
+        if (d >= nearest) return;
+        nearest = d;
+        best = { kind: 'vehicle', vehicle: a };
+      } else {
+        _v3.set(a.u, foot + 0.036 * HUMAN_SCALE, a.v);
+        _v3b.set(a.u, foot + height - 0.046 * HUMAN_SCALE, a.v);
+        if (ray.distanceSqToSegment(_v3, _v3b, _hitPt) > (reach + pad) ** 2) return;
+        const d = _hitPt.distanceTo(ray.origin) - reach;
+        if (d >= nearest) return;
+        nearest = d;
+        best = { kind: 'resident', id: a.id, name: a.name || neighborProfile(a).name };
+      }
+    };
+    for (const people of [world.residentWalkers, world.walkers, world.siteAgents]) {
+      for (const person of people || []) test(person, false);
+    }
+    for (const vehicles of overhead ? [world.vehicles] : [world.vehicles, world.deliveryBots]) {
+      for (const vehicle of vehicles || []) test(vehicle, true);
+    }
+    return best;
+  }
+
   updateStreetHover(clientX, clientY) {
     if (this.cameraMode !== 'street') {
       this.streetHoverPt = null;
@@ -999,10 +1100,10 @@ export class TownRenderer {
     const target = this.pickStreetTarget(clientX, clientY, { pointerType: 'mouse' });
     if (target && target.kind === 'ground') {
       this.streetHoverPt = { x: target.x, y: target.y + 0.015, z: target.z };
-      return 'ground';
+      return target;
     }
     this.streetHoverPt = null;
-    return target ? target.kind : null;
+    return target;
   }
 
   clearStreetHover() {
@@ -1056,16 +1157,11 @@ export class TownRenderer {
     return hits.length === 0 || hits[0].distance >= dist - 0.12;
   }
 
-  _getSurfaceColliderMeshes() {
-    const out = [];
-    if (this.terrain3d?.groundMesh) out.push(this.terrain3d.groundMesh);
-    if (this.buildings3d?.lotPadMesh) out.push(this.buildings3d.lotPadMesh);
-    if (this.buildings3d?.quadMeshes?.length) {
-      for (let i = 0; i < this.buildings3d.quadMeshes.length; i++) {
-        out.push(this.buildings3d.quadMeshes[i]);
-      }
-    }
-    return out;
+  _getSurfaceColliderMeshes(x, z) {
+    this.surfaceIndex ??= new SurfaceIndex([
+      this.terrain3d.groundMesh, this.buildings3d.lotPadMesh, ...this.buildings3d.quadMeshes,
+    ]);
+    return this.surfaceIndex.near(x, z);
   }
 
   /**
@@ -1074,7 +1170,8 @@ export class TownRenderer {
    */
   _sampleActualSurfaceY(x, z, town) {
     let y = sampleWalkSurfaceY(x, z, town);
-    const meshes = this._getSurfaceColliderMeshes();
+    if (town?.get(Math.floor(x), Math.floor(z))?.kind !== 'lot') return y;
+    const meshes = this._getSurfaceColliderMeshes(x, z);
     if (meshes.length === 0) return y;
 
     _rayOrigin.set(x, y + 0.52, z);
@@ -1097,7 +1194,7 @@ export class TownRenderer {
    * sits within ~2 m (~0.42 world units) in front of the camera blocking the lower frame.
    */
   _hasNearLowerObstruction(fromPos, toPos, surfaceY) {
-    const meshes = this._getSurfaceColliderMeshes();
+    const meshes = this._getSurfaceColliderMeshes(fromPos.x, fromPos.z);
     if (meshes.length === 0) return false;
 
     const dx = toPos.x - fromPos.x;
@@ -1140,33 +1237,38 @@ export class TownRenderer {
     return false;
   }
 
-  /**
-   * Compute an unobstructed eye-level vantage point for a resident.
-   */
-  _pickResidentVantage(u, v, town) {
-    const baseY = sampleWalkSurfaceY(u, v, town);
-    const isPhone = this.width < 640;
-    const camY = baseY + (isPhone ? 0.25 : 0.23);
-    // Look slightly low so the resident is framed cleanly above the bottom story card!
-    const lookTarget = new Vector3(u, baseY + (isPhone ? 0.04 : 0.09), v);
-    const losTarget = new Vector3(u, baseY + 0.16, v);
+  _fallbackVantage(x, y, z, town) {
+    // An unusually dense block may have no clear sightline. Keep the
+    // elevated fallback over a navigable spot so walking away still works.
+    const pos = new Vector3(x, y, z);
+    if (this._isWalkablePoint(x, z, town)) return pos;
+    let closest = Infinity;
+    for (const tile of town.tiles) {
+      if (tile.kind !== 'road') continue;
+      const cx = tile.u + 0.5, cz = tile.v + 0.5;
+      const distance = Math.hypot(cx - x, cz - z);
+      if (distance >= closest || !this._isWalkablePoint(cx, cz, town)) continue;
+      closest = distance;
+      pos.set(cx, Math.max(y, sampleWalkSurfaceY(cx, cz, town) + 0.25), cz);
+    }
+    return pos;
+  }
 
-    const distances = isPhone ? [1.08, 0.92, 1.28, 0.78] : [0.95, 0.82, 1.15, 0.72];
-    // Prefer angles looking slightly inward from south/southwest/west/southeast toward buildings behind resident
-    const angles = [
-      Math.PI * 0.25,
-      Math.PI * 0.5,
-      0,
-      Math.PI * 0.75,
-      -Math.PI * 0.25,
-      Math.PI,
-      -Math.PI * 0.5,
-      -Math.PI * 0.75,
-      Math.PI * 0.12,
-      Math.PI * 0.38,
-      Math.PI * 0.62,
-      Math.PI * 0.88,
-    ];
+  _pickResidentVantage(u, v, town, from = this.camera.position) {
+    const baseY = this.speaker?.surfaceY ?? sampleWalkSurfaceY(u, v, town);
+    const isPhone = this.width < 640;
+    const camY = baseY + HUMAN_EYES;
+    // Frame a conversation at eye level. Leave headroom for hats and room
+    // below the gesture for the phone's dialogue sheet.
+    const lookTarget = new Vector3(u, baseY + (isPhone ? 0.195 : 0.211) * HUMAN_SCALE, v);
+    const losTarget = new Vector3(u, baseY + HUMAN_EYES, v);
+
+    // Approach along the player's existing sightline. Try nearby angles only
+    // if a building, tree, bridge rail or street lamp obstructs the conversation.
+    const distances = isPhone ? [0.27, 0.31, 0.36] : [0.217, 0.255, 0.31];
+    const bearing = Math.atan2(from.x - u, from.z - v);
+    const angles = [0, 1, -1, 2, -2, 3, -3, 4, -4, 5, -5, 6, -6, 7, -7, 8]
+      .map(step => bearing + step * Math.PI / 8);
 
     let bestPos = null;
     let bestScore = -Infinity;
@@ -1180,14 +1282,51 @@ export class TownRenderer {
         if (cx < 0.25 || cz < 0.25 || cx > GRID_SIZE - 0.25 || cz > GRID_SIZE - 0.25) continue;
 
         const cTile = town?.get(Math.floor(cx), Math.floor(cz));
+        if (!this._isWalkablePoint(cx, cz, town)) continue;
         const cSurfaceY = this._sampleActualSurfaceY(cx, cz, town);
-        const candPos = new Vector3(cx, Math.max(camY, cSurfaceY + 0.23), cz);
+        const candPos = new Vector3(cx, Math.max(camY, cSurfaceY + HUMAN_EYES - 0.016), cz);
 
         if (!this.checkLineOfSight(candPos, losTarget, null, null)) continue;
 
         let score = 0;
-        if (di === 0) score += 10;
-        if (cTile?.kind === 'road' || cTile?.kind === 'bridge') score += 25;
+        score += 38 * Math.cos(ang - bearing) - di * 5;
+        if (this.cameraMode === 'street' && !this._clearStreetPath(from, candPos, town)) score -= 32;
+        // Avoid a pole or a tree apparently growing out of the speaker's
+        // head, as well as actual occluders in front of the speaker.
+        for (const post of this.terrain3d.posts ?? []) {
+          const dx = post.x - cx, dz = post.z - cz;
+          const depth = -dx * Math.sin(ang) - dz * Math.cos(ang);
+          if (depth < -0.04 || depth > dist + 1.4) continue;
+          const side = Math.abs(dx * Math.cos(ang) - dz * Math.sin(ang));
+          if (side < 0.042 + 0.115 * depth) score -= depth < dist ? 98 : 22;
+        }
+        if (cSurfaceY - baseY > 0.08) score -= 32;
+        // Leave an open strip of sidewalk beside a portrait on a phone.
+        // A direct view into the shop behind them can fill the whole screen
+        // with the speaker, a clickable building and the bottom sheet.
+        if (isPhone) {
+          const sideSlope = 0.35 * this.width / this.height;
+          const forwardX = -Math.sin(ang), forwardZ = -Math.cos(ang);
+          let exits = 0;
+          for (const s of [-sideSlope, sideSlope]) {
+            const dx = forwardX - s * forwardZ, dz = forwardZ + s * forwardX;
+            let usable = false;
+            for (const distance of [0.55, 0.78, 1.02, 1.2]) {
+              const x = cx + dx * distance, z = cz + dz * distance;
+              if (!this._isWalkablePoint(x, z, town)) break;
+              const t = town.get(Math.floor(x), Math.floor(z));
+              if (distance < 0.78 || (t.kind !== 'road' && t.kind !== 'bridge')) continue;
+              if (this._isInsideSolidBuilding(x,z,0.16)) continue;
+              usable = true;
+              if (distance >= 1.02) break;
+            }
+            if (usable) exits++;
+          }
+          score += exits === 0 ? -64 : exits * 8;
+        }
+        if (this.terrain3d.trees.some(t =>
+          Math.hypot(t.x - u, t.z - v) + Math.hypot(t.x - cx, t.z - cz) < dist + 0.13)) score -= 75;
+        if (cTile?.kind === 'road' || cTile?.kind === 'bridge') score += 16;
         else if (cTile?.kind === 'grass' || cTile?.lot?.role === 'civic_square') score += 12;
         else if (cTile?.kind === 'water') score -= 30;
         else if (cTile?.kind === 'lot') score -= 12;
@@ -1203,13 +1342,19 @@ export class TownRenderer {
           bestPos = candPos;
         }
       }
-      if (bestPos && bestScore >= 20) break;
+      if (bestPos && bestScore >= 32) break;
     }
 
     if (!bestPos) {
-      bestPos = new Vector3(u + 0.72, camY + 0.14, v + 0.72);
+      bestPos = this._fallbackVantage(u + 0.72, camY + 0.14, v + 0.72, town);
     }
 
+    if (this.width >= 840 && this.width > this.height) {
+      // On landscape screens put the speaker opposite the conversation card.
+      const k = Math.min(0.36, this.width / this.height * 0.183);
+      lookTarget.x -= (bestPos.z - v) * k;
+      lookTarget.z += (bestPos.x - u) * k;
+    }
     return { pos: bestPos, target: lookTarget, fov: STREET_FOV };
   }
 
@@ -1356,6 +1501,7 @@ export class TownRenderer {
 
       const standTile = town?.get(Math.floor(px), Math.floor(pz));
       const adjTile = town?.get(u + Math.round(dx), v + Math.round(dz));
+      if (!this._isWalkablePoint(px, pz, town)) return;
       if (fromStreet && this._isInsideSolidBuilding(px, pz, 0.24)) return;
 
       // Sample actual ground/sidewalk/plaza/slab height at camera position so lens always clears raised surfaces
@@ -1370,10 +1516,6 @@ export class TownRenderer {
       const fwdZ = -dz;
       const rightX = -fwdZ;
       const rightZ = fwdX;
-
-      // 0. Near-foreground obstruction check: ensure no slab edge, curb lip, bench, or plinth sits within ~2 m blocking the lower frame
-      const nearObstructed = this._hasNearLowerObstruction(candPos, lookTarget, standSurfaceY);
-      const nearPenalty = nearObstructed ? 110 : 0;
 
       // 1. Check left & right building edge rays (low & mid height) so neighbors don't clip the target facade
       let edgePenalty = 0;
@@ -1431,9 +1573,12 @@ export class TownRenderer {
       }
 
       // 3. Tree / foliage occlusion check when focusing from Street View (terrain pines/leaves + lot pines/leaves)
-      const treePenalty = fromStreet
-        ? this._computeTreeOcclusionPenalty(candPos, dist, fwdX, fwdZ, rightX, rightZ, halfHFovTan)
-        : 0;
+      const treePenalty = this._computeTreeOcclusionPenalty(candPos, dist, fwdX, fwdZ, rightX, rightZ, halfHFovTan);
+      for (const post of this.terrain3d.posts) {
+        const ahead = (post.x - px) * fwdX + (post.z - pz) * fwdZ;
+        const side = Math.abs((post.x - px) * rightX + (post.z - pz) * rightZ);
+        if (ahead > -0.1 && ahead < dist && side < 0.22) fgPenalty += 145;
+      }
 
       // 4. Avoid foreground plaza statues/fountains or dense woods sitting right on the sightline to the door
       let midPenalty = 0;
@@ -1463,7 +1608,8 @@ export class TownRenderer {
         ? Math.abs(dist - idealDist) * 14 + (dist < idealDist * 0.85 ? (idealDist * 0.85 - dist) * 45 : 0)
         : ringPenalty;
 
-      let score = facadePref - distPenalty - nearPenalty - edgePenalty - fgPenalty - treePenalty - midPenalty;
+      let score = facadePref - distPenalty - edgePenalty - fgPenalty - treePenalty - midPenalty;
+      let stayBonus = 0;
 
       if (adjTile && (adjTile.kind === 'road' || adjTile.kind === 'bridge')) score += 32;
       else if (adjTile && (adjTile.kind === 'grass' || adjTile.lot?.role === 'civic_square')) score += 18;
@@ -1479,19 +1625,22 @@ export class TownRenderer {
       if (fromStreet && currentPos) {
         const moveDist = Math.hypot(px - currentPos.x, pz - currentPos.z);
         score -= Math.min(10, moveDist * 1.2);
+        if (!this._clearStreetPath(currentPos, candPos, town)) score -= 45;
         if (
           isCurrentPos &&
-          !nearObstructed &&
           edgePenalty === 0 &&
           fgPenalty < 15 &&
           treePenalty < 15 &&
           dist >= minAllowedDist &&
           dist <= idealDist * 1.55
         ) {
-          score += 20;
+          stayBonus = 20;
         }
       }
 
+      // Only cast the nine short clearance rays if this view could still win.
+      if (score + stayBonus <= bestScore) return;
+      score += this._hasNearLowerObstruction(candPos, lookTarget, standSurfaceY) ? -110 : stayBonus;
       if (score > bestScore) {
         bestScore = score;
         bestPos = candPos;
@@ -1555,10 +1704,14 @@ export class TownRenderer {
 
     // Elevated fallback if tightly surrounded
     if (!bestPos) {
-      bestPos = new Vector3(cx - 1.5, baseY + 0.95, cz + 1.5);
+      bestPos = this._fallbackVantage(cx - 1.5, baseY + 0.95, cz + 1.5, town);
     }
 
-    return { pos: bestPos, target: lookTarget, fov: bldgFov };
+    // Fill the frame with small shopfronts while leaving their curb and
+    // roof visible. Tall civic buildings still need the full vertical field.
+    const storefront = !isPortrait && tile?.lot?.role === 'commercial' && heightY <= 1.2;
+    const fov = storefront ? (fromStreet ? 40 : 37) : bldgFov;
+    return { pos: bestPos, target: lookTarget, fov };
   }
 
   /**
@@ -1600,10 +1753,11 @@ export class TownRenderer {
     this.clearStreetKeys();
 
     const town = cfg.town || this.lastTown;
-    const vantage =
-      cfg.kind === 'resident'
-        ? this._pickResidentVantage(cfg.worldU, cfg.worldV, town)
-        : this._pickBuildingVantage(cfg.u, cfg.v, town);
+    let vantage;
+    if (cfg.vehicle) vantage = tripVantage(cfg.vehicle, town, this.width / this.height);
+    else if (cfg.kind === 'resident' && cfg.resident?.status !== 'left') {
+      vantage = this._pickResidentVantage(cfg.worldU, cfg.worldV, town);
+    } else vantage = this._pickBuildingVantage(cfg.u, cfg.v, town);
 
     const startPos = this.camera.position.clone();
     const startTarget = this.flight
@@ -1617,6 +1771,7 @@ export class TownRenderer {
     this.streetRig = {
       kind: cfg.kind,
       residentId: cfg.kind === 'resident' ? cfg.id : null,
+      vehicle: cfg.vehicle || null,
       u: cfg.u,
       v: cfg.v,
       pos: vantage.pos.clone(),
@@ -1634,7 +1789,6 @@ export class TownRenderer {
       targetZoomFactor: 1,
       savedTown,
     };
-    this.streetClock = 0;
 
     if (this.reducedMotion.matches || duration <= 0) {
       this.flight = null;
@@ -1846,6 +2000,14 @@ export class TownRenderer {
       return { zoom, centerX, centerY: panY };
     }
 
+    // A long lens keeps the houses at the back of the diamond close to
+    // the size of those in front. Frame the river mouth just above the edge.
+    if (!title && !cardOpen && width >= 840 && width >= height) {
+      const zoom = Math.min(width * 0.925 / (GRID_SIZE * TILE_W), height * 0.704 / (GRID_SIZE * TILE_H));
+      const b = this._measureDioramaBounds(zoom, 0, 0, yaw);
+      return { zoom, centerX, centerY: Math.min(15, (height - 24 - b.maxY) * 0.68) };
+    }
+
     const centerY = title
       ? height * 0.03
       : sheet
@@ -2032,17 +2194,34 @@ export class TownRenderer {
       this.stageEl?.clientHeight ||
       this.canvas.clientHeight ||
       this.canvas.getBoundingClientRect().height;
+    if (w <= 0 || h <= 0) return;
     const nextDpr = Math.min(window.devicePixelRatio || 1, 2);
-    if (
-      w > 0 &&
-      h > 0 &&
-      (Math.abs(w - this.width) >= 1 || Math.abs(h - this.height) >= 1 || nextDpr !== this.dpr)
-    ) {
-      this.resize();
+    const dx = Math.abs(w - this.width), dy = Math.abs(h - this.height);
+    if (dx < 1 && dy < 1 && nextDpr === this.dpr) {
+      this.pendingResize = null;
+      return;
     }
+    // A collapsing phone toolbar or a dragged window reports many intermediate
+    // sizes. Let CSS scale the last frame briefly instead of reallocating the
+    // entire color and depth buffers on every event. Rotate immediately.
+    if (nextDpr === this.dpr && dx < this.width * 0.12 && dy < this.height * 0.12) {
+      if (this.pendingResize?.w !== w || this.pendingResize?.h !== h) {
+        this.pendingResize = { w, h, since: performance.now() };
+      }
+      if (performance.now() - this.pendingResize.since < 140) return;
+    }
+    this.resize();
+  }
+
+  // Fractional desktop scaling makes 1x lettering look soft against the
+  // native sky. Reserve a modest pixel budget for the stationary scene.
+  _restingRatio() {
+    const native = this.width >= 640 ? Math.min(1.5, Math.sqrt(1350000 / (this.width * this.height))) : 1;
+    return Math.min(this.dpr, Math.max(this.pixelLimit, native));
   }
 
   resize() {
+    this.pendingResize = null;
     const w =
       this.stageEl?.clientWidth ||
       this.canvas.clientWidth ||
@@ -2055,8 +2234,14 @@ export class TownRenderer {
     this.width = Math.max(1, w);
     this.height = Math.max(1, h);
     if (this.glRenderer && this.camera) {
-      this.glRenderer.setPixelRatio(this.dpr);
-      this.glRenderer.setSize(this.width, this.height, false);
+      // ResizeObserver, viewport and user actions can report the same size.
+      // Resetting WebGL's drawing buffer for each one stalls the render queue.
+      const ratio = this._restingRatio();
+      if (this.glRenderer.getPixelRatio() !== ratio ||
+          this.canvas.width !== Math.floor(this.width * ratio) ||
+          this.canvas.height !== Math.floor(this.height * ratio)) {
+        this.glRenderer.setDrawingBufferSize(this.width, this.height, ratio);
+      }
       this.camera.aspect = this.width / this.height;
       this.camera.updateProjectionMatrix();
     }
@@ -2077,26 +2262,59 @@ export class TownRenderer {
 
     this.backdropCanvas.width = cw;
     this.backdropCanvas.height = ch;
+    if (this.skyCtx) {
+      this.skyCtx.canvas.width = cw;
+      // The highest street horizon is 88%, with stars reaching 62% of that.
+      this.skyCtx.canvas.height = Math.ceil(ch * 0.56);
+    }
 
     // Seamless horizontally periodic panorama wide enough for natural 360° parallax on both desktop & portrait phone
     this.valleyPanoWidth = Math.max(Math.round(this.width * 1.5), Math.round(this.height * 1.6));
     this.backdropTopPad = Math.round(this.height * 0.52);
-    this.valleyCache.width = Math.max(1, Math.round(this.valleyPanoWidth * this.dpr));
-    this.valleyCache.height = Math.max(1, Math.round((this.height + this.backdropTopPad) * this.dpr));
-    const cacheCtx = this.valleyCache.getContext('2d');
-    cacheCtx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-    paintValley(cacheCtx, this.valleyPanoWidth, this.height, {
-      topPad: this.backdropTopPad,
-      includeCorners: false,
-    });
+    const panoKey = [this.valleyPanoWidth, this.height, this.dpr].join('/');
+    if (!art.valley && this.panoKey !== panoKey) {
+      this.panoKey = panoKey;
+      this.valleyCache.width = Math.max(1, Math.round(this.valleyPanoWidth * this.dpr));
+      this.valleyCache.height = Math.max(1, Math.round((this.height + this.backdropTopPad) * this.dpr));
+      // Rasterize the many small fir branches once into a CPU bitmap.
+      // Replaying their paths on the WebGL queue stalls a phone rotation.
+      const cacheCtx = this.valleyCache.getContext('2d', { willReadFrequently: true });
+      cacheCtx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+      paintValley(cacheCtx, this.valleyPanoWidth, this.height, {
+        topPad: this.backdropTopPad,
+        includeCorners: false,
+      });
+    }
 
     // Anchored lakeshore foreground fir framing for overview (fades out on Street View swoop)
     this.valleyCornersCache.width = cw;
     this.valleyCornersCache.height = ch;
-    const cornerCtx = this.valleyCornersCache.getContext('2d');
+    const cornerCtx = this.valleyCornersCache.getContext('2d', { willReadFrequently: true });
     cornerCtx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     cornerCtx.clearRect(0, 0, this.width, this.height);
     paintValleyCorners(cornerCtx, this.width, this.height);
+  }
+
+  _drawSky(time, t, curHorizonY, shiftX, tileW, dusk, darkSky) {
+    const { skyCtx: ctx, width: w, height: h } = this;
+    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    drawBirds(ctx, w, h, time, {
+      yOffset: (curHorizonY - h * VALLEY_HORIZON_RATIO) * 0.45,
+      xShift: shiftX,
+      wrapW: tileW,
+      alpha: (1 - t * 0.35) * (1 - dusk * 0.8),
+    });
+    if (dusk > 0.01) {
+      const starCount = darkSky ? 140 : 80;
+      const starSkyH = Math.max(24, curHorizonY * (darkSky ? 0.62 : 0.46));
+      for (let i = 0; i < starCount; i++) {
+        const a = Math.min(1, dusk * (darkSky ? 0.85 : 0.62) + 0.25 * Math.cos(time + i));
+        if (a <= 0.05) continue;
+        ctx.fillStyle = `rgba(255,249,200,${a.toFixed(2)})`;
+        ctx.fillRect(hash2(i, 1) * w, hash2(i, 2) * starSkyH, 1.5, 1.5);
+      }
+    }
   }
 
   _drawBackdrop(dusk, hazeFactor, darkSky) {
@@ -2133,7 +2351,6 @@ export class TownRenderer {
 
     const yawFrac = ((((camHeading - BASE_BACKDROP_HEADING) / (Math.PI * 2)) % 1) + 1) % 1;
     const curHorizonY = baseHorizonY + (streetHorizonY - baseHorizonY) * t;
-    const birdTick = this.reducedMotion.matches ? 0 : Math.floor(this.clock * 8);
     const drawKey = [
       this._backdropCacheKey,
       Math.round(t * 200),
@@ -2145,10 +2362,7 @@ export class TownRenderer {
       Math.round(dusk * 40),
       Math.round(hazeFactor * 20),
       darkSky ? 1 : 0,
-      birdTick,
     ].join('|');
-    if (drawKey === this._lastBackdropDrawKey) return;
-    this._lastBackdropDrawKey = drawKey;
 
     const bgScale = 1 + 0.18 * t;
     const tileW = this.valleyPanoWidth * bgScale;
@@ -2158,42 +2372,45 @@ export class TownRenderer {
     // Seamless horizontally wrapped panorama offset driven by true camera heading
     const shiftX = (((yawFrac * tileW) % tileW) + tileW) % tileW;
 
+    // Animate just the transparent sky layer. Repainting a scaled panoramic
+    // valley and the island shadow at every wingbeat is expensive on phones.
+    const time = this.reducedMotion.matches ? 0 : this.clock;
+    const tick = Math.floor(time * 12);
+    const moved = drawKey !== this._lastBackdropDrawKey;
+    if (this.skyCtx && (moved || tick !== this._lastSkyTick)) {
+      this._lastSkyTick = tick;
+      this._drawSky(time, t, curHorizonY, shiftX, tileW, dusk, darkSky);
+    }
+    if (!moved) return;
+    this._lastBackdropDrawKey = drawKey;
+
     ctx.save();
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-    for (let x = shiftX - tileW; x < w; x += tileW) {
+    const painted = drawPanorama(ctx,w,h,curHorizonY,yawFrac,t,dusk);
+    if (!painted) for (let x = shiftX - tileW; x < w; x += tileW) {
       if (x + tileW <= 0) continue;
-      ctx.drawImage(this.valleyCache, x, drawY, tileW, drawH);
+      const left = Math.round(x * this.dpr) / this.dpr;
+      const right = Math.round((x + tileW) * this.dpr) / this.dpr;
+      ctx.drawImage(this.valleyCache, left, drawY, right - left, drawH);
     }
-
-    // Subtle drifting birds across the sky (move naturally with yaw parallax)
-    drawBirds(ctx, w, h, this.reducedMotion.matches ? 0 : this.clock, {
-      yOffset: (curHorizonY - baseHorizonY) * 0.45,
-      xShift: shiftX,
-      wrapW: tileW,
-      alpha: 1 - t * 0.35,
-    });
 
     // Anchored lakeshore foreground fir framing in overview, smoothly fading out on Street View swoop
     const cornerAlpha = Math.max(0, 1 - t * 1.45);
     if (cornerAlpha > 0.01 && this.valleyCornersCache.width) {
       ctx.save();
       ctx.globalAlpha = cornerAlpha;
-      ctx.drawImage(this.valleyCornersCache, 0, 0, w, h);
+      ctx.drawImage(this.valleyCornersCache, 0, h * 0.067, w, h);
       ctx.restore();
     }
 
     // Dusk wash & stars on the painted sky backdrop
-    if (dusk > 0.01) {
-      ctx.fillStyle = `rgba(38, 28, 78, ${(dusk * 0.72).toFixed(3)})`;
+    if (!painted && dusk > 0.01) {
+      const evening = ctx.createLinearGradient(0,0,0,Math.max(1,curHorizonY));
+      evening.addColorStop(0, `rgba(35,43,123,${dusk*0.9})`);
+      evening.addColorStop(0.54, `rgba(158,51,119,${dusk*0.32})`);
+      evening.addColorStop(1, `rgba(27,24,69,${dusk*0.8})`);
+      ctx.fillStyle = evening;
       ctx.fillRect(0, 0, w, h);
-      const starCount = darkSky ? 140 : 80;
-      const starSkyH = Math.max(24, curHorizonY * (darkSky ? 0.62 : 0.46));
-      for (let i = 0; i < starCount; i++) {
-        const a = Math.min(1, dusk * (darkSky ? 0.85 : 0.62) + 0.25 * Math.cos(this.clock + i));
-        if (a <= 0.05) continue;
-        ctx.fillStyle = `rgba(255,249,200,${a.toFixed(2)})`;
-        ctx.fillRect(hash2(i, 1) * w, hash2(i, 2) * starSkyH, 1.5, 1.5);
-      }
     }
     if (hazeFactor > 0.25) {
       ctx.fillStyle = `rgba(148, 134, 108, ${Math.min(0.2, (hazeFactor - 0.22) * 0.24).toFixed(3)})`;
@@ -2215,17 +2432,15 @@ export class TownRenderer {
         const cy = (c0.y + c1.y + c2.y + c3.y) * 0.25;
         const pts = [c0, c1, c2, c3];
         const dropPx = Math.max(8, Math.min(34, 22 * this.zoom));
-        const layers = [
-          { scale: 1.09, dy: dropPx * 1.35, alpha: 0.13 },
-          { scale: 1.04, dy: dropPx * 0.9, alpha: 0.2 },
-          { scale: 0.99, dy: dropPx * 0.45, alpha: 0.28 },
-        ];
-        for (const layer of layers) {
-          ctx.fillStyle = `rgba(8, 46, 62, ${(layer.alpha * shadowFade).toFixed(3)})`;
+        for (let ring=7; ring>=0; ring--) {
+          const scale = 0.998 + ring * 0.013;
+          const offset = dropPx * (0.32 + ring * 0.115);
+          const opacity = 0.19 * (1-ring/8);
+          ctx.fillStyle = `rgba(8, 40, 50, ${(opacity * shadowFade).toFixed(3)})`;
           ctx.beginPath();
           for (let i = 0; i < 4; i++) {
-            const px = cx + (pts[i].x - cx) * layer.scale;
-            const py = cy + (pts[i].y - cy) * layer.scale + layer.dy;
+            const px = cx + (pts[i].x - cx) * scale;
+            const py = cy + (pts[i].y - cy) * scale + offset;
             if (i === 0) ctx.moveTo(px, py);
             else ctx.lineTo(px, py);
           }
@@ -2364,40 +2579,36 @@ export class TownRenderer {
   }
 
   hitTestResidentWalker(sx, sy, radius = WALKER_HIT_MOUSE_PX) {
-    if (this.title || (this.cameraMode !== 'town' && this.cameraMode !== 'street') || this.activeResidentIds.size === 0) {
+    const result = this.hitTestTownAgent(sx, sy, radius);
+    return result?.vehicle ? null : result;
+  }
+
+  hitTestTownAgent(sx, sy, radius = WALKER_HIT_MOUSE_PX) {
+    if (this.title || (this.cameraMode !== 'town' && this.cameraMode !== 'street')) {
       return null;
     }
-    const isStreet = this.cameraMode === 'street';
     let best = null;
     let bestScore = Infinity;
     for (const id of this.activeResidentIds) {
       const p = this.residentScreenPos.get(id);
       if (!p || p.behind) continue;
-      if (isStreet) {
-        const bodyH = Math.max(14, p.gy - p.topY);
-        const halfW = Math.max(radius, bodyH * 0.42);
-        const padY = Math.max(12, radius * 0.45);
-        const clampedY = Math.max(p.topY - padY, Math.min(p.gy + padY, sy));
-        const dx = Math.abs(sx - p.x);
-        const dy = Math.abs(sy - clampedY);
-        if (dx <= halfW && dy <= padY) {
-          const score = Math.hypot(dx, dy);
-          if (score < bestScore) {
-            bestScore = score;
-            best = p;
-          }
-        }
-      } else {
-        const dBody = Math.hypot(sx - p.x, sy - p.y);
-        const dFoot = Math.hypot(sx - p.gx, sy - p.gy);
-        const d = dBody < dFoot ? dBody : dFoot;
-        if (d <= radius && d < bestScore) {
-          bestScore = d;
-          best = p;
-        }
+      const d = Math.min(Math.hypot(sx - p.x, sy - p.y), Math.hypot(sx - p.gx, sy - p.gy));
+      if (d <= radius && d < bestScore) {
+        bestScore = d;
+        best = p;
       }
     }
-    return best;
+    // Test actual bodies before the forgiving radius around a name tag.
+    // Otherwise the tag can steal a click on a car in the next lane.
+    if (this.cameraMode !== 'town' || !this.camera) return best;
+    _ndc.set(sx * 2 / this.width - 1, 1 - sy * 2 / this.height);
+    _raycaster.setFromCamera(_ndc, this.camera);
+    const hit = this._pickAgent(_raycaster.ray, Infinity, 'mouse', true);
+    if (!hit) return best;
+    _raycaster.near = this.camera.near;
+    _raycaster.far = this.camera.far;
+    const obstacle = _raycaster.intersectObjects(this.buildings3d.buildingMeshes, false)[0];
+    return obstacle ? (this._pickAgent(_raycaster.ray, obstacle.distance, 'mouse', true) || best) : hit;
   }
 
   getResidentScreenPos(id) {
@@ -2414,8 +2625,8 @@ export class TownRenderer {
       const w = walkers[i];
       const baseY = sampleWalkSurfaceY(w.u, w.v, town);
       const gPt = this._projectRaw(w.u, baseY + 0.01, w.v);
-      const cPt = this._projectRaw(w.u, baseY + 0.16, w.v);
-      const tPt = this._projectRaw(w.u, baseY + 0.34, w.v);
+      const cPt = this._projectRaw(w.u, baseY + HUMAN_HEIGHT / 2, w.v);
+      const tPt = this._projectRaw(w.u, baseY + HUMAN_HEIGHT + 0.012, w.v);
       const hasNews = Boolean(this.hasResidentNews(w.id));
       let rec = this.residentScreenPos.get(w.id);
       if (!rec) {
@@ -2481,6 +2692,8 @@ export class TownRenderer {
 
   _pickTileAtScreen(sx, sy) {
     if (!this.camera) return null;
+    _raycaster.near = this.camera.near;
+    _raycaster.far = this.camera.far;
     _ndc.set((sx / this.width) * 2 - 1, -(sy / this.height) * 2 + 1);
     _raycaster.setFromCamera(_ndc, this.camera);
 
@@ -2500,6 +2713,9 @@ export class TownRenderer {
       const u = Math.floor(_hitPt.x);
       const v = Math.floor(_hitPt.z);
       if (u >= 0 && v >= 0 && u < GRID_SIZE && v < GRID_SIZE) {
+        if (isRoadTile(u, v, this.lastTown)) {
+          return { u, v, road: true, vehicle: nearestTraffic(this.lastTown, this.lastAgents?.vehicles, _hitPt.x, _hitPt.z) };
+        }
         return { u, v };
       }
     }
@@ -2531,7 +2747,7 @@ export class TownRenderer {
       this.pinchPrevCenter = { x: (pts[0].x + pts[1].x) / 2, y: (pts[0].y + pts[1].y) / 2 };
     };
 
-    window.addEventListener('resize', () => this.resize());
+    window.addEventListener('resize', () => this._syncLayoutSize());
     if (window.visualViewport) {
       window.visualViewport.addEventListener('resize', () => this._syncLayoutSize());
     }
@@ -2598,6 +2814,11 @@ export class TownRenderer {
         if (!pinId && !residentPinId) {
           this.cameraTarget = null;
         }
+        const rect = this.canvas.getBoundingClientRect();
+        const radius = e.pointerType === 'mouse' ? WALKER_HIT_MOUSE_PX : WALKER_HIT_TOUCH_PX;
+        const hitRadius = Math.min(radius, Math.max(10, Math.round(TILE_W * 0.44 * this.zoom)));
+        const agent = pinId || residentPinId ? null
+          : this.hitTestTownAgent(e.clientX - rect.left, e.clientY - rect.top, hitRadius);
         this.dragStart = {
           x: e.clientX,
           y: e.clientY,
@@ -2605,6 +2826,8 @@ export class TownRenderer {
           panY: this.panY,
           pinId,
           residentPinId,
+          walkerId: agent?.id,
+          vehicle: agent?.vehicle,
         };
       } else {
         this.cameraTarget = null;
@@ -2627,7 +2850,7 @@ export class TownRenderer {
       if (!this.pointers.has(e.pointerId)) {
         if (e.pointerType === 'mouse' && !this.title) {
           const rect = this.canvas.getBoundingClientRect();
-          const hit = Boolean(this.hitTestResidentWalker(e.clientX - rect.left, e.clientY - rect.top, WALKER_HIT_MOUSE_PX));
+          const hit = Boolean(this.hitTestTownAgent(e.clientX - rect.left, e.clientY - rect.top, WALKER_HIT_MOUSE_PX));
           if (hit !== this.hoveringWalker) {
             this.hoveringWalker = hit;
             this.canvas.style.cursor = hit ? 'pointer' : '';
@@ -2721,6 +2944,8 @@ export class TownRenderer {
         !wasOrbit;
       const tappedPinId = this.dragStart?.pinId || null;
       const tappedResidentPinId = this.dragStart?.residentPinId || null;
+      const walkerId = this.dragStart?.walkerId;
+      const vehicle = this.dragStart?.vehicle;
       this.pointers.delete(e.pointerId);
 
       if (this.pointers.size === 0) {
@@ -2762,17 +2987,21 @@ export class TownRenderer {
         const rect = this.canvas.getBoundingClientRect();
         const sx = e.clientX - rect.left;
         const sy = e.clientY - rect.top;
-        const baseRadius = e.pointerType === 'touch' || e.pointerType === 'pen' ? WALKER_HIT_TOUCH_PX : WALKER_HIT_MOUSE_PX;
-        const hitRadius = Math.min(baseRadius, Math.max(10, Math.round(TILE_W * 0.44 * this.zoom)));
-        const hitWalker = this.hitTestResidentWalker(sx, sy, hitRadius);
-        if (hitWalker) {
+        if (walkerId) {
           swallowGhostClick(tapX, tapY);
           this.selectedTile = null;
-          this.onTapWalker(hitWalker.id, e.clientX, e.clientY);
+          this.onTapWalker(walkerId, e.clientX, e.clientY);
           return;
         }
-        const hitTile = this._pickTileAtScreen(sx, sy);
-        if (hitTile) {
+        // Retain the exact vehicle from pointer-down, even if it has moved
+        // by the time a thumb lifts. Empty road space uses the nearest trip.
+        const hitTile = vehicle ? { u: Math.floor(vehicle.u), v: Math.floor(vehicle.v), vehicle }
+          : this._pickTileAtScreen(sx, sy);
+        if (hitTile?.vehicle || hitTile?.road) {
+          swallowGhostClick(tapX, tapY);
+          this.selectedTile = null;
+          this.onTapTile(hitTile.u, hitTile.v, tapX, tapY, hitTile.vehicle);
+        } else if (hitTile) {
           swallowGhostClick(tapX, tapY);
           this.selectedTile = { u: hitTile.u, v: hitTile.v };
           this.onTapTile(hitTile.u, hitTile.v, e.clientX, e.clientY);
@@ -2804,6 +3033,7 @@ export class TownRenderer {
 
   render(town, agents, state, dt) {
     const stepDt = Math.min(dt, 0.08);
+    const cameraDt = Math.min(dt, 0.24);
     this.clock += stepDt;
     const nowPerf = performance.now();
     if (this._fpsWindowStart === 0) {
@@ -2816,15 +3046,55 @@ export class TownRenderer {
       this.measuredFps = (this._fpsWindowFrames * 1000) / fpsElapsed;
       this._fpsWindowStart = nowPerf;
       this._fpsWindowFrames = 0;
+      // Keep text, the painted sky and input coordinates at native resolution.
+      // Reduce only WebGL supersampling if it consistently misses frame deadlines.
+      if (!document.hidden && !this.wasMoving && !this.flight && this.glRenderer && this.dpr > 1) {
+        this.slowWindows = this.measuredFps < 23 ? this.slowWindows + 1 : 0;
+        this.fastWindows = this.measuredFps > 44 ? this.fastWindows + 1 : 0;
+        if (this.slowWindows >= 2 || this.fastWindows >= 3) {
+          this.pixelLimit = Math.min(2, Math.max(1, this.pixelLimit + (this.slowWindows ? -0.5 : 0.5)));
+          this.slowWindows = this.fastWindows = 0;
+          const ratio = this._restingRatio();
+          if (ratio !== this.glRenderer.getPixelRatio()) this.glRenderer.setPixelRatio(ratio);
+        }
+      }
     }
 
     this.lastAgents = agents;
     this.lastTown = town;
 
+    // Track the live trip during the descent as well as at street level.
+    const following = this.streetRig?.vehicle;
+    let tracking = false;
+    if (following && this.flight?.dir !== 'out') {
+      const rig = this.streetRig;
+      const trips = following.kind === 'deliveryBot' ? agents.deliveryBots : agents.vehicles;
+      if (!trips?.includes(following) || (following.visible === false && !this.flight)) {
+        this.onStreetNavigate?.();
+      } else {
+        const { pos, target, fov } = tripVantage(following, town, this.width / this.height, rig.pos, cameraDt);
+        rig.fov = fov;
+        tracking = pos.distanceToSquared(rig.pos) > 1e-8;
+        rig.pos.copy(pos);
+        rig.basePos.copy(pos);
+        rig.baseTarget.copy(target);
+        const { yaw, pitch } = this._dirToYawPitch(pos, target);
+        rig.yaw = rig.targetYaw = yaw;
+        rig.pitch = rig.targetPitch = pitch;
+        if (this.flight) {
+          this.flight.endPos.copy(pos);
+          this.flight.endTarget.copy(target);
+          this.flight.endFov = fov;
+        }
+      }
+    }
+
     // 1. Update camera rig (flight / street / town) & continuous swoopT (0 = bird's-eye, 1 = street)
     if (this.flight) {
       const fl = this.flight;
-      fl.elapsed += stepDt;
+      // A slow frame before a tap must not consume the entire flight.
+      // Keep the takeoff and approach visible even after a long stall.
+      fl.elapsed += Math.max(0, Math.min(dt, fl.duration * 0.45));
       const rawT = Math.min(1, fl.elapsed / Math.max(0.001, fl.duration));
       const e = easeInOutCubic(rawT);
       this.swoopT = fl.dir === 'in' ? e : 1 - e;
@@ -2865,7 +3135,6 @@ export class TownRenderer {
       }
     } else if (this.cameraMode === 'street' && this.streetRig && this.camera) {
       this.swoopT = 1;
-      this.streetClock += stepDt;
       const rig = this.streetRig;
       const k = 1 - Math.exp(-stepDt * 10);
       const lookK = 1 - Math.exp(-stepDt * 22);
@@ -2902,7 +3171,7 @@ export class TownRenderer {
           if (this._isWalkablePoint(rig.pos.x, nextZ, town)) {
             rig.pos.z = nextZ;
           }
-          const eyeY = this._sampleActualSurfaceY(rig.pos.x, rig.pos.z, town) + (this.width < 640 ? 0.25 : 0.24);
+          const eyeY = this._sampleActualSurfaceY(rig.pos.x, rig.pos.z, town) + HUMAN_EYES;
           rig.pos.y += (eyeY - rig.pos.y) * Math.min(1, stepDt * 12);
           rig.basePos.copy(rig.pos);
         }
@@ -2911,10 +3180,14 @@ export class TownRenderer {
       // Smooth walk glide or building/resident focus glide
       if (rig.glide) {
         const gl = rig.glide;
-        gl.elapsed += stepDt;
+        gl.elapsed += cameraDt;
         const rawT = Math.min(1, gl.elapsed / Math.max(0.001, gl.duration));
         const e = gl.kind === 'walk' ? easeOutCubic(rawT) : easeInOutCubic(rawT);
         rig.pos.lerpVectors(gl.startPos, gl.endPos, e);
+        if (gl.kind === 'walk') {
+          const surface = this._sampleActualSurfaceY(rig.pos.x, rig.pos.z, town);
+          rig.pos.y = Math.max(rig.pos.y, surface + HUMAN_EYES);
+        }
         if (gl.lockLook) {
           rig.yaw = gl.startYaw + (gl.endYaw - gl.startYaw) * e;
           rig.pitch = gl.startPitch + (gl.endPitch - gl.startPitch) * e;
@@ -2939,33 +3212,6 @@ export class TownRenderer {
           rig.glide = null;
         }
         this._applyStreetCameraNow();
-      } else if (!rig.freeRoam) {
-        // Attached vantage mode: gently track walking resident until player drags to look or moves
-        if (rig.kind === 'resident' && rig.residentId) {
-          const wPos = this.characters3d?.getResidentWorldPos(rig.residentId);
-          if (wPos) {
-            const isPhone = this.width < 640;
-            rig.curTarget.x += (wPos.x - rig.curTarget.x) * k;
-            rig.curTarget.z += (wPos.z - rig.curTarget.z) * k;
-            rig.curTarget.y += (wPos.y + (isPhone ? 0.04 : 0.09) - rig.curTarget.y) * k;
-          }
-        }
-        _v3b.subVectors(rig.basePos, rig.baseTarget);
-        _v3b.multiplyScalar(1 / rig.zoomFactor);
-        _v3c.copy(rig.curTarget).add(_v3b);
-        rig.pos.copy(_v3c);
-        const synced = this._dirToYawPitch(rig.pos, rig.curTarget);
-        rig.yaw = synced.yaw;
-        rig.targetYaw = synced.yaw;
-        rig.pitch = synced.pitch;
-        rig.targetPitch = synced.pitch;
-        this.camera.position.copy(rig.pos);
-        if (Math.abs(this.camera.fov - rig.fov) > 0.01) {
-          this.camera.fov = rig.fov;
-          this.camera.updateProjectionMatrix();
-        }
-        this.camera.lookAt(rig.curTarget);
-        this.camera.updateMatrixWorld();
       } else {
         // Free-roam look & zoom
         rig.yaw += (rig.targetYaw - rig.yaw) * lookK;
@@ -2985,7 +3231,7 @@ export class TownRenderer {
       // Smooth yaw rotation animation (#rotateView, Q/E, #fitView)
       if (this.yawAnim) {
         const ya = this.yawAnim;
-        ya.elapsed += stepDt;
+        ya.elapsed += cameraDt;
         const rawT = Math.min(1, ya.elapsed / Math.max(0.001, ya.duration));
         const e = easeOutCubic(rawT);
         const nextYaw = ya.startYaw + (ya.endYaw - ya.startYaw) * e;
@@ -3009,7 +3255,7 @@ export class TownRenderer {
       }
       // Town bird's-eye camera smoothing
       if (this.cameraTarget) {
-        const k = 1 - Math.exp(-stepDt * 15);
+        const k = 1 - Math.exp(-cameraDt * 18);
         for (const key of ['zoom', 'panX', 'panY']) {
           this[key] += (this.cameraTarget[key] - this[key]) * k;
         }
@@ -3058,6 +3304,10 @@ export class TownRenderer {
       return;
     }
 
+    const cameraMoving = Boolean(tracking || this.flight || this.yawAnim || this.streetRig?.glide ||
+      (this.pointers.size && this.movedDuringTap));
+    if (this.scenery.motionBusy(cameraMoving)) return;
+
     // 3. Environment & day/dusk lighting
     const season = getSeason(state.month);
     const vitality = computeVitality(state);
@@ -3072,11 +3322,18 @@ export class TownRenderer {
     const lightBucket = dusk > 0.35 ? 0.6 : dusk > 0.2 ? 0.23 : 0;
 
     // Warm sunlit lighting smoothly transitioning to cozy golden-lavender dusk (never murky)
-    this.sunLight.intensity = 1.25 - dusk * 0.62;
-    this.sunLight.color.set(mixColorHex('#fff4d8', '#ffaa72', dusk));
-    this.hemiLight.intensity = 1.48 - dusk * 0.45;
-    this.hemiLight.color.set(mixColorHex('#fffaf0', '#8d86c4', dusk));
-    this.hemiLight.groundColor.set(mixColorHex('#7ca07a', '#3a455e', dusk));
+    const fog = this.scene.fog;
+    fog.near = (this._distanceForZoom(this.zoom) + 20) * (1 - this.swoopT) + 2.8;
+    fog.far = fog.near + 12 - hazeFactor * 4;
+    fog.color.set(mixColorHex('#ffdeac', '#776998', dusk * 1.28));
+    this.sunLight.intensity = 3.52 - dusk * 2.47;
+    this.sunLight.color.set(mixColorHex('#ffe8c0', '#ff9f51', dusk * 1.4));
+    this.fillLight.intensity = 0.76 - dusk * 0.35;
+    this.fillLight.color.set(mixColorHex('#ffdaad', '#ffab88', dusk));
+    this.hemiLight.intensity = 1.35 - dusk * 0.36;
+    this.hemiLight.color.set(mixColorHex('#d5ecff', '#839de4', dusk * 1.22));
+    this.hemiLight.groundColor.set(mixColorHex('#e7ba98', '#876486', dusk));
+    this.streetLighting.update(dusk);
 
     // 4. Rebuild static terrain & buildings when town state, season, flags, or dusk lighting bucket changes
     const canopy = Boolean(state.flags.streetCanopy);
@@ -3107,27 +3364,54 @@ export class TownRenderer {
       };
       this.terrain3d.rebuild(town, env);
       this.buildings3d.rebuild(town, env);
+      this.streetLighting.rebuild(town, this.terrain3d, this.buildings3d, env);
+      for (const root of [this.terrain3d.group, this.buildings3d.group]) {
+        root.traverse(mesh => {
+          if (!mesh.material?.isMeshLambertMaterial) return;
+          mesh.castShadow = !mesh.material.transparent;
+          mesh.receiveShadow = true;
+        });
+      }
+      this.sunLight.shadow.needsUpdate = true;
+      this.scenery.invalidate();
+      this.surfaceIndex = null;
     }
 
     // 5. Update per-frame animations (river & waterfall shimmer, characters, traffic, bots, boats, drones)
-    this.terrain3d.updateAnimation(this.clock, this.reducedMotion.matches);
     const inStreet = this.cameraMode === 'street';
     const inTown = this.cameraMode === 'town';
+    const overview = inTown && this.zoom < 1.1;
     const nearStreetCam =
       inStreet ||
       (this.flight?.dir === 'in' && this.flight.elapsed / Math.max(0.001, this.flight.duration) > 0.45) ||
       (this.flight?.dir === 'out' && this.flight.elapsed / Math.max(0.001, this.flight.duration) < 0.45);
+    // One frustum for all the moving batches. The simulation still runs
+    // across the whole map while the player is down on a single street.
+    const frustum = nearStreetCam ? _streetFrustum.setFromProjectionMatrix(
+      _viewProjection.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse),
+    ) : null;
+    this.terrain3d.updateAnimation(this.clock, this.reducedMotion.matches, overview, frustum);
     this.characters3d.update(agents, town, this.clock, {
+      frustum,
+      dt: stepDt,
       hideResidents: this.title,
-      streetResidentId: this.streetRig?.kind === 'resident' ? this.streetRig.residentId : null,
+      focalPoint: following,
+      speaker: this.speaker,
+      speechTime: this.reducedMotion.matches ? Infinity : this.clock - this.speechStart,
       cameraPos: this.camera.position,
       showRings: inTown,
       inStreet: nearStreetCam,
-      compactArms: inTown && this.zoom < 1.2,
+      overview,
     });
     this.traffic3d.update(agents, town, this.clock, {
-      streetViewActive: inStreet,
-      streetClock: this.streetClock,
+      dt: stepDt,
+      frustum,
+      camera: this.camera,
+      streetViewActive: nearStreetCam,
+      overview,
+      speaker: this.speaker,
+      following,
+      dusk,
       cullNearCamera: nearStreetCam,
       cameraPos: this.camera.position,
     });
@@ -3135,9 +3419,26 @@ export class TownRenderer {
     // 6. Update 3D ground highlights (town highlights + Street View walkable target ring)
     this._updateGroundEffects(town, inTown, inStreet);
 
+    // The scene moves during flights, walks and map rotation. On slower displays spend
+    // those frames on motion, then restore full detail at the destination.
+    // Only the WebGL buffer changes. HUD, horizon and input remain native.
+    if (cameraMoving && !this.wasMoving) {
+      const ratio = this.glRenderer.getPixelRatio();
+      const pixels = this.canvas.width * this.canvas.height;
+      if (this.measuredFps < 27 && pixels > 400000) {
+        this.glRenderer.setPixelRatio(Math.max(0.58, ratio * Math.sqrt(380000 / pixels)));
+        this.motionReduced = true;
+      }
+    } else if (!cameraMoving && this.wasMoving) {
+      if (this.motionReduced) this.glRenderer.setPixelRatio(this._restingRatio());
+      this.motionReduced = false;
+    }
+
+    this.wasMoving = cameraMoving;
+
     // 7. Paint 2D valley backdrop behind transparent WebGL canvas, then render 3D diorama island
     this._drawBackdrop(dusk, hazeFactor, darkSky);
-    this.glRenderer.render(this.scene, this.camera);
+    this.scenery.render(dusk, cameraMoving);
     this.lastDrawCalls = this.glRenderer.info.render.calls;
     this.lastTriangles = this.glRenderer.info.render.triangles;
 
@@ -3145,7 +3446,11 @@ export class TownRenderer {
     this._syncLayoutSize();
     this._updateResidentProjections(agents, town);
     this._updateOverlayDOM(agents, town, inTown);
+    this.projectPins(town);
+  }
 
+  projectPins(town) {
+    if (!this.camera) return;
     const projectFn = (u, v, z = 0) => {
       const p = this._projectWorld(u, v, z);
       if (p.behind) return [-9999, -9999];

@@ -1,21 +1,44 @@
 # AfterSight v2
 
-AfterSight v2 is a from-scratch, decision-driven living valley town sim about navigating the arrival of AI, robots, and post-labor abundance.
+You’re the mayor of Cedar Valley in 2026. Decide who gets to own the data centers, robots and power plants as they arrive. Your choices change local jobs, the river, the town budget and the lives of six residents. Look for decision pins and residents with news as the town grows.
 
-You are the mayor of Cedar Valley in 2026. You never drag zones or lay roads—instead, you watch the town live and respond to a stream of decisions about data centers, cooling and power, co-op compute, robot crews, schools, water, clinics, housing, and ownership. Consequences play out immediately and years later directly on the isometric valley map.
+## Explore the valley
 
-## Run, build, and test
+Tap a building or a named resident to enter Street View. When you zoom in on the town you can also pick a passerby. Drag to look around, tap the ground to walk or use WASD and the arrow keys. Use **Town**, Escape, the mouse wheel or a pinch inward to return to the map.
+
+- Visit Cedar Valley Diner at Main Street and Cross Avenue. Look through the windows and watch the lights come on at dusk. The people inside are part of the window art. You can open profiles for the people outside.
+- Tap a person to see their life in town and what they’re doing today. Look away, walk on, tap something else or close their profile to let them go.
+- From the map, tap a car to follow it or a street to follow nearby traffic. In Street View, tap a passing vehicle to see its trip. The road west leads to Millhaven. The bridge leads east to Fairview.
+- As automation arrives, watch for violet Glider cabs, sea-green Arc shuttles and coral Stride couriers. Tap a courier in Street View to see the delivery route.
+- The calendar holds while you’re in Street View. Traffic and footsteps continue at normal speed unless you paused the game.
+
+## Run, build and test
 
 ```bash
 npm install
-npm run dev        # local dev server
-npm run build      # static production build -> dist/
-npm run test:e2e   # headless Playwright playtest (desktop + phone)
+npm run dev
+npm run build
+node --test e2e/*.test.mjs
+node e2e/streetLife.mjs
+node e2e/blender.mjs
+node e2e/streetTrips.mjs
+npm run test:e2e
 ```
+
+The browser playtests start local servers for the production build in `dist/`. Rebuild after changing the game. Set `CHROME_PATH` if Chromium is outside the usual installation paths. The street playtest saves desktop and phone screenshots under `shots/street-life/` by default.
+
+## Blender models
+
+The game loads the finished models from `public/assets/models/`. You can play and build without installing Blender. See the [Blender guide](tools/blender/README.md) to edit the originals or preview them in the offline model viewer.
 
 ## Architecture
 
-- `src/sim/` — Custom simulation engine (`state.js`, `town.js`, `agents.js`, `engine.js`, `rng.js`). Seven hidden forces (`jobs`, `wealthSpread`, `trust`, `localOwnership`, `corporatePresence`, `energyWater`, `mood`), population, delayed consequence queue, permanent town-to-city milestones, and automatic lot evolution.
-- `src/data/cards.js` — Declarative decision deck (75 thematic cards with conditions, 2–3 nuanced options, immediate effects, delayed consequences, and follow-up cards).
-- `src/render/` — Procedural 2.5D isometric canvas renderer (`iso.js`, `buildings.js`, `portraits.js`, `renderer.js`) with seasonal palettes, day/dusk lighting, moving cars, pedestrians, delivery bots, smoke/steam plumes, and touch pan/pinch-zoom + tap-to-inspect.
-- `src/ui/` — Minimal responsive HUD (`hud.js`) and decision card overlay (`cardView.js`), designed for portrait phones (~390×664) and desktop.
+- `src/sim/engine.js` runs the calendar, choices, follow-ups and town evolution. `town.js` defines lots, roads and expansion stages.
+- `src/sim/agents.js` coordinates the visible population. `traffic.js` and `roads.js` route vehicles between stops. `pedestrians.js` and `sidewalks.js` route people and deliveries along sidewalks and marked crossings.
+- `src/data/` holds the decisions, residents and local dialogue. Only the six named residents keep story histories.
+- `src/render/` builds a Three.js diorama over a painted valley. Both camera views follow the same moving people and vehicles. `tripView.js` finds the nearest vehicle along connected roads and keeps the camera clear of shops while following it. When the camera settles, the renderer can reuse the scenery and its depth while updating the moving objects.
+- `src/render/storefronts3d.js` builds the shops. `facades.js` and `shopArt.js` paint their surfaces. `streetLighting.js` maps shadows, lamplight and window reflections onto the pavement.
+- `src/render/characters3d.js` chooses the detail level for each walker. `residentRig.js` animates the body and `portraits3d.js` builds the face.
+- `src/render/terrain3d.js` assembles the landscape from `valleyLife3d.js` and `river3d.js`. The day and dusk panoramas, diner window and material sheet are original ImageGen textures in `public/assets/art/`. The streets, terrain, buildings, residents and traffic all have real 3D geometry.
+- `src/render/contactLight.js` uses the depth buffer to shade corners and surface contacts in the cached view. Shadows, material maps and lights also work while the camera is moving.
+- `src/ui/` handles the town controls, pins, decision cards, meter details and Street View conversations.

@@ -76,6 +76,7 @@ body {
   background: #14495c;
 }
 
+#skyCanvas,
 #backdropCanvas {
   position: absolute;
   inset: 0;
@@ -85,6 +86,8 @@ body {
   pointer-events: none;
   z-index: 0;
 }
+
+#skyCanvas { height: 56%; }
 
 #townCanvas {
   position: relative;
@@ -329,7 +332,8 @@ body {
   pointer-events: none;
   z-index: 14;
   overflow: hidden;
-  transition: opacity 0.2s ease;
+  /* Fade on the way into Street View. Return readable and clickable with
+     the town camera, even if drawing the first frame takes a while. */
 }
 
 .resident-pin-layer.resident-pins-suppressed {
@@ -535,7 +539,6 @@ body {
   justify-content: space-between;
   gap: 8px;
   background: var(--surface);
-  backdrop-filter: blur(10px);
   border: 1px solid var(--border);
   border-radius: 999px;
   box-shadow: 0 6px 20px rgba(15, 23, 32, 0.16);
@@ -687,7 +690,6 @@ body {
   gap: 14px;
   padding: 7px 16px;
   background: #123e44f5;
-  backdrop-filter: blur(8px);
   border-radius: 999px;
   color: rgba(255, 255, 255, 0.9);
   font-size: 12px;
@@ -890,7 +892,10 @@ body {
   white-space: nowrap;
   z-index: 40;
   box-shadow: 0 3px 10px rgba(0, 0, 0, 0.28);
-  animation: hudFloat 1.5s cubic-bezier(0.2, 0.8, 0.3, 1) forwards;
+}
+
+.hud-floater.drifting {
+  animation: hudFloat 1.8s cubic-bezier(0.2, 0.8, 0.3, 1) forwards;
 }
 
 .hud-floater.pos {
@@ -918,7 +923,7 @@ body {
 
 @keyframes hudFloat {
   0% {
-    opacity: 0;
+    opacity: 1;
     transform: translate(-50%, 0px) scale(0.92);
   }
   16% {
@@ -1084,7 +1089,6 @@ body {
 
 .decision-card {
   background: var(--surface-strong);
-  backdrop-filter: blur(12px);
   border: 1px solid var(--border);
   border-top: 3px solid var(--accent);
   border-radius: var(--radius);
@@ -1378,7 +1382,6 @@ body {
 
 .meter-card {
   background: var(--surface-strong);
-  backdrop-filter: blur(12px);
   border: 1px solid var(--border);
   border-top: 3px solid #3fd09b;
   border-radius: var(--radius);
@@ -1700,7 +1703,6 @@ body {
 
 .resident-card {
   background: var(--surface-strong);
-  backdrop-filter: blur(12px);
   border: 1px solid var(--border);
   border-top: 3px solid #f0b429;
   border-radius: var(--radius);
@@ -2445,8 +2447,7 @@ body {
   padding: 0 16px 0 13px;
   border-radius: 999px;
   border: 1px solid var(--border);
-  background: rgba(255, 251, 241, 0.92);
-  backdrop-filter: blur(10px);
+  background: var(--surface);
   color: var(--ink);
   font: 700 14px/1 'DM Sans', sans-serif;
   display: inline-flex;
@@ -2471,8 +2472,7 @@ body {
   transform: translateX(-50%);
   bottom: max(16px, env(safe-area-inset-bottom));
   z-index: 2;
-  background: rgba(255, 251, 242, 0.94);
-  backdrop-filter: blur(12px);
+  background: var(--surface);
   border: 1px solid var(--border);
   box-shadow: var(--shadow);
   color: var(--ink);
@@ -2513,6 +2513,17 @@ body {
   touch-action: pan-y;
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
+}
+
+@media (min-width: 840px) and (orientation: landscape) {
+  .street-info-resident {
+    left: 5vw;
+    bottom: max(6vh, env(safe-area-inset-bottom));
+    transform: none;
+    width: min(470px, 42vw);
+    padding: 17px 21px 18px;
+    gap: 9px;
+  }
 }
 
 .street-info-resident[data-status='thriving'] {
@@ -2590,4 +2601,72 @@ body {
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
+}
+
+.street-info:empty { display: none; }
+.street-wayfinder, #streetHint {
+  position: fixed;
+  pointer-events: none;
+  color: #fffbef;
+  background: rgba(14, 52, 57, 0.92);
+  border: 1px solid #ffffff42;
+  box-shadow: 0 3px 12px #06263426;
+  font-size: 13px;
+  font-weight: 650;
+}
+.street-wayfinder {
+  top: max(16px, env(safe-area-inset-top));
+  right: max(12px, env(safe-area-inset-right));
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 14px 6px 7px;
+  border-radius: 30px;
+  max-width: calc(100vw - 132px);
+}
+#streetLocation {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#streetNeedle { flex-shrink: 0; }
+#streetHint {
+  padding: 6px 11px;
+  max-width: 230px;
+  border-radius: 10px;
+}
+.street-trip { font-weight: 650; font-size: 14px; }
+.street-trip span { margin: 0 4px; color: #198068; }
+.street-info-resident[data-status='neighbor'] { border-top-color: #398885; }
+.street-res-head { position: relative; padding-right: 42px; }
+.street-dismiss {
+  border: 0;
+  background: transparent;
+  position: absolute;
+  top: -4px;
+  right: -8px;
+  width: 44px;
+  height: 44px;
+  color: var(--ink-soft);
+  font: 400 25px/1 'DM Sans', sans-serif;
+  border-radius: 50%;
+  cursor: pointer;
+}
+.street-dismiss:hover, .street-dismiss:focus-visible { background: #234f5312; }
+.street-info-resident .resident-situation {
+  font: 540 clamp(16px, 2.2vh, 19px)/1.35 Fraunces, Georgia, serif;
+  letter-spacing: -.012em;
+  margin: 4px 0;
+  color: var(--ink);
+}
+.resident-activity {
+  color: var(--ink-soft);
+  line-height: 1.35;
+  font-size: 13px;
+  margin: 0;
+}
+.resident-activity span {
+  color: #18695d;
+  font-weight: 750;
+  margin-right: 5px;
 }
