@@ -1,6 +1,6 @@
 import './style.css';
 import { loadArt } from './render/art.js';
-import { loadModels } from './render/models.js';
+import { loadModels, modelNames, peopleNames } from './render/models.js';
 import { findWalker, neighborProfile } from './data/neighbors.js';
 import { GameEngine } from './sim/engine.js';
 import { TownRenderer } from './render/renderer.js';
@@ -18,7 +18,8 @@ import { getAmbientSummary, syncAgentCounts, syncResidentWalkers } from './sim/a
 import { getResidentAtTile, getResidentById } from './sim/residents.js';
 import { soundManager } from './audio/soundManager.js';
 
-await Promise.all([loadArt(), loadModels()]);
+await Promise.all([loadArt(), loadModels(modelNames.filter(name => !peopleNames.includes(name)))]);
+void loadModels(peopleNames);
 
 const backdropCanvas = document.getElementById('backdropCanvas');
 const canvas = document.getElementById('townCanvas');

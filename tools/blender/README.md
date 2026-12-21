@@ -40,6 +40,18 @@ The plates in `stride.blend` are parented to bones. Use Pose Mode to check the h
 
 Run `npm run build`, then `node tools/blender/preview.mjs` to bundle the game and its assets into `shots/blender/AfterSight-Blender.html`. To keep an earlier copy, pass another output path as the first argument. Test the file with `PREVIEW_FILE=shots/blender/AfterSight-Blender.html node e2e/streetLife.mjs`.
 
+## Meet the residents
+
+After packing the game, run `node tools/blender/tour.mjs` and open `shots/blender/AfterSight-People.html`. Pick a name to open a profile. Walk lets the resident continue their trip. Meet returns to that person. The tour leaves the campaign save alone. Run `node e2e/people.mjs` to check all six profiles and both controls.
+
+The Model Studio has a Walk control for the six residents and five neighbor styles. Open it with `#rosa` at the end of the file URL to start with Rosa. With Chromium and ffmpeg installed, `node tools/blender/reel.mjs` renders the six walks side by side at 30 fps.
+
+### Edit a resident
+
+`person.py` joins the face and wardrobe collections on a 19-bone skeleton. The editable Blender scene keeps each piece parented to a bone in metres. Pose it in Blender and return to rest before exporting. The export softens the weights around elbows, knees and waist, then bakes short-range shading into vertex alpha. `people.js` adds the facial expression and animates the skeleton at runtime. The walk follows distance traveled, so no animation clip needs exporting.
+
+To change a neighbor's color scheme, preserve the four base colors in `person.py`. The renderer matches those exact swatches before applying the contact shadows. The five styles are `neighbor`, `neighbor_curls`, `neighbor_bun`, `neighbor_beanie` and `neighbor_hardhat`.
+
 ## Tour the architecture
 
 After packing the game, run `node tools/blender/tour.mjs` and open `shots/blender/AfterSight-Architecture.html`. Use the arrows or the building list to visit 16 stops. Play starts traffic and Dusk starts the lighting cycle. The tour has a separate storage key and disables campaign saves. Inspect the pharmacy and the compute hall in the model studio or unlock them through town decisions.

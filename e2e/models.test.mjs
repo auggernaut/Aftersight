@@ -2,12 +2,23 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { Vector3 } from 'three';
-import { buildingNames, modelNames, readModel } from '../src/render/models.js';
+import { buildingNames, modelNames, peopleNames, readModel } from '../src/render/models.js';
 
 // Bounds are in tiles, in the order width, height and depth. This catches
 // swapping Blender's Z-up convention with the game's Y-up, or missing the
 // conversion from metres when saving a new version by hand.
 const envelopes = {
+  dale: [.064, .175, .045],
+  rosa: [.062, .178, .043],
+  tessa: [.062, .173, .053],
+  jaylen: [.064, .178, .053],
+  mei: [.062, .170, .04],
+  priya: [.064, .170, .048],
+  neighbor: [.064, .17, .038],
+  neighbor_bun: [.064, .178, .043],
+  neighbor_curls: [.064, .178, .038],
+  neighbor_beanie: [.064, .175, .041],
+  neighbor_hardhat: [.064, .176, .043],
   bungalow: [.771, .58, .888],
   victorian: [.779, .977, .855],
   craftsman: [.873, .806, .862],
@@ -58,12 +69,23 @@ for (const name of [...modelNames, 'robotaxi', 'shuttle']) {
   test(name + ' loads as a single game-scale painted mesh', async () => {
     const file = await readFile(new URL('../public/assets/models/' + name + '.glb', import.meta.url));
     const result = await readModel(file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength), name);
-    const geometry = name === 'stride' ? result.getObjectByProperty('isSkinnedMesh', true).geometry : result;
+    const human = peopleNames.includes(name);
+    const geometry = human || name === 'stride' ? result.getObjectByProperty('isSkinnedMesh', true).geometry : result;
     try {
       const { position, normal, color } = geometry.attributes;
       assert.equal(position.count, normal.count);
       assert.equal(position.count, color.count);
-      assert.ok(geometry.index.count > 0 && geometry.index.count <= 30000);
+      const limit = human ? 30000 : 10000;
+      assert.ok(geometry.index.count > 0 && geometry.index.count <= limit * 3);
+      if (human) {
+        const { skinWeight, skinIndex } = geometry.attributes;
+        assert.equal(result.getObjectByProperty('isSkinnedMesh', true).skeleton.bones.length, 19);
+        assert.ok(skinIndex.array.every(i => i < 19));
+        for (let i = 0; i < position.count; i++) {
+          const sum = skinWeight.getX(i) + skinWeight.getY(i) + skinWeight.getZ(i) + skinWeight.getW(i);
+          assert.ok(Math.abs(sum - 1) < 1e-5);
+        }
+      }
       assert.equal(geometry.index.count % 3, 0);
       assert.ok(geometry.index.array.every(i => i < position.count));
       assert.ok(position.array.every(Number.isFinite));

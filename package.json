@@ -6,7 +6,7 @@
   "private": true,
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
+    "build": "vite build && node tools/future-lab/build.mjs --production",
     "preview": "vite preview",
     "test:e2e": "node e2e/v2.cjs"
   },

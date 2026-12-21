@@ -182,8 +182,9 @@ function makeWalker(index, world, town, state, res, homeTile, carryingBot = fals
     id: res?.id || 'neighbor-' + index,
     homeTile,
     homeRoad: findNearestRoadTile(town, world, homeTile.u, homeTile.v),
-    // Match the shorter strides of the human-scale figures on ten-metre blocks.
-    speed: res ? 0.24 + (index % 3) * 0.03 : 0.18 + hash2(index, state.seed) * 0.11,
+    // Ten metres per block. Keep walking speeds distinct from a jog.
+    speed: res ? ({ dale: .14, rosa: .137, tessa: .115, jaylen: .158, mei: .119, priya: .144 }[res.id] ?? .13)
+      : .107 + hash2(index, state.seed) * .041,
     bobPhase: index * 1.3,
     goingToDest: true,
     legCount: 0,

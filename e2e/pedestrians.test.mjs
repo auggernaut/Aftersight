@@ -110,7 +110,9 @@ test('changes of work and departures affect the cast without resetting current w
   res.situation = 'Lost his job';
   syncAgentCounts(world, state, town);
   assert.ok(dale.purpose.includes('bridge'));
-  for (let i = 0; i < 1500 && dale.legCount < 2; i++) stepAgents(world, town, state, 0.08);
+  // Allow the same travel distance at Dale's walking pace, including curb waits.
+  const steps = Math.ceil(29 / dale.speed / .08);
+  for (let i = 0; i < steps && dale.legCount < 2; i++) stepAgents(world, town, state, 0.08);
   assert.equal(dale.legCount, 2);
   assert.ok(dale.purpose.includes('job board'));
   assert.equal(town.get(dale.destTile.u, dale.destTile.v).lot.role, 'civic_square');

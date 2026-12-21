@@ -1,7 +1,5 @@
 """Stride, an articulated courier. Dimensions in cm, forward is +Z."""
 from math import sin, cos, tau
-import bpy
-from mathutils import Vector
 from model import part, mesh
 from pickup import block, line, pin, surface, turned, xyz
 
@@ -177,26 +175,8 @@ def rig():
             ('Thigh'+side,'Pelvis',(s*10.5,92,0),(s*10.5,51,0)),
             ('Knee'+side,'Thigh'+side,(s*10.5,51,0),(s*10.5,10,0)),
             ('Ankle'+side,'Knee'+side,(s*10.5,10,0),(s*10.5,3,15))])
-    data = bpy.data.armatures.new('Stride')
-    armature = bpy.data.objects.new('Stride joints',data)
-    bpy.context.scene.collection.objects.link(armature)
-    bpy.context.view_layer.objects.active = armature
-    bpy.ops.object.mode_set(mode='EDIT')
-    for name,parent,start,end in bones:
-        bone = data.edit_bones.new(name)
-        bone.head, bone.tail = [Vector((x,-z,y))*.01 for x,y,z in (start,end)]
-        if parent:
-            bone.parent = data.edit_bones[parent]
-    bpy.ops.object.mode_set(mode='OBJECT')
-    bpy.context.view_layer.update()
-    for obj in bpy.context.scene.objects:
-        if obj.type != 'MESH':
-            continue
-        matrix = obj.matrix_world.copy()
-        obj.parent = armature
-        obj.parent_type = 'BONE'
-        obj.parent_bone = obj.users_collection[0].name
-        obj.matrix_world = matrix
+    from armature import attach
+    attach('Stride', bones)
 
 
 def build():

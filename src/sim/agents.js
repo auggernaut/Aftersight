@@ -279,11 +279,12 @@ export function stepAgents(world, town, state, dt, opts = {}) {
       const picket = a.kind === 'picket';
       a.phase += stepDt * a.speed * (picket ? 2.4 : 2.2) * speedMult;
       const cycle = a.phase * (picket ? 0.55 : 0.4);
+      const previousU = a.u;
       a.u = a.baseU + Math.sin(cycle) * a.patrolSpan;
       a.du = Math.sign(Math.cos(cycle));
       a.dv = 0;
       a.state = 'walking';
-      a.bobPhase = (a.u - a.baseU) * 20;
+      a.bobPhase = (a.bobPhase || 0) + Math.abs(a.u - previousU) * 20;
     } else if (a.kind === 'crewBot') {
       a.phase += stepDt * a.speed * 3.8 * speedMult;
       if (a.subRole === 'dcSolarBot') {

@@ -15,13 +15,13 @@ const buildings = [
   ['Heritage Acres', 16, 4],
 ];
 
-function streetTour(stops) {
+function streetTour(stops, people) {
   const api = window.__AS;
-  if (!api) return requestAnimationFrame(() => streetTour(stops));
+  if (!api) return requestAnimationFrame(() => streetTour(stops, people));
   const { engine, renderer, streetView } = api;
   engine.save = engine.clearSave = () => {};
   api.startNew();
-  if (!stops) Object.assign(engine.state.flags, {
+  if (!stops && !people) Object.assign(engine.state.flags, {
     shuttleCoop: true, corpRobotaxis: true, corpWarehouses: true, robotCrewsCorp: true,
     robotCrewsCoop: true, microfactoryCoop: true, coopMarket: true, coopCompute: true,
     dcApproved: true, botLibrary: true, surveillanceDrones: true, townFireBots: true,
@@ -46,7 +46,9 @@ function streetTour(stops) {
     ['Orchard pickup', 'car_human_0'],
   ];
   const trips = () => [...engine.agents.vehicles, ...engine.agents.deliveryBots];
-  if (stops) {
+  if (people) {
+    for (const w of engine.agents.residentWalkers) pick.add(new Option(w.name, w.id));
+  } else if (stops) {
     for (const [index, [title]] of stops.entries()) pick.add(new Option(title, index));
   } else {
     for (const [title, id] of fleet) {
@@ -54,6 +56,12 @@ function streetTour(stops) {
     }
   }
   function visit() {
+    if (people) {
+      engine.setSpeed(0);
+      api.openStreetResident(pick.value);
+      motion.textContent = 'Walk';
+      return;
+    }
     if (stops) {
       const [, u, v] = stops[pick.selectedIndex];
       api.openStreetBuilding(u, v);
@@ -74,6 +82,13 @@ function streetTour(stops) {
   document.getElementById('nextTrip').onclick = () => step(1);
   pick.onchange = visit;
   motion.onclick = () => {
+    if (people) {
+      if (!streetView.speaker) return visit();
+      streetView.clearFocus();
+      engine.setSpeed(1);
+      motion.textContent = 'Meet';
+      return;
+    }
     engine.setSpeed(engine.speed ? 0 : 1);
     motion.textContent = engine.speed ? 'Pause' : 'Play';
   };
@@ -85,6 +100,15 @@ function streetTour(stops) {
   };
   // Keep the controls clear of conversations and the map HUD.
   const sync = () => {
+    if (people) {
+      panel.hidden = !streetView.isOpen();
+      if (streetView.speaker && [...pick.options].some(o => o.value === streetView.speaker.id)) {
+        pick.value = streetView.speaker.id;
+      }
+      motion.textContent = streetView.speaker ? 'Walk' : 'Meet';
+      if (!streetView.speaker) engine.setSpeed(1);
+      return;
+    }
     panel.hidden = !streetView.isOpen() || streetView.kind === 'resident';
     motion.textContent = engine.speed ? 'Pause' : 'Play';
   };
@@ -92,9 +116,10 @@ function streetTour(stops) {
   requestAnimationFrame(() => requestAnimationFrame(visit));
 }
 
-for (const kind of ['Fleet', 'Architecture']) {
+for (const kind of ['Fleet', 'Architecture', 'People']) {
+  const people = kind === 'People';
   const architecture = kind === 'Architecture';
-  const item = architecture ? 'building' : 'vehicle';
+  const item = people ? 'resident' : architecture ? 'building' : 'vehicle';
   const game = original.replaceAll('aftersight_v2_save', 'aftersight_' + kind.toLowerCase() + '_demo');
   const content = `<style>
 #fleet{position:fixed;z-index:65;display:flex;align-items:center;top:max(12px, env(safe-area-inset-top));left:50%;transform:translateX(-50%);padding:3px 6px;border-radius:28px;background:#fffbee;box-shadow:0 3px 20px #19393645;white-space:nowrap}
@@ -113,7 +138,7 @@ for (const kind of ['Fleet', 'Architecture']) {
 <button id="nextTrip" aria-label="Next ${item}">›</button>
 <button id="drive">Play</button><button id="sky">Dusk</button>
 </nav>
-<script>(${streetTour.toString()})(${JSON.stringify(architecture ? buildings : null)});</script>`;
+<script>(${streetTour.toString()})(${JSON.stringify(architecture ? buildings : null)}, ${people});</script>`;
   const output = game.replace('<title>AfterSight', '<title>AfterSight ' + kind + ' Preview')
     .replace('</body>', () => content + '</body>');
   assert.ok(output.includes('id="fleetSelect"') && !output.includes('aftersight_v2_save'));

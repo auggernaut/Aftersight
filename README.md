@@ -31,6 +31,12 @@ The browser playtests start local servers for the production build in `dist/`. R
 
 The game loads the finished models from `public/assets/models/`. You can play and build without installing Blender. See the [Blender guide](tools/blender/README.md) to edit the originals or preview them in the offline model viewer.
 
+## Replay experiments
+
+The production build includes the standalone experiment at `/future-lab/`. Playing it leaves the campaign save alone.
+
+Run `node tools/replay-audit.mjs 30 240` to compare strategies over 20 game years. Add `--json` for the individual runs. The [replay notes](docs/REPLAY.md) cover what those comparisons can tell us and how to play a separate three-month power experiment.
+
 ## Architecture
 
 - `src/sim/engine.js` runs the calendar, choices, follow-ups and town evolution. `town.js` defines lots, roads and expansion stages.
@@ -38,7 +44,7 @@ The game loads the finished models from `public/assets/models/`. You can play an
 - `src/data/` holds the decisions, residents and local dialogue. Only the six named residents keep story histories.
 - `src/render/` builds a Three.js diorama over a painted valley. Both camera views follow the same moving people and vehicles. `tripView.js` finds the nearest vehicle along connected roads and keeps the camera clear of shops while following it. When the camera settles, the renderer can reuse the scenery and its depth while updating the moving objects.
 - `src/render/storefronts3d.js` builds the shops. `facades.js` and `shopArt.js` paint their surfaces. `streetLighting.js` maps shadows, lamplight and window reflections onto the pavement.
-- `src/render/characters3d.js` chooses the detail level for each walker. `residentRig.js` animates the body and `portraits3d.js` builds the face.
+- `src/render/characters3d.js` chooses the detail level for each walker. `people.js` animates 19 joints and facial expressions on the Blender models in Street View. `residentRig.js` and `portraits3d.js` provide the lighter town view and a fallback while the full models load.
 - `src/render/terrain3d.js` assembles the landscape from `valleyLife3d.js` and `river3d.js`. The day and dusk panoramas, diner window and material sheet are original ImageGen textures in `public/assets/art/`. The streets, terrain, buildings, residents and traffic all have real 3D geometry.
 - `src/render/contactLight.js` uses the depth buffer to shade corners and surface contacts in the cached view. Shadows, material maps and lights also work while the camera is moving.
 - `src/ui/` handles the town controls, pins, decision cards, meter details and Street View conversations.

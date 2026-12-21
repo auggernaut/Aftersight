@@ -23,7 +23,7 @@ try {
     await page.goto(new URL('../shots/blender/AfterSight-Model-Studio.html', import.meta.url).href);
     await page.waitForFunction(() => document.getElementById('status').hidden);
     assert.equal(await page.locator('h1').textContent(),'Stride');
-    assert.equal(await page.locator('#assets button').count(),44);
+    assert.equal(await page.locator('#assets button').count(),55);
     assert.ok(await page.evaluate(() => document.body.scrollWidth <= innerWidth));
     await capture('stride');
     await press('#walk');
@@ -41,6 +41,14 @@ try {
       await capture(id);
       if (id==='lineup' && !phone) await canvas.screenshot({path:dir+'/collection.png'});
     }
+    await press('#next');
+    assert.equal(await page.locator('h1').textContent(), 'Dale');
+    await press('#walk');
+    const pose = await canvas.screenshot();
+    await page.waitForTimeout(180);
+    assert.ok(!pose.equals(await canvas.screenshot()));
+    await press('#walk');
+    await capture('dale');
     await press('#assets button:first-child');
     await press('#home');
     assert.equal(await page.locator('#walk').textContent(),'Walk');

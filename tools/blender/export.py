@@ -25,13 +25,19 @@ PROPS = ('pickup', 'planter', 'bicycle', 'awning', 'marquee', 'cornice', 'lanter
           'service', 'repair', 'sedan', 'workbot', 'partner', 'bench', 'glider', 'arcvan', 'stride')
 BUILDINGS = ('bungalow', 'victorian', 'craftsman', 'townhall', 'schoolhouse', 'schoolwing', 'clinic', 'clinicwing', 'pharmacy',
           'barn', 'machineshop', 'railshed', 'serverhall', 'diner', 'hardware', 'bookshop', 'grocer', 'bikeshop')
-MODELS = PROPS + BUILDINGS
+PEOPLE = ('dale', 'rosa', 'tessa', 'jaylen', 'mei', 'priya', 'neighbor',
+          'neighbor_curls', 'neighbor_beanie', 'neighbor_bun', 'neighbor_hardhat')
+MODELS = PROPS + BUILDINGS + PEOPLE
 
 
 def author(name, path):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     model.part(name.title())
-    importlib.import_module(name).build()
+    if name in PEOPLE:
+        import person
+        person.build(name)
+    else:
+        importlib.import_module(name).build()
     bpy.context.view_layer.update()
     bounds = [obj.matrix_world @ Vector(corner) for obj in bpy.context.scene.objects
               if obj.type == 'MESH' for corner in obj.bound_box]
@@ -89,6 +95,10 @@ def compile_mesh(name):
 
     if architecture:
         building_bake.occlusion(verts, faces, normals, colors)
+    elif name in PEOPLE:
+        # Contact shading for seams and hair. Use short rays so movable hands
+        # don't leave a phantom shadow on a coat when the arms swing.
+        building_bake.occlusion(verts, faces, normals, colors, radius=.006, strength=.51)
     data = bpy.data.meshes.new(name)
     data.from_pydata(verts, [], faces)
     data.update()
@@ -115,6 +125,24 @@ def compile_mesh(name):
         model_obj.modifiers.new('Rig', 'ARMATURE').object = armature
         for bone, indices in joints.items():
             model_obj.vertex_groups.new(name=bone).add(indices, 1, 'REPLACE')
+        if name in PEOPLE:
+            # A coat follows the hips at its hem and the rib cage above the
+            # waist. Ease the sleeve and trouser fabric through bent joints.
+            for bone, indices in joints.items():
+                if bone == 'Spine':
+                    other, start, end, maximum = 'Pelvis', .083, .108, 1
+                elif bone.startswith('Elbow'):
+                    other, start, end, maximum = 'Shoulder' + bone[-1], .102, .090, .54
+                elif bone.startswith('Knee'):
+                    other, start, end, maximum = 'Thigh' + bone[-1], .050, .035, .6
+                else:
+                    continue
+                for i in indices:
+                    t = min(1, max(0, (end - verts[i].z) / (end - start)))
+                    if t:
+                        w = maximum * t * t * (3 - 2 * t)
+                        model_obj.vertex_groups[bone].add([i], 1 - w, 'REPLACE')
+                        model_obj.vertex_groups[other].add([i], w, 'REPLACE')
     bpy.context.view_layer.objects.active = model_obj
     bpy.context.view_layer.update()
     out = OUTPUT / (name + '.glb')

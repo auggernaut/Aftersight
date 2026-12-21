@@ -1,24 +1,9 @@
-import { Euler, Quaternion } from 'three';
-import { clone } from 'three/addons/utils/SkeletonUtils.js';
+import { instanceSkeleton } from './skeleton.js';
 
 // The GLB is rigged in Blender. One skin keeps the plates rigid and all
 // thirteen joints in one draw. The same pose drives the studio and game.
 export function newStride(prototype) {
-  const root = clone(prototype);
-  const body = root.getObjectByProperty('isSkinnedMesh', true);
-  const euler = new Euler();
-  root.updateMatrixWorld(true);
-  // Blender aligns each bone to the limb. Convert rotations in character
-  // space to this bone's local basis without guessing its rest orientation.
-  const joint = name => {
-    const bone = body.skeleton.getBoneByName(name);
-    const inverse = bone.getWorldQuaternion(new Quaternion()).invert();
-    const basis = bone.quaternion.clone().multiply(inverse);
-    const bind = inverse.invert();
-    return (pitch, turn = 0, roll = 0) => {
-      bone.quaternion.setFromEuler(euler.set(pitch, turn, roll)).premultiply(basis).multiply(bind);
-    };
-  };
+  const { root, body, joint } = instanceSkeleton(prototype);
   const pelvis = body.skeleton.getBoneByName('Pelvis');
   const spine = joint('Spine'), head = joint('Head');
   const legs = ['L', 'R'].map(side => ({

@@ -18,14 +18,14 @@ def visible_from_above(obj):
     return a*b >= .76 and b >= .1
 
 
-def occlusion(vertices, faces, normals, colors):
+def occlusion(vertices, faces, normals, colors, radius=.115, strength=.71):
     """Store ambient visibility in vertex alpha, keeping RGB swatches editable."""
     tree = BVHTree.FromPolygons(vertices, faces)
     samples = []
     for i in range(12):
-        radius = sqrt((i + .5) / 12)
+        r = sqrt((i + .5) / 12)
         angle = 2.399963 * i
-        samples.append((radius * cos(angle), radius * sin(angle), sqrt(1 - radius**2)))
+        samples.append((r * cos(angle), r * sin(angle), sqrt(1 - r**2)))
     cache = {}
     loop = 0
     for face in faces:
@@ -35,12 +35,12 @@ def occlusion(vertices, faces, normals, colors):
             if key not in cache:
                 x = n.orthogonal().normalized()
                 y = n.cross(x)
-                origin = vertices[index] + .0018 * n
+                origin = vertices[index] + min(.0018, radius * .02) * n
                 amount = 0
                 for a, b, c in samples:
-                    hit = tree.ray_cast(origin, a*x + b*y + c*n, .115)[3]
+                    hit = tree.ray_cast(origin, a*x + b*y + c*n, radius)[3]
                     if hit is not None:
-                        amount += 1 - hit / .115
-                cache[key] = 1 - .71 * amount / len(samples)
+                        amount += 1 - hit / radius
+                cache[key] = 1 - strength * amount / len(samples)
             colors[loop] = (*colors[loop][:3], cache[key])
             loop += 1

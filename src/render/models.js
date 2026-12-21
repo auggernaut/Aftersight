@@ -6,7 +6,9 @@ import { Mesh, MeshBasicMaterial, MeshLambertMaterial } from 'three';
 export const buildingNames = ['bungalow', 'craftsman', 'victorian', 'townhall', 'schoolhouse', 'schoolwing',
   'clinic', 'clinicwing', 'pharmacy', 'machineshop', 'railshed', 'barn', 'serverhall',
   'bookshop', 'bikeshop', 'grocer', 'hardware', 'diner'];
-export const modelNames = [...buildingNames, 'awning', 'bicycle', 'cornice', 'lantern', 'freight', 'marquee', 'pickup', 'planter',
+export const peopleNames = ['dale', 'rosa', 'tessa', 'jaylen', 'mei', 'priya', 'neighbor',
+  'neighbor_curls', 'neighbor_beanie', 'neighbor_bun', 'neighbor_hardhat'];
+export const modelNames = [...peopleNames, ...buildingNames, 'awning', 'bicycle', 'cornice', 'lantern', 'freight', 'marquee', 'pickup', 'planter',
   'glider', 'arcvan', 'stride', 'hauler', 'cooperative', 'courier', 'parcel', 'scout', 'kestrel', 'service', 'repair',
   'sedan', 'workbot', 'partner', 'bench'];
 export const models = {};
@@ -16,14 +18,17 @@ const neon = new MeshBasicMaterial({ vertexColors: true });
 
 export async function readModel(bytes, name) {
   const { scene } = await loader.parseAsync(bytes, '');
-  const rigged = name === 'stride';
+  const rigged = name === 'stride' || peopleNames.includes(name);
   const model = rigged ? scene.getObjectByProperty('isSkinnedMesh', true) : scene.children[0];
   const geometry = model?.geometry;
   if (scene.children.length !== 1 || !model?.isMesh || !geometry.index ||
       !geometry.hasAttribute('color') || !geometry.hasAttribute('normal')) {
     throw new Error('Expected a single indexed, vertex-painted Blender mesh');
   }
-  if (rigged) return scene;
+  if (rigged) {
+    if (!model.skeleton || !geometry.hasAttribute('skinWeight')) throw Error('Missing skin for ' + name);
+    return scene;
+  }
   if (buildingNames.includes(name)) {
     const n = model.userData.overviewIndices;
     if (!Number.isInteger(n) || n <= 0 || n % 3 || n > geometry.index.count) {
@@ -36,8 +41,9 @@ export async function readModel(bytes, name) {
   return geometry;
 }
 
-export async function loadModels() {
-  await Promise.all(modelNames.map(async name => {
+// Keep the close-up characters off the title screen's critical path.
+export async function loadModels(names = modelNames) {
+  await Promise.all(names.map(async name => {
     try {
       const url = new URL(`assets/models/${name}.glb`, document.baseURI);
       const response = await fetch(url, { signal: AbortSignal.timeout(8000) });

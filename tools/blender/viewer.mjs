@@ -11,6 +11,17 @@ const catalogue = {
   stride: ['Stride', 'Humanoid courier', 'A coral shell, thirteen moving joints and an insulated pack for doorstep deliveries.', .49, .085],
   glider: ['Glider cab', 'Autonomous transit', 'An iris-blue two-seater with a low glass canopy and flush wheels.', .95, .22],
   arcvan: ['Arc van', 'Co-op transit', 'A sea-green shuttle with panoramic windows and sliding doors.', -.94, .22],
+  dale: ['Dale', 'Long-haul trucker', 'Runs overnight freight along the river highway. A long, easy stride and a lined work jacket.', .39, .08],
+  rosa: ['Rosa', 'Clinic nurse', 'Splits her day between triage and home visits. Look for the stethoscope around her neck.', -.39, .06],
+  tessa: ['Tessa', 'Farmer', 'Grows peaches and winter wheat. She wears a wide-brimmed hat and denim overalls.', .38, .075],
+  jaylen: ['Jaylen', 'High-school junior', 'A quick step on his way to class. He rebuilds bikes in the afternoon.', -.39, .09],
+  mei: ['Mei', 'Main Street', 'An apron for opening up shop and a short, measured stride.', .4, .07],
+  priya: ['Priya', 'Tech worker', 'Takes her laptop bag up to Cedar Ridge.', -.38, .09],
+  neighbor: ['Side part', 'Neighbors', 'Street View varies skin, hair, jacket and trim for each passerby.', .47, .08],
+  neighbor_curls: ['Curls', 'Neighbors', 'Layered curls above a casual jacket.', -.38, .08],
+  neighbor_beanie: ['Knit cap', 'Neighbors', 'A pop of color among the shoppers on Main Street.', .41, .08],
+  neighbor_bun: ['Updo', 'Neighbors', 'Swept back hair. Turn the model to see the bun.', -.45, .08],
+  neighbor_hardhat: ['Site crew', 'Neighbors', 'A safety vest and a hard hat for the worksite.', .46, .08],
   bookshop: ['Main St. Books', 'Main Street', 'A cart of used books at the curb and an open book carved over the reading room.', -.42, .17],
   grocer: ['Sunnyside Grocer', 'Main Street', 'Crates of fresh fruit under a striped canopy. A gilded sun sits between the dormers.', .35, .19],
   hardware: ['Morales Hardware', 'Main Street', 'Crossed hammers mark the family store. Look for the paint tins and the key cutting sign.', -.4, .17],
@@ -169,16 +180,17 @@ async function studio() {
       delete entry.data;
       bytes = buffer.byteLength;
       const { scene: loaded } = await loader.parseAsync(buffer, '');
-      if (entry.id === 'stride') entry.robot = newStride(loaded);
+      if (entry.id === 'stride') entry.rig = newStride(loaded);
+      else if (peopleNames.includes(entry.id)) entry.rig = newPerson(loaded, entry.id);
       if (positions[entry.id]) {
         // Preserve the actual game scale before normalizing individual models.
         const [x, z, yaw] = positions[entry.id];
-        const copy = entry.robot ? newStride(loaded).root : loaded.clone();
+        const copy = entry.rig ? newStride(loaded).root : loaded.clone();
         copy.position.set(x, 0, z);
         copy.rotation.y = yaw;
         lineup.add(copy);
       }
-      model = entry.robot?.root ?? loaded;
+      model = entry.rig?.root ?? loaded;
     }
     const bounds = new THREE.Box3().setFromObject(model, true);
     const size = bounds.getSize(new THREE.Vector3());
@@ -273,7 +285,9 @@ async function studio() {
     const { size } = entry;
     ground.position.y = shade.position.y = entry.floor;
     shade.scale.set(size.x * 1.35, size.z * 1.5, 1);
-    $('walk').hidden = !entry.robot;
+    $('walk').hidden = !entry.rig;
+    distance = 0;
+    entry.rig?.pose(0, 0);
     setWalk(false);
     renderer.shadowMap.needsUpdate = true;
     home();
@@ -303,7 +317,7 @@ async function studio() {
   $('home').onclick = () => {
     setWalk(false);
     distance = 0;
-    entries[selected].robot?.pose(0, 0);
+    entries[selected].rig?.pose(0, 0);
     renderer.shadowMap.needsUpdate = true;
     home();
   };
@@ -322,7 +336,7 @@ async function studio() {
     const dt = Math.min((now - last) / 1000, .1);
     if (walk) {
       distance += dt * .14;
-      entries[selected].robot.pose(distance);
+      entries[selected].rig.pose(distance, 1, now / 1000);
       renderer.shadowMap.needsUpdate = true;
     }
     if (!controls.update(dt) && walk) render();
@@ -339,6 +353,8 @@ const result = await build({
       import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
       import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
       import { newStride } from './src/render/stride.js';
+      import { newPerson } from './src/render/people.js';
+      import { peopleNames } from './src/render/models.js';
       (${studio})().catch(err => {
         console.error(err);
         document.getElementById('status').textContent = 'The 3D preview needs WebGL 2. Open this file in a browser with graphics acceleration.';

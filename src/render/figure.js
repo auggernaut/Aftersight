@@ -31,7 +31,7 @@ const grain = grainMap();
 
 // A soft, camera-relative bounce light keeps expressions readable with the
 // setting sun behind the person. The edge light picks up a little warm sky.
-const portrait = new MeshLambertMaterial({ vertexColors: true });
+export const portrait = new MeshLambertMaterial({ vertexColors: true });
 portrait.onBeforeCompile = shader => {
   shader.uniforms.figureGrain = { value: grain };
   shader.vertexShader = `
@@ -40,7 +40,12 @@ portrait.onBeforeCompile = shader => {
     varying float rimWeight;
   ` + shader.vertexShader.replace('#include <begin_vertex>', `
     #include <begin_vertex>
-    surface = vec4(position, fabricAndRim.x);
+    #ifdef USE_SKINNING
+      // Game-scale Blender positions in the same textile space as Figure.
+      surface = vec4(position * 1785.714, fabricAndRim.x);
+    #else
+      surface = vec4(position, fabricAndRim.x);
+    #endif
     rimWeight = fabricAndRim.y;
   `);
   shader.fragmentShader = `

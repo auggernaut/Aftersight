@@ -3423,6 +3423,7 @@ export class TownRenderer {
       hideResidents: this.title,
       focalPoint: following,
       speaker: this.speaker,
+      reducedMotion: this.reducedMotion.matches,
       speechTime: this.reducedMotion.matches ? Infinity : this.clock - this.speechStart,
       cameraPos: this.camera.position,
       showRings: inTown,

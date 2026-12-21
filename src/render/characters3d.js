@@ -16,6 +16,8 @@ import {
   SphereGeometry,
   Vector3,
 } from 'three';
+import { models } from './models.js';
+import { personModel, newPerson, animatePerson } from './people.js';
 import { buildFigure, poseFigure } from './residentRig.js';
 import { HUMAN_HEIGHT, HUMAN_SCALE, walkPhase } from './humanScale.js';
 import { neighborProfile } from '../data/neighbors.js';
@@ -98,7 +100,7 @@ function addSmoothSphereToBuilder(b, cx, cy, cz, rx, ry, rz, hex, latSeg = 12, l
 
 // One draw at town scale. Reserve fine face geometry and cloth detailing for
 // conversation and nearby passersby, with hysteresis at the distance limits.
-function buildResidentRig(person, level, previous) {
+function buildResidentRig(person, level, previous, source) {
   const { prop, outfit, skin, hair, accent } = person.appearance;
   const root = new Group();
   root.scale.copy(_human);
@@ -109,6 +111,16 @@ function buildResidentRig(person, level, previous) {
     yaw: previous?.yaw, stride: previous?.stride, gesture: previous?.gesture ?? 0,
     disposables: [], attention: previous?.attention ?? 0,
   };
+  if (source) {
+    root.scale.setScalar(1);
+    rig.source = source;
+    const colors = personModel(person).startsWith('neighbor') ? person.appearance : null;
+    rig.person = newPerson(source, person.id, colors);
+    rig.person.body.frustumCulled = false; // already checked in onScreen()
+    rig.disposables.push(rig.person);
+    root.add(rig.person.root);
+    return rig;
+  }
   if (level === 0) {
     const small = new MeshBuilder();
     for (const s of [-1, 1]) {
@@ -302,9 +314,13 @@ export class Characters3D {
           const tile = town?.get(w.tileU, w.tileV);
           w.surfaceY = Math.max(w.surfaceY, ((tile?.elev || 0) + (w.zOff || 0.04)) * Z_SCALE);
         }
-        if (group !== resWalkers && inStreet && cameraPos && onScreen(w) &&
-            (w === speaker || Math.hypot(w.u - cameraPos.x, w.v - cameraPos.z) <
-              (this.residentRigs.has(w.id) ? 3.8 : 3.2))) detailed.push(w);
+        // Panning away should hide the mesh, not throw out its painted
+        // wardrobe only to rebuild it as soon as the camera turns back.
+        if (group !== resWalkers && inStreet && cameraPos) {
+          const nearby = this.residentRigs.has(w.id);
+          if (w === speaker || ((nearby || onScreen(w)) &&
+              Math.hypot(w.u - cameraPos.x, w.v - cameraPos.z) < (nearby ? 3.8 : 3.2))) detailed.push(w);
+        }
       }
     }
     // Both distant residents and the instanced crowd use the same two
@@ -340,13 +356,17 @@ export class Characters3D {
       const near = inStreet && distance < (rig?.level === 2 ? 1.15 : 0.86);
       const far = opts.overview || distance > (rig?.level === 0 ? 3.4 : 3.8);
       const level = w === speaker || near ? 2 : far ? 0 : 1;
-      if (!rig || rig.level !== level || rig.name !== person.name || rig.status !== person.status ||
+      // Keep the same face and outfit while walking past. One skinned mesh
+      // replaces 17 separate draws, with the simple crowd beyond the block.
+      const source = level > 0 && (inStreet || w === speaker) ? models[personModel(person)] : undefined;
+      if (source && source === rig?.source) rig.level = level;
+      if (!rig || rig.source !== source || rig.level !== level || rig.name !== person.name || rig.status !== person.status ||
           rig.outfit !== person.appearance.outfit || rig.prop !== person.appearance.prop) {
         if (rig) {
           this.residentGroup.remove(rig.root);
           for (const d of rig.disposables) d.dispose();
         }
-        rig = buildResidentRig(person, level, rig);
+        rig = buildResidentRig(person, level, rig, source);
         rig.stride ??= Number(w.state === 'walking');
         this.residentRigs.set(w.id, rig);
         this.residentGroup.add(rig.root);
@@ -356,7 +376,7 @@ export class Characters3D {
       const baseY = w.surfaceY;
       const isFocusedStreet = w === speaker;
       rig.root.position.set(w.u, baseY, w.v);
-      if (level > 0 && w.visible) poseFigure(rig, w, clock, i, isFocusedStreet, speechTime, opts.dt ?? 0.016);
+      const dt = opts.dt ?? .016;
       // Facing yaw: in street view turn warmly toward camera; otherwise face walk direction
       let targetYaw = rig.yaw;
       if (isFocusedStreet && cameraPos) {
@@ -371,7 +391,11 @@ export class Characters3D {
       let dyaw = targetYaw - rig.yaw;
       while (dyaw > Math.PI) dyaw -= Math.PI * 2;
       while (dyaw < -Math.PI) dyaw += Math.PI * 2;
-      rig.yaw += dyaw * (1 - Math.exp(-(opts.dt ?? 0.016) * (isFocusedStreet ? 22 : 14)));
+      rig.yaw += dyaw * (1 - Math.exp(-dt * (isFocusedStreet ? 22 : 14)));
+      if (level > 0 && w.visible) {
+        if (rig.person) animatePerson(rig, w, opts.reducedMotion ? 0 : clock, isFocusedStreet, speechTime, dt, dyaw);
+        else poseFigure(rig, w, clock, i, isFocusedStreet, speechTime, dt);
+      }
       if (rig.head) {
         const lead = isFocusedStreet ? Math.max(-0.55, Math.min(0.55, dyaw * 0.68)) : 0;
         // Keep the body turned three-quarters. The speaker glances back at
