@@ -103,6 +103,7 @@ export function computeCashflowBreakdown(state) {
   if (fl.dataCoop) income += 0.05;
   if (fl.agriCoop) income += 0.04;
   if (fl.microHydroCompute) income += 0.07;
+  if (fl.geothermalVault) income += 0.08;
 
   // Ongoing public services, infrastructure & civic programs carry real monthly upkeep
   if (fl.dividendActive) upkeep += fl.kidsTrust ? 0.30 : 0.44;
@@ -139,6 +140,11 @@ export function computeCashflowBreakdown(state) {
   if (fl.postLaborCharter) upkeep += 0.12;
   if (fl.commonsCharter) upkeep += 0.10;
   if (fl.parksAndSports) upkeep += 0.04;
+  if (fl.bathhouseCommons) upkeep += 0.05;
+  if (fl.childcareCommons) upkeep += 0.08;
+  if (fl.ridgeObservatory) upkeep += 0.03;
+  if (fl.sabbaticalCommons) upkeep += 0.09;
+  if (fl.centuryTrust) upkeep += 0.04;
 
   // Environmental & remediation strain from polluting designs
   if (fl.dcRiverCooling && !fl.farmWaterProtected) upkeep += 0.16;
@@ -219,6 +225,9 @@ export function getMeterFactors(state, key, limit = 4) {
     }
     if (fl.microHydroCompute) {
       factors.push({ label: 'Mill weir micro-hydro', dir: '+', weight: 0.08 });
+    }
+    if (fl.geothermalVault) {
+      factors.push({ label: 'Geothermal archive', dir: '+', weight: 0.06 });
     }
   } else if (key === 'wealthSpread') {
     const ownershipDividend = (f.localOwnership - 38) * 0.013;
@@ -303,6 +312,12 @@ export function getMeterFactors(state, key, limit = 4) {
     }
     if (fl.hybridClinic) {
       factors.push({ label: 'Clinic', dir: '+', weight: 3 * 0.08 });
+    }
+    if (fl.bathhouseCommons) {
+      factors.push({ label: 'River bathhouse', dir: '+', weight: 2 * 0.08 });
+    }
+    if (fl.ridgeObservatory) {
+      factors.push({ label: 'Ridge observatory', dir: '+', weight: 2 * 0.08 });
     }
   }
 

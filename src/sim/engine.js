@@ -599,6 +599,7 @@ export class GameEngine {
     if (s.flags.agrivoltaics) envDrift += 0.10;
     if (s.flags.streetCanopy) envDrift += 0.06;
     if (s.flags.microHydroCompute) envDrift += 0.08;
+    if (s.flags.geothermalVault) envDrift += 0.06;
     f.energyWater = clamp(f.energyWater + softLoss(f.energyWater, envDrift));
 
     // Monthly municipal cashflow & debt tension
@@ -624,7 +625,9 @@ export class GameEngine {
       f.trust * 0.24 +
       f.energyWater * 0.24 +
       (s.flags.civicHall ? 4 : 0) +
-      (s.flags.hybridClinic ? 3 : 0);
+      (s.flags.hybridClinic ? 3 : 0) +
+      (s.flags.bathhouseCommons ? 2 : 0) +
+      (s.flags.ridgeObservatory ? 2 : 0);
     f.mood = clamp(f.mood + softLoss(f.mood, (moodTarget - f.mood) * 0.08 - 0.07 + kidsTrustBonus * 0.4 + fiscalMoodDrag));
 
     const corpTrustDrag = Math.max(0, f.corporatePresence - 34) * 0.010;
