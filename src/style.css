@@ -2062,7 +2062,7 @@ body {
     max-width: calc(100vw - 20px - env(safe-area-inset-left) - env(safe-area-inset-right));
   }
   .camera-divider { width: 1px; height: 22px; margin: auto 2px; }
-  .resident-pin { width: 44px; height: 44px; }
+  .resident-pin { width: 45px; height: 45px; }
   .resident-pin-badge { width: 25px; height: 25px; border-width: 2px; }
   .resident-pin-pulse { width: 25px; height: 25px; }
   .resident-pin-glyph { width: 13.5px; height: 13.5px; }

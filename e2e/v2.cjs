@@ -170,6 +170,24 @@ const THRIVING_PICKS = {
   post_labor_craft_guild: 'open_craft_commons',
   ai_civic_memory_library: 'valley_memory_vault',
   next_generation_summit: 'young_builders_endowment',
+  weatherization_bot_blitz: 'coop_weatherize_bond',
+  car_free_main_street: 'weekend_walking_plaza',
+  fu_main_st_plaza_crowd: 'dawn_cargo_bots',
+  agrivoltaic_edge_barn: 'barn_closed_solar_coop',
+  adult_night_academy: 'paid_evening_guild',
+  valley_childcare_commons: 'fund_childcare_commons',
+  ridge_heat_bathhouse: 'build_cedar_bathhouse',
+  participatory_ai_budget: 'open_budget_salons',
+  living_river_salmon_run: 'restore_fish_ladder',
+  fu_river_angler_boom: 'visitor_steward_pass',
+  bot_home_kit_coop: 'coop_timber_kit_yard',
+  neighbor_town_compute_aid: 'at_cost_valley_intertie',
+  geothermal_archive_vault: 'vault_geothermal_closed',
+  ridge_community_observatory: 'build_ridge_observatory',
+  sabbatical_year_commons: 'launch_civic_sabbaticals',
+  fu_sabbatical_harvest: 'stagger_sabbatical_rotations',
+  sister_valley_exchange: 'open_sister_valley_hub',
+  valley_second_century_trust: 'enact_century_trust',
 };
 
 const DECLINING_PICKS = {
@@ -277,6 +295,24 @@ const DECLINING_PICKS = {
   post_labor_craft_guild: 'keep_small_club',
   ai_civic_memory_library: 'public_regional_archive',
   next_generation_summit: 'earn_your_way',
+  weatherization_bot_blitz: 'utility_onbill_plan',
+  car_free_main_street: 'robot_loading_zones',
+  fu_main_st_plaza_crowd: 'keep_alley_jam',
+  agrivoltaic_edge_barn: 'barn_evap_grid_lease',
+  adult_night_academy: 'corp_online_vouchers',
+  valley_childcare_commons: 'franchise_care_pods',
+  ridge_heat_bathhouse: 'private_bath_concession',
+  participatory_ai_budget: 'vendor_smart_city_suite',
+  living_river_salmon_run: 'leave_river_allocations',
+  fu_river_angler_boom: 'private_fishing_lodge',
+  bot_home_kit_coop: 'license_flatpack_corp',
+  neighbor_town_compute_aid: 'commercial_wholesale_tie',
+  geothermal_archive_vault: 'vault_gas_evap_fast',
+  ridge_community_observatory: 'private_laser_relay',
+  sabbatical_year_commons: 'hold_reserves_steady',
+  fu_sabbatical_harvest: 'pause_next_cohort',
+  sister_valley_exchange: 'paid_advisory_brand',
+  valley_second_century_trust: 'allow_minority_sale_line',
 };
 
 async function playYears(page, picks, targetMonths = 54, { onAfterChoice, useTouch = false } = {}) {
@@ -753,8 +789,15 @@ async function verifyRotationAndStreetNav(page, { useTouch = false, label = 'des
 
   // Complete 4x #rotateView full circle (3 more taps)
   for (let i = 0; i < 3; i++) {
+    const prevYaw = await page.evaluate(() => window.__aftersightCamera.yaw);
     await tapOrClick('#rotateView');
-    await waitCameraSettled();
+    await page.waitForFunction((p) => {
+      const y = window.__aftersightCamera.yaw;
+      let d = (y - p + Math.PI) % (Math.PI * 2);
+      if (d < 0) d += Math.PI * 2;
+      return !window.__aftersightCamera.moving && Math.abs(d - Math.PI) > 1.2;
+    }, prevYaw, { timeout: 3000 });
+    await page.waitForTimeout(80);
   }
   const yaw4 = await page.evaluate(() => window.__aftersightCamera.yaw);
   assert(
@@ -1076,7 +1119,7 @@ async function verifyRotationAndStreetNav(page, { useTouch = false, label = 'des
 
   // 10. Try clicking a visible resident in Street View (look around gently if none is directly in frame)
   const findVisibleResident = () =>
-    page.evaluate(() => {
+    page.evaluate((touch) => {
       const r = window.__AS.renderer;
       const walkers = window.__AS.residentWalkers();
       const w = window.innerWidth;
@@ -1087,13 +1130,13 @@ async function verifyRotationAndStreetNav(page, { useTouch = false, label = 'des
       for (const wk of walkers) {
         if (wk.x < 30 || wk.x > w - 30 || wk.y < 60 || wk.y > h - 100) continue;
         if (inRect(infoRect, wk.x, wk.y)) continue;
-        const hit = r.pickStreetTarget(wk.x, wk.y);
+        const hit = r.pickStreetTarget(wk.x, wk.y, { pointerType: touch ? 'touch' : 'mouse' });
         if (hit && hit.kind === 'resident') {
           return { sx: wk.x, sy: wk.y, id: hit.id, name: hit.name };
         }
       }
       return null;
-    });
+    }, useTouch);
 
   let visibleResident = await findVisibleResident();
   for (let turn = 0; !visibleResident && turn < 6; turn++) {
@@ -1537,7 +1580,7 @@ async function run() {
   const { CARDS, CARD_BY_ID } = await import('../src/data/cards.js');
   const { getDefaultOutcome } = await import('../src/sim/anchors.js');
   const { RESIDENT_DEFS, RESIDENT_DEF_BY_ID } = await import('../src/data/residents.js');
-  assert(CARDS.length >= 105, `Expected >=105 cards, got ${CARDS.length}`);
+  assert(CARDS.length >= 125, `Expected >=125 cards, got ${CARDS.length}`);
   assert(RESIDENT_DEFS.length >= 5 && RESIDENT_DEFS.length <= 6, `Expected 5-6 named residents, got ${RESIDENT_DEFS.length}`);
   const followUpParents = new Set();
   let residentHookOptions = 0;
@@ -1578,8 +1621,8 @@ async function run() {
       }
     }
   }
-  assert(followUpParents.size >= 17, `Expected >=17 cards scheduling follow-up pins, got ${followUpParents.size}`);
-  assert(residentHookOptions >= 90, `Expected >=90 card options with resident hooks, got ${residentHookOptions}`);
+  assert(followUpParents.size >= 20, `Expected >=20 cards scheduling follow-up pins, got ${followUpParents.size}`);
+  assert(residentHookOptions >= 115, `Expected >=115 card options with resident hooks, got ${residentHookOptions}`);
   console.log(`Static card audit passed: ${CARDS.length} cards, ${followUpParents.size} follow-up parents, ${residentHookOptions} resident-hook options, 0 free-win options.`);
 
   const { server, url } = await startStaticServer(DIST_DIR);
@@ -1805,7 +1848,11 @@ async function run() {
     await page.waitForTimeout(100);
     await page.locator('.map-pin[data-card-id="keystone_arrival"]').click();
     await page.waitForSelector('.decision-card[data-card-id="keystone_arrival"]', { state: 'visible', timeout: 3000 });
-    await page.waitForTimeout(450);
+    await page.waitForFunction(
+      () => !document.getElementById('pinLeader')?.classList.contains('hidden'),
+      null,
+      { timeout: 3000 }
+    );
     const openCheck = await page.evaluate(() => {
       const r = window.__AS.renderer;
       const leader = document.getElementById('pinLeader');
@@ -3056,6 +3103,8 @@ async function run() {
         commonsCharter: true,
         agrivoltaics: true,
         darkSky: true,
+        ridgeObservatory: true,
+        bathhouseCommons: true,
       });
       eng.advanceOneMonth();
       const depot0 = eng.town.get(6, 13).lot.archetype;
@@ -3064,6 +3113,8 @@ async function run() {
       const clinic0 = eng.town.get(9, 10).lot.archetype;
       const clinic1 = eng.town.get(10, 10).lot.archetype;
       const riverEast = eng.town.get(15, 6).lot.archetype;
+      const riverBathhouse = eng.town.get(15, 7).lot.archetype;
+      const ridgeObs = eng.town.get(3, 2).lot.archetype;
       const ridgeBerm = Boolean(eng.town.get(1, 2).lot.noiseCapped);
       const roadFiber = eng.town.get(8, 8).statusText || '';
       const agrivoltaicFarms = eng.town.tiles.filter((t) => t.lot && t.lot.agrivoltaics).length;
@@ -3095,7 +3146,7 @@ async function run() {
       const insurerDrones = eng.agents.drones.filter((d) => d.kind === 'insurer').length;
 
       return {
-        depot0, depot1, school1, clinic0, clinic1, riverEast, ridgeBerm, roadFiber, agrivoltaicFarms,
+        depot0, depot1, school1, clinic0, clinic1, riverEast, riverBathhouse, ridgeObs, ridgeBerm, roadFiber, agrivoltaicFarms,
         fireDrones, firePulses,
         corpDepot0, corpDepot1, corpRiver, corpRoad, patrolDrones, insurerDrones,
       };
@@ -3106,6 +3157,8 @@ async function run() {
     assert.strictEqual(visualConseq.clinic0, 'hybrid_clinic', 'Hybrid Clinic should appear on clinic slot 0');
     assert.strictEqual(visualConseq.clinic1, 'care_pavilion', 'Preventive Care Pavilion should appear on clinic slot 1');
     assert.strictEqual(visualConseq.riverEast, 'music_theater', 'Human-Stage Theater should appear on east riverbank');
+    assert.strictEqual(visualConseq.riverBathhouse, 'bathhouse_commons', 'Waste-Heat Bathhouse should appear on east riverbank slot 27');
+    assert.strictEqual(visualConseq.ridgeObs, 'ridge_observatory', 'Public Observatory dome should appear on Cedar Ridge slot 5');
     assert.strictEqual(visualConseq.ridgeBerm, true, 'Noise cap should enable acoustic berm on Cedar Ridge');
     assert(visualConseq.roadFiber.includes('fiber'), `Municipal fiber should update street status, got: ${visualConseq.roadFiber}`);
     assert(visualConseq.roadFiber.includes('Dark-sky'), `Dark-sky lamps should update street status, got: ${visualConseq.roadFiber}`);

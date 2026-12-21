@@ -783,6 +783,33 @@ function buildShopLot(b, flatB, emB, u, v, z, lot, dusk, info, town) {
 }
 
 function buildTechPlateauLot(b, flatB, emB, addTree, u, v, z, lot, season, dusk, info, modeled = false) {
+  if (lot.archetype === 'ridge_observatory') {
+    info.isSolid = true;
+    // Star-gazing terrace & stone plinth overlooking Cedar Valley
+    flatB.addGroundQuad(u + 0.03, v + 0.03, u + 0.97, v + 0.97, z + 0.012, '#79a864');
+    flatB.addGroundQuad(u + 0.1, v + 0.12, u + 0.9, v + 0.88, z + 0.02, '#cfc8b8');
+    addGroundBlob(flatB, u + 0.16, v + 0.16, u + 0.84, v + 0.82, z);
+    // Warm cedar & stone cylindrical observatory base
+    b.addCylinder(u + 0.5, v + 0.48, 0.34, 0.32, z, z + 0.22, '#9a9387', 12);
+    b.addCylinder(u + 0.5, v + 0.48, 0.29, 0.29, z + 0.22, z + 1.18, '#e8dfc9', 12);
+    // Emerald & amber co-op trim band + warm entry doorway facing south
+    b.addCylinder(u + 0.5, v + 0.48, 0.305, 0.305, z + 1.06, z + 1.2, '#258f70', 12);
+    b.addBox(u + 0.42, v + 0.74, u + 0.58, v + 0.82, z + 0.18, z + 0.82, '#6b4a33');
+    emB.addBox(u + 0.45, v + 0.79, u + 0.55, v + 0.83, z + 0.5, z + 0.74, dusk > 0.18 ? '#ffcf66' : '#ffe8a8');
+    // Stepped white hemispherical observatory dome
+    b.addCylinder(u + 0.5, v + 0.48, 0.29, 0.26, z + 1.2, z + 1.48, '#f5f4ee', 14);
+    b.addCylinder(u + 0.5, v + 0.48, 0.26, 0.19, z + 1.48, z + 1.78, '#faf9f4', 14);
+    b.addCylinder(u + 0.5, v + 0.48, 0.19, 0.09, z + 1.78, z + 2.02, '#ffffff', 12);
+    // Dark sky viewing slit & brass telescope barrel angled toward the horizon
+    b.addBox(u + 0.45, v + 0.46, u + 0.55, v + 0.76, z + 1.28, z + 1.92, '#222b38');
+    b.addBeam([u + 0.5, v + 0.52, z + 1.56], [u + 0.5, v + 0.86, z + 2.08], 0.036, '#c89b44');
+    // Small solar bench array & ridge pine
+    b.addSolarPanel(u + 0.14, v + 0.72, u + 0.34, v + 0.88, z + 0.24);
+    addTree(u + 0.84, z * Z_SCALE, v + 0.82, 0.62, true, lot.seed);
+    info.heightZ = 2.15;
+    return;
+  }
+
   if (lot.level === 0) {
     addTree(u + 0.35, z * Z_SCALE, v + 0.35, 0.82, true, lot.seed);
     addTree(u + 0.72, z * Z_SCALE, v + 0.68, 0.74, true, lot.seed + 0.2);
@@ -1417,6 +1444,34 @@ function buildClinicLot(b, flatB, emB, addTree, u, v, z, lot, season, dusk, info
 }
 
 function buildWetlandBankLot(b, flatB, emB, addTree, u, v, z, lot, season, info, town) {
+  if (lot.archetype === 'bathhouse_commons') {
+    info.isSolid = true;
+    // Lush riverbank meadow + river-stone bath deck
+    flatB.addGroundQuad(u + 0.03, v + 0.03, u + 0.97, v + 0.97, z + 0.01, '#6fb264');
+    flatB.addGroundQuad(u + 0.08, v + 0.08, u + 0.92, v + 0.92, z + 0.018, '#d4cbb8');
+    // Cedar timber bathhouse pavilion on north half + emerald trim & solar gable roof
+    b.addBox(u + 0.1, v + 0.1, u + 0.9, v + 0.52, z, z + 1.38, '#c88b55', { noTop: true });
+    b.facades?.clad('wood', u + 0.1, v + 0.1, u + 0.9, v + 0.52, z, z + 1.38, '#d99e66');
+    b.facades?.door('south', v + 0.528, u + 0.5, z, 0.17, 0.82, 1);
+    b.facades?.door('north', v + 0.092, u + 0.5, z, 0.17, 0.82, 1);
+    b.facades?.sign('south', v + 0.528, u + 0.2, u + 0.8, z + 1.02, 'Bathhouse');
+    b.addWindowGrid(u + 0.1, v + 0.1, u + 0.9, v + 0.52, z + 0.14, z + 0.92, {
+      floors: 1, colsU: 3, colsV: 2, southDoor: true, northDoor: true, litChance: 0.9, dusk: 0.55, seed: lot.seed,
+    }, emB);
+    b.addGable(u + 0.06, v + 0.06, u + 0.94, v + 0.56, z + 1.38, 0.68, '#267d67', '#d99e66', 'u');
+    b.addSlopedSolarPanel(u + 0.1, v + 0.09, u + 0.9, v + 0.54, z + 1.38, 0.68, 'u');
+    // Steaming turquoise outdoor thermal pool rimmed in river stone on south half
+    b.addBox(u + 0.14, v + 0.6, u + 0.86, v + 0.88, z + 0.02, z + 0.2, '#b8b0a0');
+    emB.addGroundQuad(u + 0.19, v + 0.65, u + 0.81, v + 0.83, z + 0.21, '#58cfe0');
+    // Warm cedar lanterns flanking the front pool corners
+    for (const lu of [u + 0.16, u + 0.84]) {
+      b.addCylinder(lu, v + 0.85, 0.016, 0.016, z + 0.2, z + 0.66, '#5c432c', 6);
+      emB.addBox(lu - 0.026, v + 0.824, lu + 0.026, v + 0.876, z + 0.64, z + 0.76, '#ffda72');
+    }
+    info.heightZ = 2.12;
+    return;
+  }
+
   if (lot.archetype === 'music_theater') {
     addPavilionSides(b, u + 0.14, v + 0.16, u + 0.86, v + 0.8, z, 1.65, '#f2e2c8', 0);
     info.isSolid = true;

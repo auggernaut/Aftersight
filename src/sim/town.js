@@ -655,7 +655,23 @@ export function evolveTown(town, state, opts = {}) {
     let spotLabel = '';
 
     if (lot.role === 'tech_plateau') {
-      if (hasKeystone) {
+      if (flags.ridgeObservatory && lot.slotIndex === 5) {
+        lot.level = 2;
+        lot.owner = 'coop';
+        lot.archetype = 'ridge_observatory';
+        lot.condition = 'vibrant';
+        lot.solar = true;
+        lot.cooling = 'none';
+        lot.power = 'solar';
+        lot.label = 'Cedar Ridge Public Observatory';
+        lot.statusText = 'Dark-sky community dome & student astronomy lawn overlooking Cedar Valley';
+        summary.activeBuildings++;
+        summary.solarRoofs++;
+        summary.landmarksBuilt++;
+        spotPriority = 9;
+        spotTone = 'coop';
+        spotLabel = 'Ridge Observatory';
+      } else if (hasKeystone) {
         const expandedSlots = hasKeystoneExpansion ? 6 : 4;
         if (lot.slotIndex < expandedSlots) {
           lot.level = hasKeystoneExpansion ? 3 : 2;
@@ -1281,6 +1297,20 @@ export function evolveTown(town, state, opts = {}) {
           spotTone = 'corp';
           spotLabel = 'Private River Spa';
         }
+      } else if (lot.slotIndex === 27 && flags.bathhouseCommons) {
+        lot.level = 2;
+        lot.owner = 'coop';
+        lot.archetype = 'bathhouse_commons';
+        lot.condition = 'vibrant';
+        lot.solar = true;
+        lot.label = 'Cedar River Waste-Heat Bathhouse';
+        lot.statusText = 'Year-round cedar steam pools warmed by spare valley compute heat';
+        summary.activeBuildings++;
+        summary.solarRoofs++;
+        summary.landmarksBuilt++;
+        spotPriority = 9;
+        spotTone = 'coop';
+        spotLabel = 'River Heat Bathhouse';
       } else if (lot.slotIndex === 15 && flags.privateRiverSpa && hasEastVenue) {
         lot.level = 2;
         lot.owner = 'keystone';
