@@ -501,6 +501,10 @@ function renderCashflowSection(state) {
         <span class="cf-label">Debt interest</span>
         <span class="cf-val ${cf.interest > 0.04 ? 'neg' : 'muted'}">${escapeHtml(interestText)}</span>
       </div>
+      ${cf.civic ? `<div class="cashflow-row">
+        <span class="cf-label">Town Hall · included in ${cf.civic > 0 ? 'income' : 'upkeep'}</span>
+        <span class="cf-val ${cf.civic > 0 ? 'pos' : 'neg'}">${cf.civic > 0 ? '+' : '−'}${Math.abs(cf.civic).toFixed(2)}</span>
+      </div>` : ''}
       ${cf.external ? `<div class="cashflow-row">
         <span class="cf-label">${escapeHtml(eventProfile(activeEvent(state)).short)} · included in ${cf.external > 0 ? 'income' : 'upkeep'}</span>
         <span class="cf-val ${cf.external > 0 ? 'pos' : 'neg'}">${cf.external > 0 ? '+' : '−'}${Math.abs(cf.external).toFixed(2)}</span>

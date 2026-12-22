@@ -12,13 +12,23 @@ Tap a building or a named resident to enter Street View. When you zoom in on the
 - As automation arrives, watch for violet Glider cabs, sea-green Arc shuttles and coral Stride couriers. Tap a courier in Street View to see the delivery route.
 - The calendar holds while you’re in Street View. Traffic and footsteps continue at normal speed unless you paused the game.
 
+## Town Hall
+
+Open **Town Hall** at the lower left of the map or visit the building in Street View. The calendar pauses while you work.
+
+- **Actions** lets you buy the AI exchange or lease it to Cedar Cloud, renegotiate campus payments, secure water rights, set up public power, invest reserves and change hiring or bill credits. Review up-front costs and monthly income before signing. Demand can change. The town ledger lists holdings, payments and recent decisions.
+- **Residents** shows what people think and why. Make one six-month promise at a time. Residents judge the final two months. Follow someone into Street View to see how their life and your promises affect their support.
+- **Timelines** lets you copy today or go back to just before a decision. Revisit a map proposal, Town Hall action, promise or Outlook response. Change course, then select the other town to compare its finances, population and public support at the last month both towns have on record. Only the active town advances.
+
+Up to four timelines share one local save. Each keeps key decisions and up to six recent choices as space allows. Older saves can branch from today and revisit new decisions. Starting a new valley or replaying from the menu replaces all paths after confirmation.
+
 ## Valley Outlook
 
 Check the lower-left corner of the map. Your first forecast arrives in June 2026, three months before the first event. Tap it to pause time. Preview a response, approve it once, or close the report to wait. Acting late changes only the months still ahead. Past reports show direct effects, including the fee, and a resident’s story when someone was there to tell it.
 
 AI breakthroughs, compute price collapses, recessions, migration, drought and changes in federal policy affect the town between decisions. Local investments change the outcome. A land trust helps absorb new arrivals, for example. A compute price crash lowers costs for local buyers and cuts the town’s earnings from selling server time.
 
-**Replay this valley** in the menu restarts the same world after confirmation and replaces the current save. **Start a new valley** draws a fresh world. Continuing a save from before this update starts a fresh three-month wait for the first warning.
+**Replay this valley** in the menu restarts the same world after confirmation and replaces the current save. **Start a new valley** draws a fresh world. Continuing a save from before Valley Outlook starts a fresh three-month wait for the first warning.
 
 ## Run, build and test
 
@@ -29,12 +39,16 @@ npm run build
 node --test e2e/*.test.mjs
 node tools/blender/preview.mjs
 node tools/blender/outlook.mjs
+node tools/blender/hall.mjs
+node e2e/hall.mjs
 node e2e/outlook.mjs
 node e2e/streetLife.mjs
 node e2e/blender.mjs
 node e2e/streetTrips.mjs
 npm run test:e2e
 ```
+
+Open `shots/blender/AfterSight-Blender.html` for the full offline campaign. The Town Hall test also checks `shots/blender/AfterSight-Town-Hall.html`, a playable comparison of the co-op and the lease in two different markets. The comparison never writes a campaign save. Run `node tools/ownership-audit.mjs 60 120` to compare ten years across 60 paired towns.
 
 The Outlook test opens the offline build and six sample starts in `shots/blender/AfterSight-Outlook.html`. Other browser playtests start local servers for the production build in `dist/`. Rebuild after changing the game. Set `CHROME_PATH` if Chromium is outside the usual installation paths. The street playtest saves desktop and phone screenshots under `shots/street-life/` by default.
 

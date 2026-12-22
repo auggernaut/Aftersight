@@ -8,6 +8,26 @@ Decisions open and close later offers. Delayed effects, expiring offers, cash fl
 
 A player can earn Valley City once and keep it through a long decline. Its requirements cover population, mood, wealth distribution and local ownership. Debt, jobs and environmental conditions can deteriorate even as the badge stays put. There is no terminal win or loss.
 
+## Play the same decision two ways
+
+Open Town Hall and buy the AI co-op exchange. The town pays $8M up front and covers $600k a month in equipment payments for two years. At normal demand, selling compute can cover costs. If orders dry up, payments continue. For a town that has taken civic action, reaching $25M in debt triggers default. Debt relief offers restructuring so play can continue.
+
+Advance a few months, then use **Timelines → New timeline** to revisit the purchase. Lease to Cedar Cloud instead. The town gets $1.5M up front and $190k a month, giving up local control and the chance of higher returns. Both towns face the same outside events. Compare at the same month, including jobs and support. In **Residents**, look for two people who disagree. Try making a promise and see whether you can afford to keep it.
+
+For a shorter experiment, run `node tools/blender/hall.mjs` after building the offline preview. Open `shots/blender/AfterSight-Town-Hall.html`. Each pair shares a world and lets proposals expire for nine months. Switch markets to try a second pair.
+
+### Comparing ownership across worlds
+
+Run `node tools/ownership-audit.mjs 60 120`. Starting in March 2026, each pair makes the two different exchange deals, then uses the same scoring rule on map offers. Different finances and flags can change later offers and choices. Neither side takes further Town Hall actions or responds to Outlook.
+
+| Checkpoint | More cash with co-op | More cash with lease | Co-op defaults to date | Lease defaults to date |
+| --- | ---: | ---: | ---: | ---: |
+| Five years | 38 | 22 | 0 | 0 |
+| Ten years | 40 | 20 | 1 | 0 |
+| Five years with $12M starting debt | 29 | 31 | 24 | 0 |
+
+The last row uses `node tools/ownership-audit.mjs 60 60 --stress`. The regular starting balance is $12M in reserves. These results compare town funds under a single strategy. They don’t rank the lives residents lead or predict real markets.
+
 ## The world outside Cedar Valley
 
 Valley Outlook draws all six forces once in each cycle, in a different order for each seed. No event immediately repeats. The world determines intensity, timing and duration independently of the player. The first warning arrives three months into a new game. After each event there are three to six months before the next forecast. Every forecast lasts three months. Effects run for five to eight months. Grants and grid standards alternate on successive national policy changes.
@@ -25,17 +45,17 @@ Exposure updates each month. Related civic proposals get extra weight in the gen
 
 For a quick playtest run `npm run build && node tools/blender/preview.mjs && node tools/blender/outlook.mjs` and open `shots/blender/AfterSight-Outlook.html`. The selector restarts a real campaign at the first forecast for each of six seeds. This sampler leaves saves alone.
 
-## After adding outside forces
+## Responding to outside forces with resident opinions enabled
 
-Run `node tools/replay-audit.mjs 30 240`. Each group uses seeds 202603 through 202632 and the same balanced scoring rule for map decisions. The paths can diverge as choices and resources change. Counts below are out of 30. A healthy town here means three green HUD meters and no debt at that checkpoint.
+Run `node tools/replay-audit.mjs 30 240`. These runs skip Town Hall actions and promises. Each group uses seeds 202603 through 202632 and the same balanced scoring rule for map decisions. The paths can diverge as choices and resources change. Counts below are out of 30. A healthy town here means three green HUD meters and no debt at that checkpoint.
 
 | Response rule | Valley City by year 10 | Healthy at year 5 | Healthy at year 10 | Healthy at year 20 |
 | --- | ---: | ---: | ---: | ---: |
-| Wait throughout (`thoughtful`) | 18 | 8 | 5 | 1 |
+| Wait throughout (`thoughtful`) | 17 | 8 | 5 | 1 |
 | Always take the no-fee response (`noFee`) | 22 | 10 | 12 | 6 |
 | Fund the response when reserves cover it, otherwise take the no-fee one (`prepared`) | 26 | 13 | 11 | 7 |
 
-In eight worlds the no-fee rule left the town healthy at year ten when the funded rule did not. In seven others the funded rule succeeded where the no-fee rule did not. The funded rule earned the most badges, yet 12 of its 26 badge holders had a red meter by year twenty. A badge alone misses that decline. These are tests of fictional rules. They tell us neither how likely a future is nor whether players will enjoy exploring it.
+In eight worlds the no-fee rule left the town healthy at year ten when the funded rule did not. In seven others the funded rule succeeded where the no-fee rule did not. The funded rule earned the most badges, yet 13 of its 26 badge holders had a red meter by year twenty. A badge alone misses that decline. These are tests of fictional rules. They tell us neither how likely a future is nor whether players will enjoy exploring it.
 
 ## Before outside forces, build 669e143
 

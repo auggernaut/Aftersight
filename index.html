@@ -111,7 +111,11 @@
         </button>
       </div>
 
-      <button id="outlookButton" type="button" aria-haspopup="dialog" aria-controls="outlookPanel"></button>
+      <div id="townDock">
+        <button id="hallButton" type="button" aria-haspopup="dialog" aria-controls="hallPanel"></button>
+        <button id="outlookButton" type="button" aria-haspopup="dialog" aria-controls="outlookPanel"></button>
+      </div>
+      <dialog id="hallPanel" aria-labelledby="hallTitle"></dialog>
       <dialog id="outlookPanel" aria-labelledby="outlookTitle">
         <header>
           <h2 id="outlookTitle">Valley Outlook</h2>
@@ -148,6 +152,8 @@
       </section>
 
       <div id="menuPopover" class="menu-popover hidden" role="menu">
+        <button id="menuHall" class="menu-item" type="button">Town Hall</button>
+        <button id="menuTimelines" class="menu-item" type="button">Alternate timelines</button>
         <button id="menuCenter" class="menu-item" type="button">Reset camera</button>
         <button id="menuDayCycle" class="menu-item" type="button">Lighting: Auto day/dusk</button>
         <button id="menuReplay" class="menu-item" type="button">Replay this valley</button>

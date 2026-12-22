@@ -91,7 +91,7 @@ export class HudView {
     document.getElementById('menuReplay').addEventListener('click', () => {
       this.onUiTap();
       this.menuPopover.classList.add('hidden');
-      if (window.confirm('Restart this valley with the same outside events? This replaces your save.')) onNewGame(true);
+      if (window.confirm('Restart this valley with the same outside events? This replaces all saved timelines.')) onNewGame(true);
     });
 
     document.getElementById('menuNewGame').addEventListener('click', () => {

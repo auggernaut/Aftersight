@@ -782,6 +782,23 @@ export function evolveTown(town, state, opts = {}) {
         spotPriority = 9;
         spotTone = 'coop';
         spotLabel = 'Bot Lending Shed';
+      } else if (flags.civicExchange && lot.slotIndex === 0) {
+        const leased = flags.civicLease;
+        lot.level = milestone >= 2 ? 3 : 2;
+        lot.owner = leased ? 'keystone' : 'coop';
+        lot.archetype = 'coop_commons';
+        lot.condition = vitality >= 48 ? 'vibrant' : 'good';
+        lot.solar = true;
+        lot.label = leased ? 'Cedar Cloud Exchange' : 'Valley AI Exchange';
+        lot.statusText = leased
+          ? 'A private operator pays the town guaranteed rent for the exchange.'
+          : 'The valley earns the trading profits and covers debt payments when orders fall.';
+        summary.activeBuildings++;
+        summary.solarRoofs++;
+        summary.landmarksBuilt++;
+        spotPriority = 10;
+        spotTone = leased ? 'corp' : 'coop';
+        spotLabel = lot.label;
       } else if (hasCoopCompute) {
         lot.level = milestone >= 2 ? 3 : 2;
         lot.owner = 'coop';

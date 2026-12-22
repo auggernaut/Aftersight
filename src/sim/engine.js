@@ -1,5 +1,11 @@
 import { CARDS, CARD_BY_ID } from '../data/cards.js';
 import { activeEvent, advanceOutlook, describeEvent, eventProfile, recordEventCash, respond } from './outlook.js';
+import { ensureCivic, availableActions, enactAction, advanceCivic, settleCivic } from './civic.js';
+import { ensurePerception, recordDecision, advancePerception, availablePromises, makePromise } from './perception.js';
+import {
+  createTimelines, captureDecision, rememberDecision, describeTimelines,
+  forkTimeline, switchTimeline, renameTimeline, deleteTimeline,
+} from './timelines.js';
 import { hash2 } from './rng.js';
 import {
   MAX_IMPACT_LOG,
@@ -74,15 +80,25 @@ export class GameEngine {
     this.residentCardOpen = false;
     this.streetViewOpen = false;
     this.outlookOpen = false;
+    this.hallOpen = false;
     this.residentNews = new Set();
 
     this.state = createInitialState();
     this.town = createTown(this.state.seed);
     this.state.residents = initResidents(this.town);
+    this._startTerm();
     this.agents = createAgentWorld(this.town);
     evolveTown(this.town, this.state, { isInit: true });
     syncAgentCounts(this.agents, this.state, this.town);
     this.state.monthlyNet = this.computeMonthlyCashflow(this.state);
+  }
+
+  _startTerm(savedPaths) {
+    ensureCivic(this.state);
+    ensurePerception(this.state);
+    recordMeterSnapshot(this.state);
+    this.timelines = createTimelines(this.state, savedPaths);
+    this.saveProblem = false;
   }
 
   _notifyResidentNewsChange() {
@@ -123,9 +139,13 @@ export class GameEngine {
 
   save() {
     try {
-      localStorage.setItem(SAVE_KEY, JSON.stringify(this.state));
+      // One atomic write. A branch never embeds the other branches inside it.
+      localStorage.setItem(SAVE_KEY, JSON.stringify({ ...this.state, timelines: this.timelines }));
+      this.saveProblem = false;
+      return true;
     } catch {
-      // Ignore storage quota or private mode issues
+      this.saveProblem = true;
+      return false;
     }
   }
 
@@ -143,10 +163,12 @@ export class GameEngine {
     this.residentCardOpen = false;
     this.streetViewOpen = false;
     this.outlookOpen = false;
+    this.hallOpen = false;
     this.residentNews.clear();
     this.state = createInitialState(seed);
     this.town = createTown(this.state.seed);
     this.state.residents = initResidents(this.town);
+    this._startTerm();
     this.agents = createAgentWorld(this.town);
     this.monthAccumulator = 0;
     this.speed = 1;
@@ -225,10 +247,14 @@ export class GameEngine {
       this.residentCardOpen = false;
       this.streetViewOpen = false;
       this.outlookOpen = false;
+      this.hallOpen = false;
       this.residentNews.clear();
+      const savedPaths = parsed.timelines;
+      delete parsed.timelines;
       this.state = parsed;
-      this.town = createTown(this.state.seed || 202603);
+      this.town = createTown(this.state.seed ?? 202603);
       ensureResidents(this.state, this.town);
+      this._startTerm(savedPaths);
       this.agents = createAgentWorld(this.town);
       this.monthAccumulator = 0;
       this.speed = 1;
@@ -251,6 +277,81 @@ export class GameEngine {
     } catch {
       return false;
     }
+  }
+
+  // Keep the player in the meeting while they review a policy or switch paths.
+  _resumePath(result) {
+    if (!result) return null;
+    this.state = result.state;
+    this.openPinId = null;
+    this.monthAccumulator = 0;
+    this.residentNews.clear();
+    this.town = createTown(this.state.seed);
+    evolveTown(this.town, this.state);
+    this.agents = createAgentWorld(this.town);
+    syncAgentCounts(this.agents, this.state, this.town);
+    this.state.monthlyNet = this.computeMonthlyCashflow(this.state);
+    this.save();
+    this.onPinClose('reset');
+    this.onPinsChange(this.state.pins, null, this.state);
+    this._notifyResidentNewsChange();
+    this.onStateChange(this.state, this.town);
+    return result;
+  }
+
+  timelineReport() {
+    return describeTimelines(this.timelines, this.state);
+  }
+
+  forkTimeline(decisionId = null) {
+    return this._resumePath(forkTimeline(this.timelines, this.state, decisionId));
+  }
+
+  switchTimeline(branchId) {
+    return this._resumePath(switchTimeline(this.timelines, this.state, branchId));
+  }
+
+  manageTimeline(branchId, name) {
+    const changed = name === null
+      ? deleteTimeline(this.timelines, branchId)
+      : renameTimeline(this.timelines, branchId, name);
+    if (!changed) return false;
+    this.save();
+    this.onStateChange(this.state, this.town);
+    return true;
+  }
+
+  takeAction(id) {
+    return this._decideAtHall('civic', id);
+  }
+
+  makePromise(id) {
+    return this._decideAtHall('promise', id);
+  }
+
+  _decideAtHall(kind, id) {
+    const s = this.state;
+    const civic = kind === 'civic';
+    const option = (civic ? availableActions(s) : availablePromises(s)).find(o => o.id === id);
+    if (!option || option.disabled || this.openPinId) return false;
+    const point = captureDecision(s, {
+      kind, target: id, title: civic ? option.group : 'Public promise', label: option.label,
+    });
+    const done = civic ? enactAction(s, id) : makePromise(s, id);
+    if (!done) return false;
+    rememberDecision(this.timelines, point);
+    if (civic) {
+      recordDecision(s, { id, label: option.label, source: 'civic', deltas: done.applied });
+      this.checkMilestones();
+      const { changedSpots } = evolveTown(this.town, s);
+      syncAgentCounts(this.agents, s, this.town);
+      if (changedSpots.length) this.onSpotsChanged(changedSpots);
+    }
+    s.monthlyNet = this.computeMonthlyCashflow(s);
+    recordMeterSnapshot(s);
+    this.save();
+    this.onStateChange(s, this.town);
+    return true;
   }
 
   setSpeed(speed) {
@@ -336,6 +437,7 @@ export class GameEngine {
       this.meterPanelOpen ||
       this.residentCardOpen ||
       this.outlookOpen ||
+      this.hallOpen ||
       this.streetViewOpen
     );
   }
@@ -344,7 +446,7 @@ export class GameEngine {
     // Street View holds calendar time, but only the person being interviewed
     // stops walking. Explicit pause and the other modal overlays still freeze traffic.
     const paused = this.running && (this.speed === 0 || Boolean(this.openPinId)
-      || this.outlookOpen || this.meterPanelOpen || this.residentCardOpen);
+      || this.outlookOpen || this.hallOpen || this.meterPanelOpen || this.residentCardOpen);
     const speedMult = !this.streetViewOpen && this.speed === 2 ? 1.45 : 1;
     // Count slow frames toward the calendar, but never catch up a
     // suspended tab. Use small steps so no one skips a curb or a turn.
@@ -362,7 +464,7 @@ export class GameEngine {
     while (this.monthAccumulator >= BASE_MONTH_SECONDS) {
       this.monthAccumulator -= BASE_MONTH_SECONDS;
       this.advanceOneMonth();
-      if (this.openPinId || this.outlookOpen || this.meterPanelOpen || this.residentCardOpen || this.streetViewOpen) {
+      if (this.openPinId || this.outlookOpen || this.hallOpen || this.meterPanelOpen || this.residentCardOpen || this.streetViewOpen) {
         this.monthAccumulator = 0;
         break;
       }
@@ -502,7 +604,13 @@ export class GameEngine {
 
   respondToEvent(eventId, optionId) {
     const s = this.state;
+    const report = describeEvent(s);
+    const choice = report?.options.find(opt => opt.id === optionId);
+    if (!choice || eventId !== report.id || report.response) return false;
+    const point = captureDecision(s, { kind: 'outlook', target: eventId, title: report.title, label: choice.label });
     if (!respond(s, eventId, optionId)) return false;
+    rememberDecision(this.timelines, point);
+    recordDecision(s, { id: optionId, label: choice.label, source: 'outlook' });
     if (activeEvent(s)) this._reportLocalImpact();
     s.monthlyNet = this.computeMonthlyCashflow(s);
     recordMeterSnapshot(s);
@@ -513,6 +621,14 @@ export class GameEngine {
 
   advanceOneMonth() {
     const s = this.state;
+    // Capture expiring proposals while the old month is still complete.
+    for (const pin of s.pins) {
+      if (pin.id !== this.openPinId && pin.expiresMonth === s.month + 1) {
+        rememberDecision(this.timelines, captureDecision(s, {
+          kind: 'pin', target: pin.id, title: CARD_BY_ID[pin.cardId].title, label: 'Let the proposal expire',
+        }));
+      }
+    }
     s.month += 1;
 
     // 0. Advance active construction & teardown timers
@@ -585,6 +701,7 @@ export class GameEngine {
     }
 
     advanceOutlook(s);
+    advanceCivic(s);
     if (s.outlook.event?.start === s.month) this._reportLocalImpact();
 
     // 2. Underlying systemic drift (singularity wave + ownership vs. enclosure + treasury)
@@ -630,6 +747,7 @@ export class GameEngine {
     s.treasury = clamp(+(prevTreasury + s.monthlyNet).toFixed(2), TREASURY_MIN, TREASURY_MAX);
 
     recordEventCash(s, prevTreasury, budget.external);
+    settleCivic(s);
 
     if (s.treasury <= -2 && !s.flags._inDeficit) {
       s.flags._inDeficit = true;
@@ -677,6 +795,7 @@ export class GameEngine {
     // 3b. Step named residents (meter thresholds, departures, newcomer move-ins)
     const driftResidentEvents = stepResidents(s, this.town);
     this._handleResidentEvents(driftResidentEvents);
+    this._handleResidentEvents(advancePerception(s));
 
     // 4. Recompute living town lots, expansion roads & agent network
     const { changedSpots } = evolveTown(this.town, s);
@@ -856,6 +975,7 @@ export class GameEngine {
     if (!option) return null;
     if (!this.canAfford(option)) return null;
 
+    const point = captureDecision(s, { kind: 'pin', target: pin.id, title: card.title, label: option.label });
     this.inChoice = true;
     try {
     s.seenCards[card.id] = s.month;
@@ -904,6 +1024,8 @@ export class GameEngine {
 
     const resEvents = applyResidentHooks(s, option.residents, { month: s.month, source: 'choice' });
 
+    rememberDecision(this.timelines, point);
+    recordDecision(s, { id: option.id, label: option.label, source: 'choice', deltas: applied });
     s.decisionsMade += 1;
     s.history.push({
       month: s.month,
@@ -1002,7 +1124,7 @@ export class GameEngine {
 
   fastForward(months) {
     for (let i = 0; i < months; i++) {
-      if (this.openPinId || this.outlookOpen || this.meterPanelOpen || this.residentCardOpen) break;
+      if (this.openPinId || this.outlookOpen || this.hallOpen || this.meterPanelOpen || this.residentCardOpen) break;
       this.advanceOneMonth();
     }
     return this.state;

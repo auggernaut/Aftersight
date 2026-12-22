@@ -6,6 +6,8 @@
 
 import { swallowGhostClick } from '../render/renderer.js';
 import { renderResidentHistoryHtml } from './residentCard.js';
+import { describePerception } from '../sim/perception.js';
+import './streetOpinion.css';
 
 const STATUS_META = {
   thriving: { label: 'Thriving', tone: 'thriving' },
@@ -430,6 +432,8 @@ export class StreetViewController {
       const roleMeta = place ? `${resident.job} · ${place}` : resident.job;
       const line = cfg.walker?.purpose;
       const showStatus = !resident.neighbor;
+      const opinion = showStatus && cfg.state && statusKey !== 'left'
+        ? describePerception(cfg.state).residents.find(r => r.id === resident.id) : null;
       const history = resident.history || [];
       const latest = history.at(-1)?.text;
       const situation = resident.situation || (resident.neighbor ? line : null);
@@ -448,6 +452,11 @@ export class StreetViewController {
         </div>
         ${situation && !covered ? `<p class="resident-situation">${escapeHtml(situation)}${/[.!?]$/.test(situation) ? '' : '.'}</p>` : ''}
         ${line && line !== situation ? `<p class="resident-activity"><span>Now</span> ${escapeHtml(line)}</p>` : ''}
+        ${opinion ? `<aside class="street-opinion" aria-label="View of Town Hall">
+          <div><strong>Support for Town Hall · ${opinion.support}/100</strong></div>
+          <q>${escapeHtml(opinion.reason)}</q>
+          ${opinion.memory ? `<small>${escapeHtml(opinion.memory)}</small>` : ''}
+        </aside>` : ''}
         ${history.length ? `<div class="resident-section">
           <div class="resident-section-title">Recent story</div>
           ${renderResidentHistoryHtml(resident, { highlightNewest: Boolean(cfg.highlightNewest) })}
@@ -464,6 +473,7 @@ export class StreetViewController {
       this.infoEl.innerHTML = `
         <div class="street-bldg-title">${escapeHtml(title)}</div>
         <div class="street-bldg-sub">${escapeHtml(sub)}</div>
+        ${cfg.tile?.u === 9 && cfg.tile?.v === 6 ? '<button type="button" data-town-office>Open Town Hall</button>' : ''}
       `;
     }
   }

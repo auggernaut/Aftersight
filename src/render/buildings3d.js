@@ -955,13 +955,31 @@ function buildCoopSiteLot(b, flatB, emB, u, v, z, lot, dusk, info) {
   }
 
   if (lot.archetype === 'coop_commons' || lot.archetype === 'coop_annex') {
+    const exchange = lot.label === 'Valley AI Exchange' || lot.label === 'Cedar Cloud Exchange';
+    const leased = exchange && lot.owner === 'keystone';
+    const trim = leased ? '#385477' : '#269e78';
     const h = lot.archetype === 'coop_commons' ? (lot.level >= 3 ? 2.7 : 2.05) : 1.55;
     flatB.addGroundQuad(u + 0.02, v + 0.02, u + 0.98, v + 0.98, z + 0.012, '#d4d0c2');
     b.addBox(u + 0.1, v + 0.12, u + 0.9, v + 0.86, z, z + h, lot.archetype === 'coop_commons' ? '#ede6d8' : '#d6c4b0');
-    b.addBox(u + 0.08, v + 0.1, u + 0.92, v + 0.88, z + h, z + h + 0.26, '#269e78');
+    b.addBox(u + 0.08, v + 0.1, u + 0.92, v + 0.88, z + h, z + h + 0.26, trim);
     b.facades?.clad('brick', u + 0.1, v + 0.12, u + 0.9, v + 0.86, z, z + h, lot.archetype === 'coop_commons' ? '#ede6d8' : '#d6c4b0');
     b.facades?.door('north', v + 0.11, u + 0.5, z, 0.18, 0.78, 1);
-    b.facades?.sign('north', v + 0.095, u + 0.15, u + 0.85, z + h - 0.01, lot.archetype === 'coop_commons' ? 'Co-op Compute' : 'Library Annex');
+    b.facades?.sign('north', v + 0.095, u + 0.15, u + 0.85, z + h - 0.01, exchange ? lot.label : lot.archetype === 'coop_commons' ? 'Co-op Compute' : 'Library Annex');
+    if (exchange) {
+      // A louvered cooling gallery and illuminated entry canopy distinguish
+      // the wholesale racks from the community computer lab next door.
+      b.addBox(u + .32, v + .045, u + .68, v + .13, z + .81, z + .88, trim);
+      for (const x of [.16, .26, .74, .84]) {
+        b.addBox(u + x - .012, v + .095, u + x + .012, v + .13, z, z + h, trim);
+      }
+      for (const y of [.22, .42, .62]) {
+        b.addBox(u + .885, v + y, u + .966, v + y + .16, z + .04, z + .97, '#516577');
+        for (let i = 0; i < 6; i++) {
+          b.addBox(u + .965, v + y, u + .972, v + y + .16, z + .16 + i * .13, z + .19 + i * .13, '#b1bebd');
+        }
+        emB.addBox(u + .966, v + y + .02, u + .972, v + y + .13, z + .88, z + .92, leased ? '#72c0ff' : '#74f1bb');
+      }
+    }
     b.addWindowGrid(u + 0.1, v + 0.12, u + 0.9, v + 0.86, z + 0.2, z + h - 0.15, {
       floors: 2, colsU: 3, colsV: 2, northDoor: true, litChance: dusk > 0.2 ? 0.9 : 0.6, dusk, seed: lot.seed,
     }, emB);

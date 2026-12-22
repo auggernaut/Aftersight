@@ -1,4 +1,5 @@
 import './outlook.css';
+import { describeCivic } from '../sim/civic.js';
 import { outlookArt, outlookIcon } from './outlookArt.js';
 import { describeEvent, eventProfile, canPay } from '../sim/outlook.js';
 import { formatMonth } from '../sim/state.js';
@@ -90,6 +91,7 @@ function responses(s, report, selected) {
 }
 
 function article(s, e, pending) {
+  const { outlookNote } = describeCivic(s);
   const live = s.month >= e.start;
   const selected = e.options.find(opt => opt.id === pending);
   const months = e.remaining;
@@ -99,6 +101,7 @@ function article(s, e, pending) {
     <h3>${e.title}</h3>
     <p>${e.story}</p>
     <p class="outlook-local"><b>In Cedar Valley</b> ${e.why}</p>
+    ${outlookNote ? `<p class="outlook-local"><b>Town Hall</b> ${outlookNote}</p>` : ''}
     ${months ? `<div class="outlook-label"><b>${label}</b><span>Est. per month · ${months} ${months === 1 ? 'month' : 'months'} left</span></div>
       <div aria-live="polite">${numbers(selected?.effects || e.effects, selected && e.effects)}</div>` : ''}
     ${responses(s, e, selected)}

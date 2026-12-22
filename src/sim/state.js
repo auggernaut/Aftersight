@@ -55,6 +55,9 @@ export function makeMeterPoint(state) {
   const f = state?.forces || {};
   return {
     m: typeof state?.month === 'number' ? state.month : 0,
+    jobs: +(f.jobs ?? 62).toFixed(1),
+    trust: +(f.trust ?? 58).toFixed(1),
+    support: state?.perception?.support ?? null,
     mood: +(f.mood ?? 60).toFixed(1),
     localOwnership: +(f.localOwnership ?? 16).toFixed(1),
     wealthSpread: +(f.wealthSpread ?? 54).toFixed(1),

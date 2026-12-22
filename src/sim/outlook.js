@@ -47,11 +47,22 @@ function monthly(base, severity, option) {
   return effects;
 }
 
+// Town Hall prices a replacement campus agreement separately. Retire the
+// original equity exposure in previews, monthly settlement and past reports.
+function localExposure(s, event, profile) {
+  const contract = event.kind === 'compute' && s.civic?.contract;
+  const local = profile.local(contract ? { ...s.flags, equityRevenueActive: false } : s.flags);
+  if (event.kind === 'compute' && local.effects.treasury > 0 && (contract === 'share' || s.civic?.compute === 'coop')) {
+    local.why = 'Small businesses save on software, but wholesale buyers pay less for server time.';
+  }
+  return local;
+}
+
 export function eventEffects(s, withResponse = true) {
   const event = activeEvent(s);
   if (!event) return {};
   const profile = eventProfile(event);
-  return monthly(profile.local(s.flags).effects, event.severity,
+  return monthly(localExposure(s, event, profile).effects, event.severity,
     withResponse && profile.options.find(opt => opt.id === event.response));
 }
 
@@ -59,7 +70,7 @@ export function describeEvent(s) {
   const event = s.outlook?.event;
   if (!event) return null;
   const profile = eventProfile(event);
-  const { effects, why } = profile.local(s.flags);
+  const { effects, why } = localExposure(s, event, profile);
   const options = profile.options.map(option => ({
     ...option, effects: monthly(effects, event.severity, option),
   }));

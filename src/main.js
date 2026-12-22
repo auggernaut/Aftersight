@@ -1,4 +1,5 @@
 import './style.css';
+import { HallView } from './ui/hall.js';
 import { OutlookView } from './ui/outlook.js';
 import { loadArt } from './render/art.js';
 import { loadModels, modelNames, peopleNames } from './render/models.js';
@@ -32,7 +33,7 @@ const btnContinue = document.getElementById('btnContinue');
 // Bulletproof iOS Safari page-zoom prevention (pinch, twist, double-tap) while preserving
 // single-finger vertical scrolling inside scrollable cards/panels and PointerEvents on the map.
 (function installViewportZoomGuard() {
-  const SCROLLABLE_SEL = '.decision-card, .meter-card, .resident-card, .street-info-resident, .menu-popover, .outlook-scroll';
+  const SCROLLABLE_SEL = '.decision-card, .meter-card, .resident-card, .street-info-resident, .menu-popover, .outlook-scroll, .hall-scroll, .hall-rail';
   const INTERACTIVE_SEL = 'button, a, input, select, textarea, [role="button"], .map-pin, .resident-pin';
 
   const preventGesture = (e) => {
@@ -84,6 +85,7 @@ let pinLayer;
 let residentPinLayer;
 let engine;
 let outlook;
+let hall;
 const freshSeed = () => Date.now() >>> 0;
 let lastImpact = null;
 let knownPinIds = new Set();
@@ -234,10 +236,10 @@ hud = new HudView({
   onToggleAudio: () => soundManager.toggleMute(),
   onUiTap: () => soundManager.playSfx('sfx-ui-tap', { volume: 0.55 }),
   onNewGame: (replay = false) => {
+    if (!replay && !confirmNewValley()) return;
     streetView?.closeImmediate();
     meterPanel.close();
     residentCard.close();
-    engine.clearSave();
     engine.newGame(replay ? engine.state.seed : freshSeed());
     renderer.resetCamera();
   },
@@ -395,6 +397,7 @@ engine = new GameEngine({
   onStateChange: (state, town) => {
     hud.update(state, engine.speed);
     outlook.update(state);
+    hall.update(state);
     if (meterPanel.isOpen()) {
       meterPanel.refresh(state);
     }
@@ -511,6 +514,20 @@ engine = new GameEngine({
 });
 
 outlook = new OutlookView(engine, renderer, soundManager);
+hall = new HallView(engine, renderer, soundManager, {
+  prepare() {
+    streetView?.closeImmediate();
+    dismissOverlaysForStreet();
+    outlook.close();
+  },
+  visit: openStreetResident,
+  outlook: () => document.getElementById('outlookButton').click(),
+});
+document.getElementById('menuHall').addEventListener('click', () => hall.open());
+document.getElementById('menuTimelines').addEventListener('click', () => hall.open('timelines'));
+document.getElementById('streetInfo').addEventListener('click', event => {
+  if (event.target.closest('[data-town-office]')) hall.open();
+});
 
 let resizeAfterStreet = false;
 window.addEventListener('resize', () => {
@@ -539,7 +556,18 @@ if (engine.hasSavedGame()) {
   btnStart.textContent = 'New valley';
 }
 
+function confirmNewValley() {
+  return (!engine.running && !engine.hasSavedGame()) ||
+    window.confirm('Start a new valley? This replaces all timelines for the current town.');
+}
+
 function enterGame(continueSave) {
+  if (continueSave && !engine.loadSavedGame()) {
+    engine.running = false;
+    window.alert('Could not open this valley. Your saved timelines have been left in place. Try reloading before starting a new valley.');
+    return;
+  }
+  if (!continueSave && !confirmNewValley()) return;
   streetView?.closeImmediate();
   meterPanel.close();
   residentCard.close();
@@ -549,12 +577,8 @@ function enterGame(continueSave) {
   hud.setVisible(true);
   pinLayer.setVisible(true);
   residentPinLayer.setVisible(true);
-  if (continueSave && engine.loadSavedGame()) {
-    hud.update(engine.state, engine.speed);
-  } else {
-    engine.newGame(freshSeed());
-    hud.update(engine.state, engine.speed);
-  }
+  if (!continueSave) engine.newGame(freshSeed());
+  hud.update(engine.state, engine.speed);
   residentPinLayer.sync(engine.getResidentNewsIds(), engine.state.residents);
   renderer.fitCamera(true);
 }
@@ -577,7 +601,7 @@ function frame(now) {
   lastTime = now;
   // Leave the WebGL scene still under the report. Capture one frame on
   // opening or resizing, then spend the frame budget on the interface.
-  const hold = engine.outlookOpen ? `${innerWidth}/${innerHeight}/${engine.state.seed}` : null;
+  const hold = engine.outlookOpen || engine.hallOpen ? `${innerWidth}/${innerHeight}/${engine.state.seed}` : null;
   if (!hold || hold !== heldFrame) {
     engine.tickVisual(dt);
     renderer.render(engine.town, engine.agents, engine.state, dt);
@@ -649,7 +673,9 @@ window.__AS = {
   meterPanel,
   residentCard,
   streetView,
+  hall,
   startNew: (seed = 202603) => {
+    hall.close();
     outlook.close();
     streetView?.closeImmediate();
     meterPanel.close();
