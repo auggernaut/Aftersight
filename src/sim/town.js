@@ -561,6 +561,7 @@ export function evolveTown(town, state, opts = {}) {
   if (flags.shuttleCoop) roadNotes.push('Co-op electric shuttle route');
   else if (flags.corpRobotaxis) roadNotes.push('Corporate robotaxi corridor');
   if (flags.streetCanopy) roadNotes.push('Shaded oak canopy');
+  if (flags.carFreeMainSt) roadNotes.push('Weekend pedestrian promenade');
   if (flags.darkSky) roadNotes.push('Dark-sky shielded amber lamps');
   const roadStatus = roadNotes.length ? roadNotes.join(' · ') : 'Cedar Valley public street';
 
@@ -633,6 +634,7 @@ export function evolveTown(town, state, opts = {}) {
     buildingsUpgraded: 0,
     plattedNewLots: 0,
   };
+  let landTrustLandmarkCounted = false;
 
   const leftResidentByTile = new Map();
   for (const res of state.residents || []) {
@@ -1587,9 +1589,11 @@ export function evolveTown(town, state, opts = {}) {
       }
     } else if (lot.role === 'residential') {
       const unlocked = lot.expansionRing <= targetRoadStage;
+      const isNurseryLot = lot.slotIndex === 38 && Boolean(flags.childcareCommons || flags.franchiseCare);
       const ringBias = lot.expansionRing === 0 ? 0.15 : lot.expansionRing === 1 ? 0.24 : lot.expansionRing === 2 ? 0.45 : 0.68;
       const shouldFill =
         !lot.startsEmpty ||
+        isNurseryLot ||
         (unlocked && (growthFill > ringBias + lot.seed * 0.25 || (hasLuxurySub && lot.expansionRing === 1 && lot.seed < 0.7) || (hasLandTrust && lot.expansionRing <= 2 && lot.seed < 0.65)));
 
       const isRidgeBlock = tile.v <= 4 && tile.u <= 7;
@@ -1607,7 +1611,37 @@ export function evolveTown(town, state, opts = {}) {
         summary.housesTotal++;
         if (lot.startsEmpty) summary.plattedNewLots++;
 
-        if (flags.ridgeBuyouts && isRidgeBlock) {
+        if (isNurseryLot && flags.childcareCommons) {
+          lot.level = 2;
+          lot.condition = 'vibrant';
+          lot.owner = 'coop';
+          lot.archetype = 'nursery_commons';
+          lot.solar = true;
+          lot.garden = false;
+          lot.label = 'Maple Ave. Neighborhood Nursery';
+          lot.statusText = 'Neighbor-run four-family nursery · porch play yard & clinic check-ins';
+          summary.activeBuildings++;
+          summary.housesVibrant++;
+          summary.solarRoofs++;
+          summary.landmarksBuilt++;
+          spotPriority = 9;
+          spotTone = 'coop';
+          spotLabel = 'Maple Ave. Nursery';
+        } else if (isNurseryLot && flags.franchiseCare) {
+          lot.level = 2;
+          lot.condition = 'active';
+          lot.owner = 'keystone';
+          lot.archetype = 'franchise_daycare';
+          lot.solar = false;
+          lot.garden = false;
+          lot.label = 'App-Monitored Care Franchise';
+          lot.statusText = 'Corporate daycare pod · security cameras & tiered parent fees';
+          summary.activeBuildings++;
+          summary.landmarksBuilt++;
+          spotPriority = 8;
+          spotTone = 'corp';
+          spotLabel = 'Franchise Care Pod';
+        } else if (flags.ridgeBuyouts && isRidgeBlock) {
           lot.level = 0;
           lot.condition = 'vacant_weeds';
           lot.owner = 'vacant';
@@ -1693,6 +1727,10 @@ export function evolveTown(town, state, opts = {}) {
           if (lot.solar) summary.solarRoofs++;
           if (lot.level >= 2) summary.buildingsUpgraded++;
           if (hasLandTrust && lot.owner === 'coop') {
+            if (!landTrustLandmarkCounted) {
+              landTrustLandmarkCounted = true;
+              summary.landmarksBuilt++;
+            }
             spotPriority = 7;
             spotTone = 'coop';
             spotLabel = 'Land Trust Cottages';

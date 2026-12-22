@@ -1057,6 +1057,7 @@ export class GameEngine {
       ['shuttleCoop', 8, 8, 'coop', 'Co-op Electric Shuttles'],
       ['corpRobotaxis', 8, 8, 'corp', 'Corporate Robotaxis'],
       ['streetCanopy', 8, 8, 'coop', 'Shaded Oak Streets'],
+      ['carFreeMainSt', 8, 8, 'coop', 'Main St. Promenade'],
       ['corpStreets', 8, 8, 'corp', 'Corporate Sensor Poles'],
       ['muniFiber', 8, 8, 'coop', 'Open Municipal Fiber'],
       ['surveillanceDrones', 8, 8, 'warn', 'Patrol Drones Deployed'],

@@ -451,6 +451,110 @@ function buildHouseLot(b, flatB, emB, addTree, u, v, z, lot, season, dusk, info)
   flatB.addGroundQuad(u + 0.04, v + 0.04, u + 0.96, v + 0.96, z + 0.01, yardCol);
   flatB.addGroundQuad(u + 0.43, v + 0.72, u + 0.57, v + 0.96, z + 0.018, boarded ? '#8f8878' : '#d2cbb9');
 
+  // Maple Ave. Neighborhood Nursery (co-op childcare commons)
+  if (lot.archetype === 'nursery_commons') {
+    const lawn = season === 'winter' ? '#d4e0e2' : '#74b85b';
+    flatB.addGroundQuad(u + 0.04, v + 0.04, u + 0.96, v + 0.96, z + 0.012, lawn);
+    flatB.addGroundQuad(u + 0.42, v + 0.56, u + 0.58, v + 0.96, z + 0.02, '#dfd3bc');
+    addGroundBlob(flatB, u + 0.1, v + 0.08, u + 0.9, v + 0.56, z);
+
+    // Warm cream & honey-cedar nursery cottage on the north half
+    const h = 1.46;
+    b.addBox(u + 0.1, v + 0.08, u + 0.9, v + 0.54, z, z + h, '#fff1d6', { noTop: true });
+    b.facades?.clad('wood', u + 0.1, v + 0.08, u + 0.9, v + 0.54, z, z + h, '#fff1d6');
+    b.addBox(u + 0.09, v + 0.07, u + 0.91, v + 0.55, z, z + 0.12, '#a8967c');
+    b.facades?.door('south', v + 0.548, u + 0.5, z, 0.17, 0.72, 2);
+    b.addBox(u + 0.43, v + 0.53, u + 0.57, v + 0.555, z, z + 0.7, '#b85c38');
+    b.addWindowGrid(u + 0.1, v + 0.08, u + 0.9, v + 0.54, z + 0.18, z + h - 0.12, {
+      floors: 1, colsU: 3, colsV: 1, southDoor: true, litChance: dusk > 0.2 ? 0.85 : 0.55, dusk, seed: lot.seed,
+    }, emB);
+    // Emerald gable roof + solar array
+    b.addGable(u + 0.06, v + 0.05, u + 0.94, v + 0.57, z + h, 0.68, '#2a8668', '#fff1d6', 'u');
+    b.addSlopedSolarPanel(u + 0.12, v + 0.08, u + 0.88, v + 0.54, z + h, 0.68, 'u');
+    // Wide cedar front porch facing the play yard
+    b.addBox(u + 0.16, v + 0.54, u + 0.84, v + 0.65, z + 0.02, z + 0.08, '#c79b6b');
+    b.addBox(u + 0.14, v + 0.54, u + 0.86, v + 0.66, z + 0.74, z + 0.8, '#2a8668', { withBottom: true });
+    for (const px of [0.18, 0.4, 0.6, 0.82]) {
+      b.addBox(u + px - 0.015, v + 0.62, u + px + 0.015, v + 0.65, z + 0.08, z + 0.74, '#f5e6cc');
+    }
+    if (dusk > 0.2) {
+      emB.addBox(u + 0.48, v + 0.6, u + 0.52, v + 0.64, z + 0.66, z + 0.73, '#ffe49c');
+    }
+
+    // Fenced sunlit play yard facing Maple Ave.
+    for (const [x0, y0, x1, y1] of [
+      [0.08, 0.92, 0.39, 0.92],
+      [0.61, 0.92, 0.92, 0.92],
+      [0.08, 0.58, 0.08, 0.92],
+      [0.92, 0.58, 0.92, 0.92],
+    ]) {
+      b.facades?.fence(u + x0, v + y0, u + x1, v + y1, z);
+    }
+    for (const [px, pv] of [[0.08, 0.92], [0.39, 0.92], [0.61, 0.92], [0.92, 0.92]]) {
+      flatB.addBox(u + px - 0.018, v + pv - 0.018, u + px + 0.018, v + pv + 0.018, z + 0.01, z + 0.34, '#f3e7d0');
+    }
+
+    // Wooden playhouse & yellow slide on west play yard
+    flatB.addBox(u + 0.14, v + 0.69, u + 0.31, v + 0.85, z + 0.015, z + 0.34, '#c7884e');
+    flatB.addGable(u + 0.12, v + 0.67, u + 0.33, v + 0.87, z + 0.34, 0.22, '#e06d44', '#f7e4c2', 'u');
+    flatB.addBeam([u + 0.31, v + 0.77, z + 0.26], [u + 0.41, v + 0.84, z + 0.04], 0.032, '#f2bf49');
+
+    // Warm timber sandbox + garden bed on east play yard
+    flatB.addBox(u + 0.65, v + 0.71, u + 0.86, v + 0.87, z + 0.015, z + 0.12, '#a87444');
+    flatB.addGroundQuad(u + 0.68, v + 0.74, u + 0.83, v + 0.84, z + 0.122, '#ebd498');
+    if (season !== 'winter') {
+      addBlooms(b.facades, u + 0.24, v + 0.9, z + 0.1, 0.22, 0.14);
+      addBlooms(b.facades, u + 0.76, v + 0.9, z + 0.1, 0.22, 0.14);
+    }
+
+    // Play-yard pennant string across the porch yard
+    b.addBeam([u + 0.18, v + 0.675, z + 0.71], [u + 0.82, v + 0.675, z + 0.71], 0.006, '#5c4b3a');
+    const flagsCol = ['#e86842', '#f2bf49', '#2ea880', '#4d9fd6'];
+    for (let k = 0; k < 4; k++) {
+      const fx = u + 0.24 + k * 0.17;
+      emB.addBox(fx - 0.032, v + 0.668, fx + 0.032, v + 0.692, z + 0.64, z + 0.71, flagsCol[k]);
+    }
+    addTree(u + 0.86, z * Z_SCALE, v + 0.62, 0.48, false, lot.seed);
+    info.heightZ = h + 0.75;
+    return;
+  }
+
+  // Corporate camera-monitored daycare franchise pod
+  if (lot.archetype === 'franchise_daycare') {
+    flatB.addGroundQuad(u + 0.04, v + 0.04, u + 0.96, v + 0.96, z + 0.012, '#757a84');
+    flatB.addGroundQuad(u + 0.12, v + 0.66, u + 0.76, v + 0.91, z + 0.02, '#8b929d');
+    flatB.addGroundQuad(u + 0.14, v + 0.92, u + 0.86, v + 0.95, z + 0.022, '#e2be4b');
+    addGroundBlob(flatB, u + 0.12, v + 0.1, u + 0.88, v + 0.6, z);
+
+    const h = 1.62;
+    b.addBox(u + 0.12, v + 0.1, u + 0.88, v + 0.58, z, z + h, '#dfe3e8');
+    b.addBox(u + 0.11, v + 0.09, u + 0.89, v + 0.59, z + h - 0.22, z + h, '#7b4ce2');
+    b.addBox(u + 0.11, v + 0.09, u + 0.89, v + 0.59, z + h, z + h + 0.08, '#464b56');
+    b.addBox(u + 0.24, v + 0.22, u + 0.42, v + 0.4, z + h + 0.08, z + h + 0.28, '#9aa2ad');
+    b.addBox(u + 0.56, v + 0.24, u + 0.74, v + 0.42, z + h + 0.08, z + h + 0.24, '#8f97a3');
+    b.addBox(u + 0.43, v + 0.57, u + 0.57, v + 0.6, z, z + 0.72, '#3a4252');
+    b.addWindowGrid(u + 0.12, v + 0.1, u + 0.88, v + 0.58, z + 0.24, z + h - 0.3, {
+      floors: 1, colsU: 3, colsV: 1, southDoor: true, litChance: dusk > 0.25 ? 0.65 : 0.3, dusk, seed: lot.seed,
+    }, emB);
+    // Security perimeter rail with grounded steel posts & tall camera mast
+    for (const [x0, y0, x1, y1] of [
+      [0.11, 0.91, 0.77, 0.91],
+      [0.11, 0.62, 0.11, 0.91],
+      [0.77, 0.62, 0.77, 0.91],
+    ]) {
+      flatB.addBeam([u + x0, v + y0, z + 0.28], [u + x1, v + y1, z + 0.28], 0.012, '#454a56');
+      flatB.addBeam([u + x0, v + y0, z + 0.14], [u + x1, v + y1, z + 0.14], 0.008, '#555b68');
+    }
+    for (const [px, pv] of [[0.11, 0.62], [0.11, 0.91], [0.44, 0.91], [0.77, 0.91], [0.77, 0.62]]) {
+      flatB.addBox(u + px - 0.014, v + pv - 0.014, u + px + 0.014, v + pv + 0.014, z + 0.01, z + 0.31, '#3c414d');
+    }
+    b.addCylinder(u + 0.86, v + 0.84, 0.022, 0.016, z, z + 2.08, '#3f4552', 6);
+    b.addBox(u + 0.8, v + 0.8, u + 0.89, v + 0.88, z + 1.98, z + 2.1, '#eef1f6');
+    emB.addBox(u + 0.81, v + 0.86, u + 0.85, v + 0.89, z + 2.01, z + 2.07, '#a56eff');
+    info.heightZ = 2.15;
+    return;
+  }
+
   // McMansion
   if (lot.archetype === 'mcmansion') {
     flatB.addGroundQuad(u + 0.05, v + 0.05, u + 0.95, v + 0.95, z + 0.014, '#b8b3a8');

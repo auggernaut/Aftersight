@@ -3105,6 +3105,8 @@ async function run() {
         darkSky: true,
         ridgeObservatory: true,
         bathhouseCommons: true,
+        childcareCommons: true,
+        carFreeMainSt: true,
       });
       eng.advanceOneMonth();
       const depot0 = eng.town.get(6, 13).lot.archetype;
@@ -3115,6 +3117,7 @@ async function run() {
       const riverEast = eng.town.get(15, 6).lot.archetype;
       const riverBathhouse = eng.town.get(15, 7).lot.archetype;
       const ridgeObs = eng.town.get(3, 2).lot.archetype;
+      const mapleNursery = eng.town.get(9, 11).lot.archetype;
       const ridgeBerm = Boolean(eng.town.get(1, 2).lot.noiseCapped);
       const roadFiber = eng.town.get(8, 8).statusText || '';
       const agrivoltaicFarms = eng.town.tiles.filter((t) => t.lot && t.lot.agrivoltaics).length;
@@ -3127,7 +3130,7 @@ async function run() {
       const fireDrones = eng.agents.drones.filter((d) => d.kind === 'fire_scout').length;
       const firePulses = window.__AS.renderer.pulses.length;
 
-      // Corporate path visuals: surveillance drones, insurer drones, sensor poles, hologram arena & lights-out factory
+      // Corporate path visuals: surveillance drones, insurer drones, sensor poles, hologram arena, lights-out factory & franchise daycare
       window.__AS.startNew(202603);
       Object.assign(eng.state.flags, {
         robotCrewsCorp: true,
@@ -3136,19 +3139,21 @@ async function run() {
         insurerDrones: true,
         corpStreets: true,
         hologramVenue: true,
+        franchiseCare: true,
       });
       eng.advanceOneMonth();
       const corpDepot0 = eng.town.get(6, 13).lot.archetype;
       const corpDepot1 = eng.town.get(7, 13).lot.archetype;
       const corpRiver = eng.town.get(15, 6).lot.archetype;
+      const corpCare = eng.town.get(9, 11).lot.archetype;
       const corpRoad = eng.town.get(8, 8).statusText || '';
       const patrolDrones = eng.agents.drones.filter((d) => d.kind === 'patrol').length;
       const insurerDrones = eng.agents.drones.filter((d) => d.kind === 'insurer').length;
 
       return {
-        depot0, depot1, school1, clinic0, clinic1, riverEast, riverBathhouse, ridgeObs, ridgeBerm, roadFiber, agrivoltaicFarms,
+        depot0, depot1, school1, clinic0, clinic1, riverEast, riverBathhouse, ridgeObs, mapleNursery, ridgeBerm, roadFiber, agrivoltaicFarms,
         fireDrones, firePulses,
-        corpDepot0, corpDepot1, corpRiver, corpRoad, patrolDrones, insurerDrones,
+        corpDepot0, corpDepot1, corpRiver, corpCare, corpRoad, patrolDrones, insurerDrones,
       };
     });
     assert.strictEqual(visualConseq.depot0, 'robot_coop', 'Slot 0 of Mill St. depot should show Robot Co-op');
@@ -3159,8 +3164,10 @@ async function run() {
     assert.strictEqual(visualConseq.riverEast, 'music_theater', 'Human-Stage Theater should appear on east riverbank');
     assert.strictEqual(visualConseq.riverBathhouse, 'bathhouse_commons', 'Waste-Heat Bathhouse should appear on east riverbank slot 27');
     assert.strictEqual(visualConseq.ridgeObs, 'ridge_observatory', 'Public Observatory dome should appear on Cedar Ridge slot 5');
+    assert.strictEqual(visualConseq.mapleNursery, 'nursery_commons', 'Maple Ave. Neighborhood Nursery should appear on (9, 11)');
     assert.strictEqual(visualConseq.ridgeBerm, true, 'Noise cap should enable acoustic berm on Cedar Ridge');
     assert(visualConseq.roadFiber.includes('fiber'), `Municipal fiber should update street status, got: ${visualConseq.roadFiber}`);
+    assert(visualConseq.roadFiber.includes('promenade'), `Car-free Main Street should update street status, got: ${visualConseq.roadFiber}`);
     assert(visualConseq.roadFiber.includes('Dark-sky'), `Dark-sky lamps should update street status, got: ${visualConseq.roadFiber}`);
     assert(visualConseq.agrivoltaicFarms >= 5, `Agrivoltaics should shade multiple farm lots, got ${visualConseq.agrivoltaicFarms}`);
     assert(visualConseq.fireDrones >= 2, `Expected >=2 fire-scout drones, got ${visualConseq.fireDrones}`);
@@ -3168,6 +3175,7 @@ async function run() {
     assert.strictEqual(visualConseq.corpDepot0, 'robot_corp', 'Corporate Robot Yard should appear on depot slot 0');
     assert.strictEqual(visualConseq.corpDepot1, 'lights_out_factory', 'Lights-Out Factory should appear on depot slot 1');
     assert.strictEqual(visualConseq.corpRiver, 'hologram_arena', 'Hologram Arena should appear on east riverbank');
+    assert.strictEqual(visualConseq.corpCare, 'franchise_daycare', 'Franchise Care Pod should appear on (9, 11)');
     assert(visualConseq.corpRoad.includes('Corporate-managed'), `Corp streets should update street status, got: ${visualConseq.corpRoad}`);
     assert(visualConseq.patrolDrones >= 3 && visualConseq.insurerDrones >= 2, 'Corporate drones should fly over town');
 
@@ -3949,6 +3957,30 @@ async function run() {
     assert(mAfterChoice.snap.pulses.some((p) => p.u === 2 && p.v === 1), 'Mobile choice should highlight the anchor spot');
     assert.strictEqual(mAfterChoice.toastCount, 0, 'Phone must never show old .toast banners under the HUD');
     assert.strictEqual(mAfterChoice.headlineCount, 0, 'Phone must never pop up map text headlines after choices');
+
+    // Verify off-screen bottom-left decision pins stay clear of #townDock on 390x664 phone
+    const dockClearance = await mPage.evaluate(() => {
+      const eng = window.__AS.engine;
+      const r = window.__AS.renderer;
+      window.__AS.spawnPin('solar_microgrid');
+      r.zoomBy(2.2);
+      r.targetX += 11;
+      r.targetZ -= 11;
+      return new Promise((resolve) => setTimeout(() => {
+        const dock = document.getElementById('townDock')?.getBoundingClientRect();
+        const pin = document.querySelector('.map-pin[data-card-id="solar_microgrid"]')?.getBoundingClientRect();
+        const overlaps = Boolean(
+          dock && pin &&
+          !(pin.right <= dock.left + 1 || dock.right <= pin.left + 1 || pin.bottom <= dock.top + 1 || dock.bottom <= pin.top + 1)
+        );
+        resolve({
+          overlaps,
+          dock: dock ? { l: Math.round(dock.left), t: Math.round(dock.top), r: Math.round(dock.right), b: Math.round(dock.bottom) } : null,
+          pin: pin ? { l: Math.round(pin.left), t: Math.round(pin.top), r: Math.round(pin.right), b: Math.round(pin.bottom) } : null,
+        });
+      }, 250));
+    });
+    assert.strictEqual(dockClearance.overlaps, false, `Off-screen phone pin must stay clear of #townDock: ${JSON.stringify(dockClearance)}`);
 
     // Phone resident story pin flow (390x664): trigger event -> pin appears (>= 44x44, zero prose) -> touch tap swoops into street view with "Just happened" -> pin clears -> back returns to town
     await mPage.evaluate(() => {

@@ -170,25 +170,47 @@ export class PinLayer {
 
     // Avoid overlapping the bottom-right camera pill (audio / rotate / + / - / fit)
     const camZone = isMobile
-      ? { left: Math.max(safeLeft + 48, vw - 232), top: vh - 82 }
+      ? { left: Math.max(safeLeft + 48, vw - 244), top: vh - 86 }
       : { left: Math.max(safeLeft + 48, vw - 92), top: vh - 252 };
 
-    return { safeLeft, safeRight, safeTop, safeBottom, camZone };
+    // Avoid overlapping the bottom-left Town Hall + Valley Outlook dock
+    const dockZone = vw <= 374
+      ? { right: Math.min(safeRight - 48, 200), top: vh - 200 }
+      : vw <= 680
+        ? { right: Math.min(safeRight - 48, 196), top: vh - 144 }
+        : isMobile
+          ? { right: Math.min(camZone.left - 8, 424), top: vh - 92 }
+          : { right: Math.min(camZone.left - 8, 488), top: vh - 108 };
+
+    return { safeLeft, safeRight, safeTop, safeBottom, camZone, dockZone };
   }
 
   clampToSafe(x, y, layout) {
-    const { safeLeft, safeRight, safeTop, safeBottom, camZone } = layout;
+    const { safeLeft, safeRight, safeTop, safeBottom, camZone, dockZone } = layout;
     let cx = Math.max(safeLeft, Math.min(safeRight, x));
     let cy = Math.max(safeTop, Math.min(safeBottom, y));
 
-    // Keep clear of the camera control pill when no card is open
-    if (!this.openPinId && cx > camZone.left && cy > camZone.top) {
-      const dx = cx - camZone.left;
-      const dy = cy - camZone.top;
-      if (dy <= dx) {
-        cy = Math.max(safeTop, camZone.top);
-      } else {
-        cx = Math.max(safeLeft, camZone.left);
+    // Keep clear of bottom corner controls (Town Hall / Outlook dock and camera pill) when no card is open
+    if (!this.openPinId) {
+      if (cx < dockZone.right && cy > dockZone.top) {
+        const dx = dockZone.right - cx;
+        const dy = cy - dockZone.top;
+        const hitsCam = dockZone.right > camZone.left && cy > camZone.top;
+        if (hitsCam || dy <= dx) {
+          cy = Math.max(safeTop, dockZone.top);
+        } else {
+          cx = Math.min(safeRight, dockZone.right);
+        }
+      }
+      if (cx > camZone.left && cy > camZone.top) {
+        const dx = cx - camZone.left;
+        const dy = cy - camZone.top;
+        const hitsDock = camZone.left < dockZone.right && cy > dockZone.top;
+        if (hitsDock || dy <= dx) {
+          cy = Math.max(safeTop, camZone.top);
+        } else {
+          cx = Math.max(safeLeft, camZone.left);
+        }
       }
     }
     return { x: cx, y: cy };
@@ -209,7 +231,7 @@ export class PinLayer {
     }
 
     const layout = this.getSafeLayout(vw, vh);
-    const { safeLeft, safeRight, safeTop, safeBottom, camZone } = layout;
+    const { safeLeft, safeRight, safeTop, safeBottom, camZone, dockZone } = layout;
     const midX = (safeLeft + safeRight) / 2;
     const midY = (safeTop + safeBottom) / 2;
     const hasOpen = Boolean(this.openPinId);
@@ -238,6 +260,7 @@ export class PinLayer {
         rawCy < safeTop ||
         rawCy > safeBottom;
       const inCamZone = validProj && !hasOpen && rawCx > camZone.left && rawCy > camZone.top;
+      const inDockZone = validProj && !hasOpen && rawCx < dockZone.right && rawCy > dockZone.top;
 
       let cx = rawCx;
       let cy = rawCy;
@@ -270,7 +293,7 @@ export class PinLayer {
         const clamped = this.clampToSafe(midX + dx * t, midY + dy * t, layout);
         cx = clamped.x;
         cy = clamped.y;
-      } else if (inCamZone) {
+      } else if (inCamZone || inDockZone) {
         const clamped = this.clampToSafe(rawCx, rawCy, layout);
         cx = clamped.x;
         cy = clamped.y;

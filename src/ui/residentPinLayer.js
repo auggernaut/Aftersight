@@ -189,20 +189,38 @@ export class ResidentPinLayer {
     const safeTop = isMobile ? 100 : 122;
     const safeBottom = vh - (isMobile ? 26 : 30);
     const camZone = isMobile
-      ? { left: Math.max(safeLeft + 44, vw - 228), top: vh - 78 }
+      ? { left: Math.max(safeLeft + 44, vw - 240), top: vh - 82 }
       : { left: Math.max(safeLeft + 44, vw - 88), top: vh - 248 };
-    return { isMobile, safeLeft, safeRight, safeTop, safeBottom, camZone };
+    const dockZone = vw <= 374
+      ? { right: Math.min(safeRight - 44, 196), top: vh - 196 }
+      : vw <= 680
+        ? { right: Math.min(safeRight - 44, 192), top: vh - 140 }
+        : isMobile
+          ? { right: Math.min(camZone.left - 8, 420), top: vh - 88 }
+          : { right: Math.min(camZone.left - 8, 484), top: vh - 104 };
+    return { isMobile, safeLeft, safeRight, safeTop, safeBottom, camZone, dockZone };
   }
 
   clampToSafe(x, y, layout) {
-    const { safeLeft, safeRight, safeTop, safeBottom, camZone } = layout;
+    const { safeLeft, safeRight, safeTop, safeBottom, camZone, dockZone } = layout;
     let cx = Math.max(safeLeft, Math.min(safeRight, x));
     let cy = Math.max(safeTop, Math.min(safeBottom, y));
 
+    if (cx < dockZone.right && cy > dockZone.top) {
+      const dx = dockZone.right - cx;
+      const dy = cy - dockZone.top;
+      const hitsCam = dockZone.right > camZone.left && cy > camZone.top;
+      if (hitsCam || dy <= dx) {
+        cy = Math.max(safeTop, dockZone.top);
+      } else {
+        cx = Math.min(safeRight, dockZone.right);
+      }
+    }
     if (cx > camZone.left && cy > camZone.top) {
       const dx = cx - camZone.left;
       const dy = cy - camZone.top;
-      if (dy <= dx) {
+      const hitsDock = camZone.left < dockZone.right && cy > dockZone.top;
+      if (hitsDock || dy <= dx) {
         cy = Math.max(safeTop, camZone.top);
       } else {
         cx = Math.max(safeLeft, camZone.left);
