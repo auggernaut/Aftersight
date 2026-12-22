@@ -248,6 +248,13 @@ export const ANCHOR_AREAS = {
       [7, 3],
     ],
   },
+  maple_nursery: {
+    name: 'Maple Ave.',
+    tiles: [
+      [9, 11],
+      [11, 11],
+    ],
+  },
 };
 
 const FLAG_TO_ANCHOR = [
@@ -504,7 +511,7 @@ export function inferPinIcon(card, anchorKey) {
   if (area === 'river_arts' || area === 'river_theater') return 'arts';
   if (area === 'main_road' || area === 'ridge_road' || area === 'bridge') return 'road';
   if (area === 'main_street' || area === 'main_market' || area === 'main_newsroom') return 'shop';
-  if (area === 'housing' || area === 'housing_ridge') return 'home';
+  if (area === 'housing' || area === 'housing_ridge' || area === 'maple_nursery') return 'home';
   return 'civic';
 }
 

@@ -359,6 +359,28 @@ export class Terrain3D {
         } else if (canopy && (u + v) % 3 === 1 && z < 0.2) {
           plant(u + 0.018, z * Z_SCALE, v + 0.018, 0.58, false, seed);
         }
+        // Car-free Main Street promenade: curb cedar planters, wooden bollards & overhead warm string lights
+        if (env.carFreeMainSt && main && u >= 6 && u <= 11 && u !== 8) {
+          const foliage = season === 'winter' ? '#b7c7be' : '#4fa364';
+          for (const edgeV of [v + 0.165, v + 0.835]) {
+            // Cedar flower planter tucked along the curb lip (clear of 0.095 sidewalk and 0.33/0.67 lanes)
+            terrainB.addBox(u + 0.36, edgeV - 0.028, u + 0.64, edgeV + 0.028, 0.054, 0.24, '#a66b3c');
+            terrainB.addBox(u + 0.38, edgeV - 0.022, u + 0.62, edgeV + 0.022, 0.24, 0.34, foliage);
+            // Warm wooden & brass pedestrian bollards flanking each block
+            for (const bx of [u + 0.24, u + 0.76]) {
+              terrainB.addCylinder(bx, edgeV, 0.018, 0.016, 0.054, 0.31, '#5d4736', 6);
+              terrainB.addCylinder(bx, edgeV, 0.019, 0.019, 0.28, 0.315, '#e2b659', 6);
+            }
+          }
+          // Overhead string-light garland spanning across Main Street (high above traffic and walkers)
+          const gx = u + 0.5;
+          terrainB.addBeam([gx, v + 0.04, 1.48], [gx, v + 0.5, 1.37], 0.005, '#2b3e47');
+          terrainB.addBeam([gx, v + 0.5, 1.37], [gx, v + 0.96, 1.48], 0.005, '#2b3e47');
+          const bulbCol = env.dusk > 0.2 ? '#ffdf88' : '#f7e5b7';
+          for (const [bv, bz] of [[0.2, 1.44], [0.36, 1.4], [0.5, 1.37], [0.64, 1.4], [0.8, 1.44]]) {
+            emissiveB.addBox(gx - 0.018, v + bv - 0.018, gx + 0.018, v + bv + 0.018, bz - 0.036, bz, bulbCol);
+          }
+        }
         continue;
       }
 

@@ -5474,7 +5474,7 @@ export const CARDS = [
     id: 'valley_childcare_commons',
     tag: 'Care',
     priority: 74,
-    anchor: 'housing',
+    anchor: 'maple_nursery',
     kind: 'request',
     defaultChoice: 'family_only_care',
     speaker: { name: 'Dr. Samira Patel', role: 'Valley Clinic Lead', portrait: 'samira' },
@@ -5503,6 +5503,7 @@ export const CARDS = [
         label: 'Approve camera-monitored corporate daycare franchises',
         hint: '+$3M permit fees & quick slots; steep monthly tuition squeezes families',
         effects: { treasury: 3, jobs: 2, corporatePresence: 9, wealthSpread: -5, trust: -4 },
+        setFlags: ['franchiseCare'],
         toast: 'App-monitored franchise centers open near the highway with tiered parent fees.',
       },
       {

@@ -3369,6 +3369,7 @@ export class TownRenderer {
     const corpStreets = Boolean(state.flags.corpStreets);
     const muniFiber = Boolean(state.flags.muniFiber);
     const darkSky = Boolean(state.flags.darkSky);
+    const carFreeMainSt = Boolean(state.flags.carFreeMainSt);
     const envBits =
       (canopy ? 1 : 0) |
       (corpStreets ? 2 : 0) |
@@ -3376,7 +3377,8 @@ export class TownRenderer {
       (state.flags.noiseCapped ? 8 : 0) |
       (state.flags.commonsCharter || state.flags.postLaborCharter ? 16 : 0) |
       (darkSky ? 32 : 0) |
-      (state.flags.microHydroCompute ? 64 : 0);
+      (state.flags.microHydroCompute ? 64 : 0) |
+      (carFreeMainSt ? 128 : 0);
     const key = [state.month, state.decisionsMade, lightBucket, envBits, season, drought].join('/');
     if (town !== this.lastTownRebuilt || this.landKey !== key) {
       this.landKey = key;
@@ -3391,6 +3393,7 @@ export class TownRenderer {
         corpStreets,
         muniFiber,
         darkSky,
+        carFreeMainSt,
       };
       this.terrain3d.rebuild(town, env);
       this.buildings3d.rebuild(town, env);
