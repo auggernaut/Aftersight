@@ -7,9 +7,36 @@ import { clump, tuft } from './valleyLife3d.js';
 const rockColors = ['#c5b299', '#9c8070', '#958d79', '#d2b890', '#8a807b'];
 const WATER_Y = -0.35 * Z_SCALE;
 
+// A dry shelf of sand above a darker line of wet gravel. Sample the
+// shoreline in world space so the profile joins across tile boundaries.
+// Keep the navigable channel and the water plane under boats unchanged.
+function exposedBank(b, edge, drought, startTurn, endTurn) {
+  let prev;
+  for (let i = 0; i <= 8; i++) {
+    const t = i / 8;
+    const [x, , z] = edge(t, 0, WATER_Y);
+    const grain = hash2(x * 8, z * 8, 271);
+    // Leave room for the stern to swing out at both freight landings.
+    const landing = Math.min(Math.abs(z - 0.5), Math.abs(z - 16.2));
+    const taper = Math.min(0.18 + 6 * landing ** 2, startTurn ? t * 2 : 1, endTurn ? (1 - t) * 2 : 1);
+    const reach = (0.055 + 0.03 * drought) * taper *
+      (0.73 + 0.19 * Math.sin(z * 4 + x * 9) + 0.08 * grain);
+    const row = [
+      edge(t, 0, WATER_Y + reach * 0.31),
+      edge(t, reach * 0.7, WATER_Y + reach * 0.08),
+      edge(t, reach, WATER_Y - 0.003),
+    ];
+    if (prev) {
+      b.addQuadRaw(prev[0], prev[1], row[1], row[0], '#e1bc83', 0.92 + 0.12 * grain);
+      b.addQuadRaw(prev[1], prev[2], row[2], row[1], '#a78360', 0.91 + 0.15 * grain);
+    }
+    prev = row;
+  }
+}
+
 // World-space color variations continue across the tile seams. Slow changes
 // in depth sit behind the smaller, faster flashes of moving reflected light.
-export function riverSurface(b, detail, town, u, v, color, season) {
+export function riverSurface(b, detail, town, u, v, color, season, drought = 0) {
   const water = (x, z) => {
     const t = town.get(x, z);
     return !t || t.kind === 'water' || t.kind === 'bridge';
@@ -42,8 +69,10 @@ export function riverSurface(b, detail, town, u, v, color, season) {
   if (detail && town.get(u, v)?.kind !== 'bridge') {
     const rng = createRng((v * GRID_SIZE + u) * 1831);
     const light = mixColorHex(color, '#e6ffed', 0.52);
-    for (let i = 0; i < 7; i++) {
-      const x = u + 0.18 + rng() * 0.64, z = v + 0.12 + rng() * 0.74;
+    const inset = drought * 0.04;
+    for (let i = 0; i < 7 - drought; i++) {
+      const x = u + 0.18 + inset + rng() * (0.64 - inset * 2);
+      const z = v + 0.12 + inset + rng() * (0.74 - inset * 2);
       const turn = n || s ? 0.88 : (rng() - 0.5) * 0.4;
       const d = 0.052 + rng() * 0.079;
       const point = (k, side) => {
@@ -67,12 +96,16 @@ export function riverSurface(b, detail, town, u, v, color, season) {
       v + 0.5 + dz * (0.5 - depth) + dx * (t - 0.5),
     ];
     b.addQuadRaw(edge(0, 0, WATER_Y), edge(1, 0, WATER_Y), edge(1, 0, top), edge(0, 0, top), '#766552');
-    if (!detail || neighbor.kind === 'road' || neighbor.lot?.archetype === 'science_lab') continue;
+    if (!detail) continue;
 
     // Keep the inside of a bend open for the turn of a long barge,
     // and tuck stones under the bank where the kayakers paddle.
     const startTurn = water(u + dx + dz, v + dz - dx);
     const endTurn = water(u + dx - dz, v + dz + dx);
+    if (drought) {
+      exposedBank(detail, edge, drought, startTurn || !water(u + dz, v - dx), endTurn || !water(u - dz, v + dx));
+    }
+    if (neighbor.kind === 'road' || neighbor.lot?.archetype === 'science_lab') continue;
     const rng = createRng((u + GRID_SIZE * v) * 142 + dx * 3 + dz);
     for (let i = 0; i < 6; i++) {
       if ((i === 0 && startTurn) || (i === 5 && endTurn)) continue;
@@ -92,7 +125,7 @@ export function riverSurface(b, detail, town, u, v, color, season) {
       }
 
       // Slender wakes curl around the exposed stones.
-      const offset = 0.09 + rng() * 0.065;
+      const offset = 0.09 + drought * 0.02 + rng() * 0.065;
       const foam = rng() < 0.4 ? '#f0fffc' : '#8ddfd1';
       for (let j = 0; j < 3; j++) {
         const wake = (k, width) => edge(t - 0.068 + k * 0.041,

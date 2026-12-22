@@ -1,3 +1,4 @@
+import { activeEvent, eventEffects, eventProfile } from './outlook.js';
 import { computeVitality } from './state.js';
 
 export const METER_KEYS = ['mood', 'wealthSpread', 'energyWater', 'population', 'treasury'];
@@ -169,8 +170,13 @@ export function computeCashflowBreakdown(state) {
     interest = Math.min(0.68, debt * 0.026 + Math.max(0, debt - 16) * 0.015);
   }
 
+  const external = eventEffects(state).treasury || 0;
+  if (external > 0) income += external;
+  else upkeep -= external;
+
   const net = +(income - upkeep - interest).toFixed(2);
   return {
+    external,
     income: +income.toFixed(2),
     upkeep: +upkeep.toFixed(2),
     interest: +interest.toFixed(2),
@@ -321,6 +327,10 @@ export function getMeterFactors(state, key, limit = 4) {
     }
   }
 
+  const direct = eventEffects(state)[key];
+  if (direct) {
+    factors.push({ label: eventProfile(activeEvent(state)).title, dir: direct > 0 ? '+' : '-', weight: Math.abs(direct) });
+  }
   factors.sort((a, b) => b.weight - a.weight);
   return factors.slice(0, limit);
 }

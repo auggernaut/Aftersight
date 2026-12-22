@@ -33,6 +33,7 @@ import { nearestTraffic, tripVantage } from './tripView.js';
 import { HUMAN_SCALE, HUMAN_HEIGHT, HUMAN_EYES } from './humanScale.js';
 import { hash2 } from '../sim/rng.js';
 import { computeVitality, getSeason } from '../sim/state.js';
+import { activeEvent } from '../sim/outlook.js';
 import { SLAB_BOTTOM_INSET, SLAB_BOTTOM_Z, Terrain3D } from './terrain3d.js';
 import { art } from './art.js';
 import { VALLEY_HORIZON_RATIO, drawPanorama, drawBirds, paintValley, paintValleyCorners } from './valley.js';
@@ -3337,6 +3338,8 @@ export class TownRenderer {
     const season = getSeason(state.month);
     const vitality = computeVitality(state);
     const waterHealth = state.forces.energyWater;
+    const event = activeEvent(state);
+    const drought = event?.kind === 'drought' ? event.severity : 0;
     const hazeFactor =
       Math.max(0, (52 - waterHealth) / 52) +
       (state.flags.dcGasTurbines ? 0.2 : 0) +
@@ -3374,7 +3377,7 @@ export class TownRenderer {
       (state.flags.commonsCharter || state.flags.postLaborCharter ? 16 : 0) |
       (darkSky ? 32 : 0) |
       (state.flags.microHydroCompute ? 64 : 0);
-    const key = [state.month, state.decisionsMade, lightBucket, envBits, season].join('/');
+    const key = [state.month, state.decisionsMade, lightBucket, envBits, season, drought].join('/');
     if (town !== this.lastTownRebuilt || this.landKey !== key) {
       this.landKey = key;
       this.lastTownRebuilt = town;
@@ -3383,6 +3386,7 @@ export class TownRenderer {
         dusk: lightBucket,
         vitality,
         waterHealth,
+        drought,
         canopy,
         corpStreets,
         muniFiber,

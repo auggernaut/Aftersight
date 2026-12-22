@@ -1,4 +1,5 @@
 import './style.css';
+import { OutlookView } from './ui/outlook.js';
 import { loadArt } from './render/art.js';
 import { loadModels, modelNames, peopleNames } from './render/models.js';
 import { findWalker, neighborProfile } from './data/neighbors.js';
@@ -31,7 +32,7 @@ const btnContinue = document.getElementById('btnContinue');
 // Bulletproof iOS Safari page-zoom prevention (pinch, twist, double-tap) while preserving
 // single-finger vertical scrolling inside scrollable cards/panels and PointerEvents on the map.
 (function installViewportZoomGuard() {
-  const SCROLLABLE_SEL = '.decision-card, .meter-card, .resident-card, .street-info-resident, .menu-popover';
+  const SCROLLABLE_SEL = '.decision-card, .meter-card, .resident-card, .street-info-resident, .menu-popover, .outlook-scroll';
   const INTERACTIVE_SEL = 'button, a, input, select, textarea, [role="button"], .map-pin, .resident-pin';
 
   const preventGesture = (e) => {
@@ -82,6 +83,8 @@ let streetView;
 let pinLayer;
 let residentPinLayer;
 let engine;
+let outlook;
+const freshSeed = () => Date.now() >>> 0;
 let lastImpact = null;
 let knownPinIds = new Set();
 let pinsBaselineSynced = false;
@@ -230,12 +233,12 @@ hud = new HudView({
   onSelectMetric: (key, el) => toggleMeterPanel(key, el),
   onToggleAudio: () => soundManager.toggleMute(),
   onUiTap: () => soundManager.playSfx('sfx-ui-tap', { volume: 0.55 }),
-  onNewGame: () => {
+  onNewGame: (replay = false) => {
     streetView?.closeImmediate();
     meterPanel.close();
     residentCard.close();
     engine.clearSave();
-    engine.newGame(Math.floor(Date.now() % 1000000));
+    engine.newGame(replay ? engine.state.seed : freshSeed());
     renderer.resetCamera();
   },
 });
@@ -391,6 +394,7 @@ streetView = new StreetViewController({
 engine = new GameEngine({
   onStateChange: (state, town) => {
     hud.update(state, engine.speed);
+    outlook.update(state);
     if (meterPanel.isOpen()) {
       meterPanel.refresh(state);
     }
@@ -506,6 +510,8 @@ engine = new GameEngine({
   },
 });
 
+outlook = new OutlookView(engine, renderer, soundManager);
+
 let resizeAfterStreet = false;
 window.addEventListener('resize', () => {
   if (streetView?.isActive()) resizeAfterStreet = true;
@@ -546,7 +552,7 @@ function enterGame(continueSave) {
   if (continueSave && engine.loadSavedGame()) {
     hud.update(engine.state, engine.speed);
   } else {
-    engine.newGame(202603);
+    engine.newGame(freshSeed());
     hud.update(engine.state, engine.speed);
   }
   residentPinLayer.sync(engine.getResidentNewsIds(), engine.state.residents);
@@ -565,12 +571,19 @@ btnContinue.addEventListener('click', () => {
 });
 
 let lastTime = performance.now();
+let heldFrame = null;
 function frame(now) {
   const dt = (now - lastTime) / 1000;
   lastTime = now;
-  engine.tickVisual(dt);
-  renderer.render(engine.town, engine.agents, engine.state, dt);
-  streetView.update(now, engine.town);
+  // Leave the WebGL scene still under the report. Capture one frame on
+  // opening or resizing, then spend the frame budget on the interface.
+  const hold = engine.outlookOpen ? `${innerWidth}/${innerHeight}/${engine.state.seed}` : null;
+  if (!hold || hold !== heldFrame) {
+    engine.tickVisual(dt);
+    renderer.render(engine.town, engine.agents, engine.state, dt);
+    streetView.update(now, engine.town);
+    heldFrame = hold;
+  }
   if (now - lastAudioMixAt >= 100) {
     lastAudioMixAt = now;
     soundManager.updateMix(engine.state, renderer.swoopT);
@@ -637,6 +650,7 @@ window.__AS = {
   residentCard,
   streetView,
   startNew: (seed = 202603) => {
+    outlook.close();
     streetView?.closeImmediate();
     meterPanel.close();
     residentCard.close();

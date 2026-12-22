@@ -4,13 +4,42 @@ Cedar Valley’s most interesting question is who gets to decide what happens wh
 
 ## What the current game does
 
-Decisions open and close later offers. Delayed effects, expiring offers, cash flow, public trust, jobs, ownership, migration and resource pressure keep moving between cards. The opening from the title uses seed 202603 every time. The in-game reset varies the seed. The deck has 127 cards, including 21 reserved for follow-ups and nine that can repeat.
+Decisions open and close later offers. Delayed effects, expiring offers, cash flow, public trust, jobs, ownership, migration and resource pressure keep moving between cards. Starting a new valley varies the seed. Replay this valley reuses it. The deck has 127 cards, including 21 reserved for follow-ups and nine that can repeat.
 
 A player can earn Valley City once and keep it through a long decline. Its requirements cover population, mood, wealth distribution and local ownership. Debt, jobs and environmental conditions can deteriorate even as the badge stays put. There is no terminal win or loss.
 
-## What happened over 20 years
+## The world outside Cedar Valley
 
-Run `node tools/replay-audit.mjs 30 240` from the project root. The audit uses the real monthly engine, seeds 202603 through 202632 and a fixed schedule for handling available pins. The balanced rule prioritizes staying solvent and scores immediate changes across several measures. It has no knowledge of future events. The table counts runs out of 30 under that rule.
+Valley Outlook draws all six forces once in each cycle, in a different order for each seed. No event immediately repeats. The world determines intensity, timing and duration independently of the player. The first warning arrives three months into a new game. After each event there are three to six months before the next forecast. Every forecast lasts three months. Effects run for five to eight months. Grants and grid standards alternate on successive national policy changes.
+
+| Outside force | What changes in town | A decision that matters |
+| --- | --- | --- |
+| AI breakthrough | Order desks automate, jobs and income shift | Schools and guilds can prepare workers |
+| Compute prices collapse | Shops save while providers lose revenue | Fixed campus payments hold up better than profit shares |
+| Recession | Payroll, population and tax receipts fall | Dividends and food programs soften the decline |
+| Migration | New families bring spending and compete for rentals | A land trust or shared child care helps residents stay |
+| Drought | Water and farm income fall | River cooling adds pressure while wetlands conserve water |
+| National policy | Grants reward clean power, new rules raise peak costs | Locally generated power changes eligibility and exposure |
+
+Exposure updates each month. Related civic proposals get extra weight in the general draw, preserving eligibility, queued proposals and urgent priorities. An optional intervention affects only months that have yet to settle. The forecast shows estimated monthly impulses before the normal soft limits on gains and losses. The last eight reports show actual direct changes. For each month after the response, the comparison applies the same impulse without the intervention to that month’s starting conditions. The response fee counts once. Secondary changes in tax receipts, public trust, movement and later choices belong to the full campaign. Replay the same valley to explore those.
+
+For a quick playtest run `npm run build && node tools/blender/preview.mjs && node tools/blender/outlook.mjs` and open `shots/blender/AfterSight-Outlook.html`. The selector restarts a real campaign at the first forecast for each of six seeds. This sampler leaves saves alone.
+
+## After adding outside forces
+
+Run `node tools/replay-audit.mjs 30 240`. Each group uses seeds 202603 through 202632 and the same balanced scoring rule for map decisions. The paths can diverge as choices and resources change. Counts below are out of 30. A healthy town here means three green HUD meters and no debt at that checkpoint.
+
+| Response rule | Valley City by year 10 | Healthy at year 5 | Healthy at year 10 | Healthy at year 20 |
+| --- | ---: | ---: | ---: | ---: |
+| Wait throughout (`thoughtful`) | 18 | 8 | 5 | 1 |
+| Always take the no-fee response (`noFee`) | 22 | 10 | 12 | 6 |
+| Fund the response when reserves cover it, otherwise take the no-fee one (`prepared`) | 26 | 13 | 11 | 7 |
+
+In eight worlds the no-fee rule left the town healthy at year ten when the funded rule did not. In seven others the funded rule succeeded where the no-fee rule did not. The funded rule earned the most badges, yet 12 of its 26 badge holders had a red meter by year twenty. A badge alone misses that decline. These are tests of fictional rules. They tell us neither how likely a future is nor whether players will enjoy exploring it.
+
+## Before outside forces, build 669e143
+
+The earlier audit used `node tools/replay-audit.mjs 30 240` on the 127-card build before Valley Outlook. The audit uses the real monthly engine, seeds 202603 through 202632 and a fixed schedule for handling available pins. The balanced rule prioritizes staying solvent and scores immediate changes across several measures. It has no knowledge of future events. The table counts runs out of 30 under that rule.
 
 | Checkpoint | Valley City earned | Badge holders with a red meter | All three meters green and no debt | Median distinct cards offered |
 | --- | ---: | ---: | ---: | ---: |
@@ -37,7 +66,7 @@ Rosa and Dale can reasonably disagree. Public support lags lived effects by a mo
 
 ## What to test in the campaign
 
-1. **Vary the world before varying the deck.** Offer a fresh valley and a way to replay the same one. Draw a persistent path for compute demand and grid conditions. Give clues in the order book and utility forecast. A heat wave should hit harder if the town signed away peak capacity.
+1. **Test whether players recognize the same world.** Replay the valley, change one early investment and ask how the next forecast differs. Try a persistent path for compute demand and grid conditions. Give clues in the order book and utility forecast. A heat wave should hit harder if the town signed away peak capacity.
 2. **Make a promise the player can revisit.** Let the mayor reserve capacity, cap peak usage or renegotiate a contract at Town Hall. Show the cost and lead time. A protected clinic slot and a canceled freight shift should be visible at their actual buildings.
 3. **Let people remember different things.** Track what the town promised each affected group and what actually arrived. Rosa may care about canceled rounds while Dale remembers a pay cut. A local hearing could correct a mistaken impression, but keeping the promise should matter more. Let that history affect who will back the next deal.
 4. **Test a future that challenges the premise.** Give locally owned compute a debt payment even if demand collapses. Let a corporate lease with a guaranteed minimum payment outperform it in a downturn. In a boom, give the co-op the upside. Then let the player compare the same town five years after either choice.

@@ -246,16 +246,17 @@ export class Terrain3D {
   }
 
   rebuild(town, env) {
-    const { season, vitality, waterHealth, canopy } = env;
+    const { season, vitality, waterHealth, canopy, drought = 0 } = env;
     const pal = SEASON_GRASS[season] || SEASON_GRASS.spring;
-    const baseGrass = mixColorHex(pal.lush, pal.dry, (65 - vitality) / 50);
+    const turf = mixColorHex(pal.lush, pal.dry, (65 - vitality) / 50);
+    const baseGrass = mixColorHex(turf, '#d5ab60', drought * (season === 'winter' ? 0.06 : 0.24));
     const riverCol = mixColorHex('#1a9daf', '#757d59', (70 - waterHealth) / 55);
 
     const terrainB = new MeshBuilder();
     const lanterns = [];
     // Dusk changes street lights several times each day. Reuse the plant
     // and stone batch unless seasons, water quality or land use changed.
-    const key = [baseGrass, riverCol, season, ...town.tiles.map(t => {
+    const key = [baseGrass, riverCol, season, drought, ...town.tiles.map(t => {
       const l = t.lot;
       return [t.kind, t.elev, t.seed, l?.role, l?.archetype, l?.condition, l?.phase, l?.label?.includes('Platted')].join('/');
     })].join('|');
@@ -321,8 +322,8 @@ export class Terrain3D {
       }
 
       if (kind === 'water' || kind === 'bridge') {
-        this.waterTiles.push({ u, v, z: -0.35 });
-        riverSurface(terrainB, detail, town, u, v, riverCol, season);
+        this.waterTiles.push({ u, v, z: -0.35, drought });
+        riverSurface(terrainB, detail, town, u, v, riverCol, season, drought);
         if (kind === 'bridge') buildBridge(terrainB, u, v);
         continue;
       }
@@ -536,12 +537,15 @@ export class Terrain3D {
           _glintBounds.radius = 0.95;
           if (!frustum.intersectsSphere(_glintBounds)) continue;
         }
+        // Leave the exposed banks clear, including the east-west bend.
+        const margin = 0.13 + 0.05 * wt.drought;
+        const bendMargin = wt.v === 11 ? 0.08 * wt.drought : 0;
         for (let k = 0; k < RIVER_GLINTS; k += stride) {
           const r = hash2(k, wt.v, wt.u);
           const phase = (t * (0.32 + r * 0.22) + hash2(wt.v, k, 8)) % 1;
           const size = Math.sin(phase * Math.PI) * (0.28 + r * 0.96);
-          const a = wt.u + 0.13 + 0.74 * r + Math.sin(phase * 6 + k) * 0.032;
-          const b = wt.v + phase;
+          const a = wt.u + margin + (1 - 2 * margin) * r + Math.sin(phase * 6 + k) * 0.032;
+          const b = wt.v + bendMargin + (1 - 2 * bendMargin) * phase;
           const angle = wt.v === 11 ? 0.98 : Math.sin(t * 1.7 + k) * 0.19;
           const c = Math.cos(angle) * size, s = Math.sin(angle) * size;
           _mat4.set(c, 0, s, a, 0, 1, 0, y, -s, 0, c, b, 0, 0, 0, 1);

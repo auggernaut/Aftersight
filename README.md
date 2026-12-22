@@ -12,6 +12,14 @@ Tap a building or a named resident to enter Street View. When you zoom in on the
 - As automation arrives, watch for violet Glider cabs, sea-green Arc shuttles and coral Stride couriers. Tap a courier in Street View to see the delivery route.
 - The calendar holds while you’re in Street View. Traffic and footsteps continue at normal speed unless you paused the game.
 
+## Valley Outlook
+
+Check the lower-left corner of the map. Your first forecast arrives in June 2026, three months before the first event. Tap it to pause time. Preview a response, approve it once, or close the report to wait. Acting late changes only the months still ahead. Past reports show direct effects, including the fee, and a resident’s story when someone was there to tell it.
+
+AI breakthroughs, compute price collapses, recessions, migration, drought and changes in federal policy affect the town between decisions. Local investments change the outcome. A land trust helps absorb new arrivals, for example. A compute price crash lowers costs for local buyers and cuts the town’s earnings from selling server time.
+
+**Replay this valley** in the menu restarts the same world after confirmation and replaces the current save. **Start a new valley** draws a fresh world. Continuing a save from before this update starts a fresh three-month wait for the first warning.
+
 ## Run, build and test
 
 ```bash
@@ -19,13 +27,16 @@ npm install
 npm run dev
 npm run build
 node --test e2e/*.test.mjs
+node tools/blender/preview.mjs
+node tools/blender/outlook.mjs
+node e2e/outlook.mjs
 node e2e/streetLife.mjs
 node e2e/blender.mjs
 node e2e/streetTrips.mjs
 npm run test:e2e
 ```
 
-The browser playtests start local servers for the production build in `dist/`. Rebuild after changing the game. Set `CHROME_PATH` if Chromium is outside the usual installation paths. The street playtest saves desktop and phone screenshots under `shots/street-life/` by default.
+The Outlook test opens the offline build and six sample starts in `shots/blender/AfterSight-Outlook.html`. Other browser playtests start local servers for the production build in `dist/`. Rebuild after changing the game. Set `CHROME_PATH` if Chromium is outside the usual installation paths. The street playtest saves desktop and phone screenshots under `shots/street-life/` by default.
 
 ## Blender models
 
@@ -40,6 +51,7 @@ Run `node tools/replay-audit.mjs 30 240` to compare strategies over 20 game year
 ## Architecture
 
 - `src/sim/engine.js` runs the calendar, choices, follow-ups and town evolution. `town.js` defines lots, roads and expansion stages.
+- `src/sim/outlook.js` schedules outside events and accounts for their effects. `src/data/outsideForces.js` defines local exposure and responses. `src/ui/outlook.js` presents the forecast and reports.
 - `src/sim/agents.js` coordinates the visible population. `traffic.js` and `roads.js` route vehicles between stops. `pedestrians.js` and `sidewalks.js` route people and deliveries along sidewalks and marked crossings.
 - `src/data/` holds the decisions, residents and local dialogue. Only the six named residents keep story histories.
 - `src/render/` builds a Three.js diorama over a painted valley. Both camera views follow the same moving people and vehicles. `tripView.js` finds the nearest vehicle along connected roads and keeps the camera clear of shops while following it. When the camera settles, the renderer can reuse the scenery and its depth while updating the moving objects.

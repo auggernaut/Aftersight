@@ -14,6 +14,8 @@ import {
   getRecentMeterImpacts,
 } from '../sim/metrics.js';
 
+import { activeEvent, eventProfile } from '../sim/outlook.js';
+
 const LEVEL_STROKE = {
   green: '#1f9d73',
   yellow: '#c98a10',
@@ -174,7 +176,7 @@ export class MeterPanel {
           ${movingHtml}
         </div>
         <div class="meter-section">
-          <div class="meter-section-title">Recent choices</div>
+          <div class="meter-section-title">Recent changes</div>
           ${recentHtml}
         </div>
       </div>
@@ -499,6 +501,10 @@ function renderCashflowSection(state) {
         <span class="cf-label">Debt interest</span>
         <span class="cf-val ${cf.interest > 0.04 ? 'neg' : 'muted'}">${escapeHtml(interestText)}</span>
       </div>
+      ${cf.external ? `<div class="cashflow-row">
+        <span class="cf-label">${escapeHtml(eventProfile(activeEvent(state)).short)} · included in ${cf.external > 0 ? 'income' : 'upkeep'}</span>
+        <span class="cf-val ${cf.external > 0 ? 'pos' : 'neg'}">${cf.external > 0 ? '+' : '−'}${Math.abs(cf.external).toFixed(2)}</span>
+      </div>` : ''}
       <div class="cashflow-row cashflow-net" data-cashflow-row="net">
         <span class="cf-label">Net</span>
         <span class="cf-val ${netSign}">${escapeHtml(netText)}</span>
@@ -510,7 +516,7 @@ function renderCashflowSection(state) {
 function renderRecentSection(state, key, limit) {
   const items = getRecentMeterImpacts(state, key, limit);
   if (items.length === 0) {
-    return '<p class="meter-empty">No recent choices moved this.</p>';
+    return '<p class="meter-empty">No recent changes to show.</p>';
   }
   const rows = items
     .map((item) => {

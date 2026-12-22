@@ -46,6 +46,7 @@
  */
 
 import { computeVitality, clamp } from './state.js';
+import { activeEvent } from './outlook.js';
 
 export const MAX_AMBIENT_PHONE = 68;   // strictly <= 70 on phone (width < 840)
 export const MAX_AMBIENT_DESKTOP = 108; // strictly <= 110 on desktop
@@ -170,6 +171,8 @@ export function planAmbientMix(state, town, opts = {}) {
   const population = typeof state?.population === 'number' ? state.population : 11800;
   const vitality = state ? computeVitality(state) : 60;
   const stageBonus = state?.roadStage || 0;
+  const event = activeEvent(state);
+  const arrivals = event?.kind === 'migration' ? event.severity : 0;
 
   const automation = computeAutomationLevel(state);
   const { corpShare } = computeOwnershipSplit(state);
@@ -187,11 +190,11 @@ export function planAmbientMix(state, town, opts = {}) {
       (flags.lightsOutFactory ? 1 : 0) -
       (flags.austerityActive ? 1 : 0),
   );
-  targetCars = clamp(targetCars, 1, isPhone ? 9 : 14);
+  targetCars = clamp(targetCars + arrivals, 1, isPhone ? 9 : 14);
 
   // Human freight trucks present early, shrink as autonomous trucks take over
   const baseHumanTrucks = isPhone ? 2.6 : 3.6;
-  const targetHumanTrucks = Math.max(0, Math.round(baseHumanTrucks * (1 - automation * 1.12)));
+  let targetHumanTrucks = Math.max(0, Math.round(baseHumanTrucks * (1 - automation * 1.12)));
 
   // Autonomous driverless trucks scale with automation + logistics flags
   const hasAutoFreightFlag = Boolean(
@@ -213,6 +216,16 @@ export function planAmbientMix(state, town, opts = {}) {
       if (autoTruckCorp >= autoTruckCoop && autoTruckCorp > 0) autoTruckCorp--;
       else if (autoTruckCoop > 0) autoTruckCoop--;
     }
+  }
+
+  // A recession cuts shipments across existing fleets. Keep at least
+  // one trip per active operator so their ownership stays visible.
+  if (event?.kind === 'recession') {
+    const demand = 1 - 0.22 * event.severity;
+    const trips = n => n && Math.max(1, Math.round(n * demand));
+    targetHumanTrucks = trips(targetHumanTrucks);
+    autoTruckCorp = trips(autoTruckCorp);
+    autoTruckCoop = trips(autoTruckCoop);
   }
 
   // Choice-locked transit
@@ -295,7 +308,7 @@ export function planAmbientMix(state, town, opts = {}) {
       (flags.austerityActive ? 2 : 0) -
       (flags.lightsOutFactory && !flags.microfactoryCoop && !flags.makersGuild ? 1 : 0),
   );
-  targetWalkers = clamp(targetWalkers, 3, isPhone ? 11 : 18);
+  targetWalkers = clamp(targetWalkers + arrivals * 2, 3, isPhone ? 11 : 18);
   const botLibraryCarriers = flags.botLibrary ? Math.min(3, targetWalkers) : 0;
 
   // --- 4. SITE-SPECIFIC AMBIENT AGENTS ---

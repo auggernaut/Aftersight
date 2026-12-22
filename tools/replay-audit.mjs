@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { CARD_BY_ID } from '../src/data/cards.js';
 import { GameEngine } from '../src/sim/engine.js';
+import { canPay, describeEvent } from '../src/sim/outlook.js';
 import { createRng } from '../src/sim/rng.js';
 import { MILESTONES, meterLevel } from '../src/sim/state.js';
 
@@ -38,7 +39,7 @@ const policies = {
   expire: () => null, // Let the game's default outcomes and their follow-ups fire.
 };
 
-function simulate(policy, world, choices) {
+function simulate(policy, world, choices, response = null) {
   const engine = new GameEngine({});
   engine.save = () => {}; // Omit browser storage, keep the real monthly simulation.
   engine.newGame(world);
@@ -50,6 +51,11 @@ function simulate(policy, world, choices) {
   let debtMonths = 0;
   let reached = null;
   for (let i = 0; i < months; i++) {
+    if (response && s.outlook.event && !s.outlook.event.response) {
+      const report = describeEvent(s);
+      const option = report.options.find(o => !o.cost || (response === 'fund' && canPay(s, o) && s.treasury >= o.cost));
+      if (option) assert(engine.respondToEvent(report.id, option.id));
+    }
     for (const pin of [...s.pins]) {
       offered.set(pin.id, pin.cardId);
       const options = CARD_BY_ID[pin.cardId].options.filter(o => engine.canAfford(o));
@@ -122,6 +128,10 @@ const groups = {};
 for (const policy of Object.keys(policies)) {
   groups[policy] = Array.from({ length: runs }, (_, i) => simulate(policy, titleSeed + i, choiceSeed));
 }
+// Same pin rule and same external timeline as thoughtful. Buy the paid
+// response if reserves cover it, otherwise take the free one.
+groups.prepared = Array.from({ length: runs }, (_, i) => simulate('thoughtful', titleSeed + i, choiceSeed, 'fund'));
+groups.noFee = Array.from({ length: runs }, (_, i) => simulate('thoughtful', titleSeed + i, choiceSeed, 'free'));
 groups.randomAtTitle = Array.from({ length: runs }, (_, i) => simulate('random', titleSeed, choiceSeed + i));
 assert.deepEqual(groups.random[0], groups.randomAtTitle[0], 'Same seed and decisions should replay');
 const summary = [];
@@ -135,6 +145,7 @@ if (process.argv.includes('--json')) {
 } else {
   console.log(`${runs} runs each. city counts permanent ${top.name} badges. greenNoDebt counts all three green HUD meters with nonnegative treasury at the checkpoint.`);
   console.log('cityInRed counts badge holders with a red HUD meter at the checkpoint. everRed and everDebt cover any month end.');
+  console.log('prepared follows thoughtful and responds to every warning. noFee only takes the free path. Other groups leave warnings alone.');
   console.log('random varies worlds with one fixed stream of random choices. randomAtTitle varies choices in one world.');
   console.table(summary.map(({ policy, month, city, cityInRed, greenNoDebt, everRed, everDebt, population, treasury }) =>
     ({ policy, month, city, cityInRed, greenNoDebt, everRed, everDebt, population, treasury })));

@@ -99,6 +99,10 @@ export function recordImpactEntry(state, { m, label, source, deltas }) {
   return entry;
 }
 
+export function createOutlook(month = 0) {
+  return { sequence: 0, nextWarning: month + 3, remaining: [], event: null, history: [] };
+}
+
 export function createInitialState(seed = 202603) {
   const forces = {
     jobs: 62,
@@ -122,6 +126,7 @@ export function createInitialState(seed = 202603) {
     tileMeta: {},
     forces,
     flags: {},
+    outlook: createOutlook(),
     seenCards: {},
     cooldowns: {},
     cardQueue: ['keystone_arrival'],

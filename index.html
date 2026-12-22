@@ -111,6 +111,16 @@
         </button>
       </div>
 
+      <button id="outlookButton" type="button" aria-haspopup="dialog" aria-controls="outlookPanel"></button>
+      <dialog id="outlookPanel" aria-labelledby="outlookTitle">
+        <header>
+          <h2 id="outlookTitle">Valley Outlook</h2>
+          <time></time>
+          <button type="button" aria-label="Close outlook" data-close autofocus>×</button>
+        </header>
+        <div class="outlook-scroll"></div>
+      </dialog>
+
       <div id="toastStack" class="toast-stack" aria-live="polite"></div>
 
       <div id="lotTip" class="lot-tip hidden" role="status"></div>
@@ -140,6 +150,7 @@
       <div id="menuPopover" class="menu-popover hidden" role="menu">
         <button id="menuCenter" class="menu-item" type="button">Reset camera</button>
         <button id="menuDayCycle" class="menu-item" type="button">Lighting: Auto day/dusk</button>
+        <button id="menuReplay" class="menu-item" type="button">Replay this valley</button>
         <button id="menuNewGame" class="menu-item danger" type="button">Start a new valley</button>
       </div>
 

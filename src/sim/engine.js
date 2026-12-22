@@ -1,4 +1,5 @@
 import { CARDS, CARD_BY_ID } from '../data/cards.js';
+import { activeEvent, advanceOutlook, describeEvent, eventProfile, recordEventCash, respond } from './outlook.js';
 import { hash2 } from './rng.js';
 import {
   MAX_IMPACT_LOG,
@@ -12,6 +13,7 @@ import {
   softLoss,
   computeVitality,
   createInitialState,
+  createOutlook,
   formatMonth,
   makeMeterPoint,
   recordImpactEntry,
@@ -71,6 +73,7 @@ export class GameEngine {
     this.meterPanelOpen = false;
     this.residentCardOpen = false;
     this.streetViewOpen = false;
+    this.outlookOpen = false;
     this.residentNews = new Set();
 
     this.state = createInitialState();
@@ -139,6 +142,7 @@ export class GameEngine {
     this.meterPanelOpen = false;
     this.residentCardOpen = false;
     this.streetViewOpen = false;
+    this.outlookOpen = false;
     this.residentNews.clear();
     this.state = createInitialState(seed);
     this.town = createTown(this.state.seed);
@@ -163,6 +167,8 @@ export class GameEngine {
       if (!raw) return false;
       const parsed = JSON.parse(raw);
       if (!parsed || ![2, 3, 4, 5, 6, 7].includes(parsed.version)) return false;
+
+      if (!parsed.outlook) parsed.outlook = createOutlook(parsed.month);
 
       // Migrate v2 -> v3 fields
       if (parsed.version === 2) {
@@ -218,6 +224,7 @@ export class GameEngine {
       this.meterPanelOpen = false;
       this.residentCardOpen = false;
       this.streetViewOpen = false;
+      this.outlookOpen = false;
       this.residentNews.clear();
       this.state = parsed;
       this.town = createTown(this.state.seed || 202603);
@@ -328,6 +335,7 @@ export class GameEngine {
       Boolean(this.openPinId) ||
       this.meterPanelOpen ||
       this.residentCardOpen ||
+      this.outlookOpen ||
       this.streetViewOpen
     );
   }
@@ -336,7 +344,7 @@ export class GameEngine {
     // Street View holds calendar time, but only the person being interviewed
     // stops walking. Explicit pause and the other modal overlays still freeze traffic.
     const paused = this.running && (this.speed === 0 || Boolean(this.openPinId)
-      || this.meterPanelOpen || this.residentCardOpen);
+      || this.outlookOpen || this.meterPanelOpen || this.residentCardOpen);
     const speedMult = !this.streetViewOpen && this.speed === 2 ? 1.45 : 1;
     // Count slow frames toward the calendar, but never catch up a
     // suspended tab. Use small steps so no one skips a curb or a turn.
@@ -346,17 +354,7 @@ export class GameEngine {
       stepAgents(this.agents, this.town, this.state, elapsed / steps, { paused, speedMult });
     }
 
-    // Sim keeps running while pins sit on the map; pause while a choice sheet, meter panel, resident card, or street view is open
-    if (
-      !this.running ||
-      this.speed === 0 ||
-      this.openPinId ||
-      this.meterPanelOpen ||
-      this.residentCardOpen ||
-      this.streetViewOpen
-    ) {
-      return;
-    }
+    if (this.isClockPaused()) return;
 
     const mult = this.speed === 2 ? 2.4 : 1;
     this.monthAccumulator += elapsed * mult;
@@ -364,7 +362,7 @@ export class GameEngine {
     while (this.monthAccumulator >= BASE_MONTH_SECONDS) {
       this.monthAccumulator -= BASE_MONTH_SECONDS;
       this.advanceOneMonth();
-      if (this.openPinId || this.meterPanelOpen || this.residentCardOpen || this.streetViewOpen) {
+      if (this.openPinId || this.outlookOpen || this.meterPanelOpen || this.residentCardOpen || this.streetViewOpen) {
         this.monthAccumulator = 0;
         break;
       }
@@ -493,6 +491,26 @@ export class GameEngine {
     this._handleResidentEvents(resEvents);
   }
 
+  _reportLocalImpact() {
+    const s = this.state;
+    const report = describeEvent(s);
+    const headline = report.choice?.headline || report.headline;
+    const events = applyResidentHooks(s, [{ who: report.who, headline }], { month: s.month, source: 'external' });
+    if (events.length) s.outlook.event.storyNote = events[0].text;
+    this._handleResidentEvents(events);
+  }
+
+  respondToEvent(eventId, optionId) {
+    const s = this.state;
+    if (!respond(s, eventId, optionId)) return false;
+    if (activeEvent(s)) this._reportLocalImpact();
+    s.monthlyNet = this.computeMonthlyCashflow(s);
+    recordMeterSnapshot(s);
+    this.save();
+    this.onStateChange(s, this.town);
+    return true;
+  }
+
   advanceOneMonth() {
     const s = this.state;
     s.month += 1;
@@ -566,6 +584,9 @@ export class GameEngine {
       }
     }
 
+    advanceOutlook(s);
+    if (s.outlook.event?.start === s.month) this._reportLocalImpact();
+
     // 2. Underlying systemic drift (singularity wave + ownership vs. enclosure + treasury)
     const f = s.forces;
     const years = s.month / 12;
@@ -603,9 +624,12 @@ export class GameEngine {
     f.energyWater = clamp(f.energyWater + softLoss(f.energyWater, envDrift));
 
     // Monthly municipal cashflow & debt tension
-    s.monthlyNet = this.computeMonthlyCashflow(s);
+    const budget = computeCashflowBreakdown(s);
+    s.monthlyNet = budget.net;
     const prevTreasury = typeof s.treasury === 'number' ? s.treasury : 12;
     s.treasury = clamp(+(prevTreasury + s.monthlyNet).toFixed(2), TREASURY_MIN, TREASURY_MAX);
+
+    recordEventCash(s, prevTreasury, budget.external);
 
     if (s.treasury <= -2 && !s.flags._inDeficit) {
       s.flags._inDeficit = true;
@@ -768,11 +792,13 @@ export class GameEngine {
     const lastTag = lastCardId && CARD_BY_ID[lastCardId] ? CARD_BY_ID[lastCardId].tag : null;
     const activeTags = new Set((s.pins || []).map((p) => CARD_BY_ID[p.cardId]?.tag).filter(Boolean));
 
+    const related = eventProfile(s.outlook.event)?.related;
     const weights = pool.map((card) => {
       let w = card.repeatable ? 10 : Math.max(4, (card.priority || 60) - 52);
       const minM = card.conditions?.minMonth ?? 0;
       if (!card.repeatable && s.month - minM <= 9) w *= 1.25;
       if (lastTag && card.tag === lastTag) w *= 0.25;
+      if (related?.includes(card.id)) w *= 2.5;
       if (activeTags.has(card.tag)) w *= 0.35;
       return w;
     });
@@ -976,7 +1002,7 @@ export class GameEngine {
 
   fastForward(months) {
     for (let i = 0; i < months; i++) {
-      if (this.openPinId || this.meterPanelOpen || this.residentCardOpen) break;
+      if (this.openPinId || this.outlookOpen || this.meterPanelOpen || this.residentCardOpen) break;
       this.advanceOneMonth();
     }
     return this.state;
