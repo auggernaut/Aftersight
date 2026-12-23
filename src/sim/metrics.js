@@ -152,6 +152,7 @@ export function computeCashflowBreakdown(state) {
   if (fl.dcRiverCooling && !fl.farmWaterProtected) upkeep += 0.16;
   if (fl.dcGasTurbines && !fl.dcSolarPowered) upkeep += 0.09;
   if (fl.dieselEmergency) upkeep += 0.16;
+  if (fl.geothermalGasVault) upkeep += 0.08;
 
   // Temporary spending freeze cuts municipal upkeep
   if (fl.austerityActive) {
@@ -240,6 +241,9 @@ export function getMeterFactors(state, key, limit = 4) {
     }
     if (fl.geothermalVault) {
       factors.push({ label: 'Geothermal archive', dir: '+', weight: 0.06 });
+    }
+    if (fl.geothermalGasVault) {
+      factors.push({ label: 'Ridge gas-evap vault', dir: '-', weight: 0.20 });
     }
   } else if (key === 'wealthSpread') {
     const ownershipDividend = (f.localOwnership - 38) * 0.013;
