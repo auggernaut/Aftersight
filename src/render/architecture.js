@@ -12,7 +12,11 @@ const shops = {
 export function buildingFor(lot) {
   if (lot.level < 1 || lot.condition === 'boarded' || lot.phase === 'constructing' ||
       lot.phase === 'teardown' || ['empty', 'ruin', 'vacant_weeds'].includes(lot.condition)) return;
-  if (lot.role === 'tech_plateau') return lot.archetype === 'ridge_observatory' ? undefined : 'serverhall';
+  if (lot.role === 'tech_plateau') {
+    return ['ridge_observatory', 'geothermal_vault', 'geothermal_gas_vault'].includes(lot.archetype)
+      ? undefined
+      : 'serverhall';
+  }
   // Keep the construction, closures and policy upgrades specific to their
   // existing simulation states, including the Gazette and rooftop panels.
   if (lot.level > 2 || lot.solar || lot.newsroom || lot.pharmacyAnnex || lot.climateSolar) return;

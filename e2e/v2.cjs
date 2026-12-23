@@ -188,6 +188,25 @@ const THRIVING_PICKS = {
   fu_sabbatical_harvest: 'stagger_sabbatical_rotations',
   sister_valley_exchange: 'open_sister_valley_hub',
   valley_second_century_trust: 'enact_century_trust',
+  valley_seed_vault_ai: 'build_open_seed_vault',
+  fu_seed_vault_blight: 'publish_open_blight_lines',
+  autonomous_ambulance_drones: 'town_medic_drone_bay',
+  open_home_energy_bots: 'coop_virtual_power_plant',
+  river_cooling_microgrid_offer: 'hub_closed_solar_equity',
+  ai_tutor_parent_split: 'screen_free_mornings_ai_lab',
+  cooperative_legal_aid_ai: 'fund_local_legal_clinic',
+  abandoned_mall_robotics_commons: 'open_strip_craft_commons',
+  fu_craft_commons_orders: 'fund_apprentice_second_shift',
+  valley_commons_credit_union: 'charter_valley_credit_union',
+  night_shift_elder_choir: 'fund_evening_elder_club',
+  bioregional_timber_robotics: 'selective_steward_forestry',
+  edge_ai_hospital_hub: 'med_cluster_closed_solar',
+  fu_medical_ai_privacy: 'patient_commons_data_trust',
+  four_day_civic_maintenance: 'launch_friday_commons',
+  valley_open_robotics_blueprint: 'publish_open_robot_arm',
+  intergenerational_housing_courtyards: 'build_courtyard_commons',
+  valley_citizens_ai_jury: 'charter_citizens_ai_jury',
+  open_river_festival_decade: 'host_river_craft_gathering',
 };
 
 const DECLINING_PICKS = {
@@ -313,6 +332,25 @@ const DECLINING_PICKS = {
   fu_sabbatical_harvest: 'pause_next_cohort',
   sister_valley_exchange: 'paid_advisory_brand',
   valley_second_century_trust: 'allow_minority_sale_line',
+  valley_seed_vault_ai: 'license_agritech_traits',
+  fu_seed_vault_blight: 'sell_blight_royalty',
+  autonomous_ambulance_drones: 'private_air_medic_app',
+  open_home_energy_bots: 'utility_remote_thermostat',
+  river_cooling_microgrid_offer: 'hub_evap_grid_bonus',
+  ai_tutor_parent_split: 'full_ai_personalized_track',
+  cooperative_legal_aid_ai: 'corporate_legal_portal',
+  abandoned_mall_robotics_commons: 'lease_dark_store_hub',
+  fu_craft_commons_orders: 'license_designs_retailer',
+  valley_commons_credit_union: 'invite_fintech_lender',
+  night_shift_elder_choir: 'private_assisted_annex',
+  bioregional_timber_robotics: 'sell_clearcut_timber',
+  edge_ai_hospital_hub: 'med_cluster_evap_gas',
+  fu_medical_ai_privacy: 'exclusive_pharma_sale',
+  four_day_civic_maintenance: 'outsource_street_crews',
+  valley_open_robotics_blueprint: 'patent_spinout_company',
+  intergenerational_housing_courtyards: 'sell_infill_build_to_rent',
+  valley_citizens_ai_jury: 'vendor_self_certify',
+  open_river_festival_decade: 'license_tech_summit',
 };
 
 async function playYears(page, picks, targetMonths = 54, { onAfterChoice, useTouch = false } = {}) {
@@ -1580,7 +1618,7 @@ async function run() {
   const { CARDS, CARD_BY_ID } = await import('../src/data/cards.js');
   const { getDefaultOutcome } = await import('../src/sim/anchors.js');
   const { RESIDENT_DEFS, RESIDENT_DEF_BY_ID } = await import('../src/data/residents.js');
-  assert(CARDS.length >= 125, `Expected >=125 cards, got ${CARDS.length}`);
+  assert(CARDS.length >= 145, `Expected >=145 cards, got ${CARDS.length}`);
   assert(RESIDENT_DEFS.length >= 5 && RESIDENT_DEFS.length <= 6, `Expected 5-6 named residents, got ${RESIDENT_DEFS.length}`);
   const followUpParents = new Set();
   let residentHookOptions = 0;
@@ -1621,8 +1659,8 @@ async function run() {
       }
     }
   }
-  assert(followUpParents.size >= 20, `Expected >=20 cards scheduling follow-up pins, got ${followUpParents.size}`);
-  assert(residentHookOptions >= 115, `Expected >=115 card options with resident hooks, got ${residentHookOptions}`);
+  assert(followUpParents.size >= 23, `Expected >=23 cards scheduling follow-up pins, got ${followUpParents.size}`);
+  assert(residentHookOptions >= 145, `Expected >=145 card options with resident hooks, got ${residentHookOptions}`);
   console.log(`Static card audit passed: ${CARDS.length} cards, ${followUpParents.size} follow-up parents, ${residentHookOptions} resident-hook options, 0 free-win options.`);
 
   const { server, url } = await startStaticServer(DIST_DIR);
@@ -3104,6 +3142,7 @@ async function run() {
         agrivoltaics: true,
         darkSky: true,
         ridgeObservatory: true,
+        geothermalVault: true,
         bathhouseCommons: true,
         childcareCommons: true,
         carFreeMainSt: true,
@@ -3117,6 +3156,7 @@ async function run() {
       const riverEast = eng.town.get(15, 6).lot.archetype;
       const riverBathhouse = eng.town.get(15, 7).lot.archetype;
       const ridgeObs = eng.town.get(3, 2).lot.archetype;
+      const ridgeGeo = eng.town.get(2, 2).lot.archetype;
       const mapleNursery = eng.town.get(9, 11).lot.archetype;
       const ridgeBerm = Boolean(eng.town.get(1, 2).lot.noiseCapped);
       const roadFiber = eng.town.get(8, 8).statusText || '';
@@ -3140,20 +3180,22 @@ async function run() {
         corpStreets: true,
         hologramVenue: true,
         franchiseCare: true,
+        geothermalGasVault: true,
       });
       eng.advanceOneMonth();
       const corpDepot0 = eng.town.get(6, 13).lot.archetype;
       const corpDepot1 = eng.town.get(7, 13).lot.archetype;
       const corpRiver = eng.town.get(15, 6).lot.archetype;
       const corpCare = eng.town.get(9, 11).lot.archetype;
+      const corpGeo = eng.town.get(2, 2).lot.archetype;
       const corpRoad = eng.town.get(8, 8).statusText || '';
       const patrolDrones = eng.agents.drones.filter((d) => d.kind === 'patrol').length;
       const insurerDrones = eng.agents.drones.filter((d) => d.kind === 'insurer').length;
 
       return {
-        depot0, depot1, school1, clinic0, clinic1, riverEast, riverBathhouse, ridgeObs, mapleNursery, ridgeBerm, roadFiber, agrivoltaicFarms,
+        depot0, depot1, school1, clinic0, clinic1, riverEast, riverBathhouse, ridgeObs, ridgeGeo, mapleNursery, ridgeBerm, roadFiber, agrivoltaicFarms,
         fireDrones, firePulses,
-        corpDepot0, corpDepot1, corpRiver, corpCare, corpRoad, patrolDrones, insurerDrones,
+        corpDepot0, corpDepot1, corpRiver, corpCare, corpGeo, corpRoad, patrolDrones, insurerDrones,
       };
     });
     assert.strictEqual(visualConseq.depot0, 'robot_coop', 'Slot 0 of Mill St. depot should show Robot Co-op');
@@ -3164,6 +3206,7 @@ async function run() {
     assert.strictEqual(visualConseq.riverEast, 'music_theater', 'Human-Stage Theater should appear on east riverbank');
     assert.strictEqual(visualConseq.riverBathhouse, 'bathhouse_commons', 'Waste-Heat Bathhouse should appear on east riverbank slot 27');
     assert.strictEqual(visualConseq.ridgeObs, 'ridge_observatory', 'Public Observatory dome should appear on Cedar Ridge slot 5');
+    assert.strictEqual(visualConseq.ridgeGeo, 'geothermal_vault', 'Geothermal Science Vault should appear on Cedar Ridge slot 4');
     assert.strictEqual(visualConseq.mapleNursery, 'nursery_commons', 'Maple Ave. Neighborhood Nursery should appear on (9, 11)');
     assert.strictEqual(visualConseq.ridgeBerm, true, 'Noise cap should enable acoustic berm on Cedar Ridge');
     assert(visualConseq.roadFiber.includes('fiber'), `Municipal fiber should update street status, got: ${visualConseq.roadFiber}`);
@@ -3176,6 +3219,7 @@ async function run() {
     assert.strictEqual(visualConseq.corpDepot1, 'lights_out_factory', 'Lights-Out Factory should appear on depot slot 1');
     assert.strictEqual(visualConseq.corpRiver, 'hologram_arena', 'Hologram Arena should appear on east riverbank');
     assert.strictEqual(visualConseq.corpCare, 'franchise_daycare', 'Franchise Care Pod should appear on (9, 11)');
+    assert.strictEqual(visualConseq.corpGeo, 'geothermal_gas_vault', 'Ridge Gas-Turbine Vault should appear on Cedar Ridge slot 4');
     assert(visualConseq.corpRoad.includes('Corporate-managed'), `Corp streets should update street status, got: ${visualConseq.corpRoad}`);
     assert(visualConseq.patrolDrones >= 3 && visualConseq.insurerDrones >= 2, 'Corporate drones should fly over town');
 

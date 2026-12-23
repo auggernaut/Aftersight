@@ -914,6 +914,53 @@ function buildTechPlateauLot(b, flatB, emB, addTree, u, v, z, lot, season, dusk,
     return;
   }
 
+  if (lot.archetype === 'geothermal_vault') {
+    info.isSolid = true;
+    // Terraced stone & meadow pad tucked into Cedar Ridge bedrock
+    flatB.addGroundQuad(u + 0.03, v + 0.03, u + 0.97, v + 0.97, z + 0.012, '#7da867');
+    flatB.addGroundQuad(u + 0.08, v + 0.1, u + 0.92, v + 0.9, z + 0.02, '#c8c2b2');
+    addGroundBlob(flatB, u + 0.12, v + 0.14, u + 0.88, v + 0.86, z);
+    // Low-slung limestone & cedar archive vault hall
+    b.addBox(u + 0.12, v + 0.16, u + 0.88, v + 0.66, z, z + 1.08, '#e6dfd0');
+    b.addBox(u + 0.11, v + 0.15, u + 0.89, v + 0.67, z + 1.06, z + 1.2, '#259474');
+    // Warm glazed science clerestory ribbon overlooking the valley
+    emB.addBox(u + 0.18, v + 0.65, u + 0.82, v + 0.68, z + 0.56, z + 0.92, dusk > 0.18 ? '#ffd372' : '#cbe8ec');
+    // Recessed oak entrance & rooftop dry-cooling fin bank + solar canopy
+    b.addBox(u + 0.42, v + 0.64, u + 0.58, v + 0.71, z, z + 0.52, '#6b4d36');
+    b.addBox(u + 0.16, v + 0.2, u + 0.52, v + 0.4, z + 1.2, z + 1.48, '#8fa6ba');
+    b.addSolarPanel(u + 0.54, v + 0.18, u + 0.86, v + 0.6, z + 1.22);
+    // Twin deep-rock closed-loop geothermal wellheads & copper heat-exchange loops
+    b.addCylinder(u + 0.26, v + 0.8, 0.085, 0.075, z, z + 0.68, '#b9783e', 10);
+    b.addCylinder(u + 0.74, v + 0.8, 0.085, 0.075, z, z + 0.68, '#b9783e', 10);
+    b.addBeam([u + 0.26, v + 0.8, z + 0.62], [u + 0.26, v + 0.64, z + 0.78], 0.028, '#d49a56');
+    b.addBeam([u + 0.74, v + 0.8, z + 0.62], [u + 0.74, v + 0.64, z + 0.78], 0.028, '#d49a56');
+    addTree(u + 0.12, z * Z_SCALE, v + 0.84, 0.58, true, lot.seed);
+    addTree(u + 0.88, z * Z_SCALE, v + 0.84, 0.54, true, lot.seed + 0.3);
+    info.heightZ = 1.65;
+    return;
+  }
+
+  if (lot.archetype === 'geothermal_gas_vault') {
+    info.isSolid = true;
+    // Industrial concrete pad with dark corporate vault bunker
+    flatB.addGroundQuad(u + 0.02, v + 0.02, u + 0.98, v + 0.98, z + 0.012, '#7d818a');
+    addGroundBlob(flatB, u + 0.08, v + 0.1, u + 0.92, v + 0.88, z);
+    b.addBox(u + 0.1, v + 0.14, u + 0.9, v + 0.68, z, z + 1.48, '#3a414d');
+    emB.addBox(u + 0.09, v + 0.13, u + 0.91, v + 0.69, z + 1.12, z + 1.28, '#9b59e6');
+    // Twin tall backup gas-turbine exhaust stacks
+    b.addCylinder(u + 0.28, v + 0.32, 0.085, 0.07, z + 1.48, z + 2.52, '#5f646d', 10);
+    b.addCylinder(u + 0.72, v + 0.32, 0.085, 0.07, z + 1.48, z + 2.66, '#5f646d', 10);
+    emB.addCylinder(u + 0.28, v + 0.32, 0.09, 0.09, z + 2.38, z + 2.46, '#eb7b38', 10);
+    emB.addCylinder(u + 0.72, v + 0.32, 0.09, 0.09, z + 2.52, z + 2.6, '#eb7b38', 10);
+    // Evaporative cooling towers + pale steam caps on south apron
+    b.addCylinder(u + 0.32, v + 0.78, 0.15, 0.11, z, z + 1.02, '#c2c8d1', 12);
+    b.addCylinder(u + 0.68, v + 0.78, 0.15, 0.11, z, z + 0.92, '#b6bec9', 12);
+    b.addCylinder(u + 0.32, v + 0.78, 0.12, 0.15, z + 1.02, z + 1.24, '#e5ebf2', 10);
+    b.addCylinder(u + 0.68, v + 0.78, 0.12, 0.15, z + 0.92, z + 1.12, '#e5ebf2', 10);
+    info.heightZ = 2.75;
+    return;
+  }
+
   if (lot.level === 0) {
     addTree(u + 0.35, z * Z_SCALE, v + 0.35, 0.82, true, lot.seed);
     addTree(u + 0.72, z * Z_SCALE, v + 0.68, 0.74, true, lot.seed + 0.2);

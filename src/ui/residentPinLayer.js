@@ -186,7 +186,7 @@ export class ResidentPinLayer {
     const isMobile = vw < 840;
     const safeLeft = isMobile ? 24 : 30;
     const safeRight = vw - (isMobile ? 24 : 30);
-    const safeTop = isMobile ? 100 : 122;
+    const safeTop = isMobile ? 104 : 132;
     const safeBottom = vh - (isMobile ? 26 : 30);
     const camZone = isMobile
       ? { left: Math.max(safeLeft + 44, vw - 240), top: vh - 82 }

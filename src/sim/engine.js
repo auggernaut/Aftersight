@@ -738,6 +738,7 @@ export class GameEngine {
     if (s.flags.streetCanopy) envDrift += 0.06;
     if (s.flags.microHydroCompute) envDrift += 0.08;
     if (s.flags.geothermalVault) envDrift += 0.06;
+    if (s.flags.geothermalGasVault) envDrift -= 0.20;
     f.energyWater = clamp(f.energyWater + softLoss(f.energyWater, envDrift));
 
     // Monthly municipal cashflow & debt tension
@@ -1076,6 +1077,8 @@ export class GameEngine {
       ['pharmacyCoop', 10, 10, 'coop', 'Open Pharmacy Co-op'],
       ['supperHalls', 11, 9, 'coop', 'Neighborhood Supper Hall'],
       ['climateCluster', 14, 13, 'coop', 'Climate-AI Research Lab'],
+      ['geothermalVault', 2, 2, 'coop', 'Geothermal Science Vault'],
+      ['geothermalGasVault', 2, 2, 'corp', 'Gas-Turbine Vault'],
     ];
     for (const [flag, u, v, tone, label] of worldPulses) {
       if (s.flags[flag] && !prevFlags[flag]) {

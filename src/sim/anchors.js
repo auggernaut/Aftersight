@@ -260,6 +260,7 @@ export const ANCHOR_AREAS = {
 const FLAG_TO_ANCHOR = [
   ['keystoneExpanded', 'ridge_expand'],
   ['geothermalVault', 'ridge_expand'],
+  ['geothermalGasVault', 'ridge_expand'],
   ['ridgeObservatory', 'ridge'],
   ['dcApproved', 'ridge'],
   ['keystoneOnRidge', 'ridge'],

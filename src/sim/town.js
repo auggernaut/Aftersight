@@ -673,6 +673,39 @@ export function evolveTown(town, state, opts = {}) {
         spotPriority = 9;
         spotTone = 'coop';
         spotLabel = 'Ridge Observatory';
+      } else if ((flags.geothermalVault || flags.geothermalGasVault) && lot.slotIndex === 4) {
+        if (flags.geothermalVault) {
+          lot.level = 2;
+          lot.owner = 'coop';
+          lot.archetype = 'geothermal_vault';
+          lot.condition = 'vibrant';
+          lot.solar = true;
+          lot.cooling = 'closed';
+          lot.power = 'geothermal';
+          lot.label = 'Cedar Ridge Geothermal Science Vault';
+          lot.statusText = 'Closed-loop deep-rock geothermal & dry cooling · open climate & medical racks';
+          summary.activeBuildings++;
+          summary.solarRoofs++;
+          summary.landmarksBuilt++;
+          spotPriority = 9;
+          spotTone = 'coop';
+          spotLabel = 'Geothermal Science Vault';
+        } else {
+          lot.level = 2;
+          lot.owner = 'keystone';
+          lot.archetype = 'geothermal_gas_vault';
+          lot.condition = 'smoky';
+          lot.solar = false;
+          lot.cooling = 'river';
+          lot.power = 'gas';
+          lot.label = 'Ridge Gas-Turbine Data Vault';
+          lot.statusText = 'Fast-tracked evaporative cooling towers & gas-turbine backup stacks';
+          summary.activeBuildings++;
+          summary.landmarksBuilt++;
+          spotPriority = 9;
+          spotTone = 'corp';
+          spotLabel = 'Gas-Turbine Vault';
+        }
       } else if (hasKeystone) {
         const expandedSlots = hasKeystoneExpansion ? 6 : 4;
         if (lot.slotIndex < expandedSlots) {
