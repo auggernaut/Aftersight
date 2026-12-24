@@ -212,9 +212,12 @@ function experience(s, r) {
   let view;
   switch (event.kind) {
     case 'breakthrough':
-      if (r.id === 'jaylen' || r.id === 'dale') view = response === 'learn'
+      if (r.id === 'dale') view = response === 'learn'
         ? [12, 'I can afford the evening class if the town covers lost hours.']
         : [-11, 'Every job listing wants experience with the new tools. Who trains me?'];
+      if (r.id === 'jaylen') view = response === 'learn'
+        ? [12, 'The evening workshop gives me a real shot at a first job in town.']
+        : [-11, 'The software I learned last semester is already old. Who shows us what’s next?'];
       if (r.id === 'mei') view = [7, 'I can get the orders sorted before I open up.'];
       break;
     case 'compute':

@@ -1079,6 +1079,13 @@ export class GameEngine {
       ['climateCluster', 14, 13, 'coop', 'Climate-AI Research Lab'],
       ['geothermalVault', 2, 2, 'coop', 'Geothermal Science Vault'],
       ['geothermalGasVault', 2, 2, 'corp', 'Gas-Turbine Vault'],
+      ['elderCareCoop', 11, 11, 'coop', 'Maple Ave. Elder Commons'],
+      ['corpElderCare', 11, 11, 'corp', 'Gated Assisted Annex'],
+      ['sabbaticalCommons', 10, 6, 'coop', 'Civic Sabbatical Studio'],
+      ['centuryTrust', 10, 7, 'coop', 'Century Trust Arch'],
+      ['gridExportProfit', 2, 11, 'corp', 'Grid Export Substation'],
+      ['regionalSolidarity', 2, 11, 'coop', 'Mutual-Aid Grid Link'],
+      ['farmWaterProtected', 16, 10, 'coop', 'Protected Farm Irrigation'],
     ];
     for (const [flag, u, v, tone, label] of worldPulses) {
       if (s.flags[flag] && !prevFlags[flag]) {

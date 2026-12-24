@@ -255,6 +255,13 @@ export const ANCHOR_AREAS = {
       [11, 11],
     ],
   },
+  maple_elder: {
+    name: 'Maple Ave.',
+    tiles: [
+      [11, 11],
+      [9, 11],
+    ],
+  },
 };
 
 const FLAG_TO_ANCHOR = [
@@ -273,6 +280,7 @@ const FLAG_TO_ANCHOR = [
   ['gasUtilityLock', 'energy'],
   ['dieselEmergency', 'energy'],
   ['gridExportProfit', 'energy'],
+  ['regionalSolidarity', 'energy'],
   ['coopCompute', 'coop'],
   ['coopComputeSmall', 'coop'],
   ['coopProManagers', 'coop'],
@@ -329,8 +337,10 @@ const FLAG_TO_ANCHOR = [
   ['landTrust', 'housing'],
   ['luxurySubdivisions', 'housing'],
   ['auctionLots', 'housing'],
-  ['elderCareCoop', 'housing'],
-  ['childcareCommons', 'housing'],
+  ['elderCareCoop', 'maple_elder'],
+  ['corpElderCare', 'maple_elder'],
+  ['childcareCommons', 'maple_nursery'],
+  ['franchiseCare', 'maple_nursery'],
   ['commonsCharter', 'town_hall'],
   ['centuryTrust', 'town_hall'],
   ['postLaborCharter', 'town_square'],
@@ -512,7 +522,7 @@ export function inferPinIcon(card, anchorKey) {
   if (area === 'river_arts' || area === 'river_theater') return 'arts';
   if (area === 'main_road' || area === 'ridge_road' || area === 'bridge') return 'road';
   if (area === 'main_street' || area === 'main_market' || area === 'main_newsroom') return 'shop';
-  if (area === 'housing' || area === 'housing_ridge' || area === 'maple_nursery') return 'home';
+  if (area === 'housing' || area === 'housing_ridge' || area === 'maple_nursery' || area === 'maple_elder') return 'home';
   return 'civic';
 }
 

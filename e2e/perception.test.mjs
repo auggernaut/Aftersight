@@ -202,3 +202,15 @@ test('resident memory stays bounded and public opinion feeds back into trust', (
   assert.ok(happy.perception.trustEffect > 0);
   assert.ok(troubled.perception.trustEffect < 0);
 });
+
+test('Dale and Jaylen give distinct voices during an AI breakthrough', () => {
+  for (const response of [null, 'learn']) {
+    const s = town();
+    s.outlook.event = { kind: 'breakthrough', severity: 2, start: 1, end: 7, response };
+    next(s);
+    const dale = view(s, 'dale');
+    const jaylen = view(s, 'jaylen');
+    assert.ok(dale.reason && jaylen.reason);
+    assert.notEqual(dale.reason, jaylen.reason);
+  }
+});
