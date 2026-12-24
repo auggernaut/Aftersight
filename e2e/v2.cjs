@@ -3145,6 +3145,12 @@ async function run() {
         geothermalVault: true,
         bathhouseCommons: true,
         childcareCommons: true,
+        elderCareCoop: true,
+        sabbaticalCommons: true,
+        centuryTrust: true,
+        solarCoop: true,
+        regionalSolidarity: true,
+        farmWaterProtected: true,
         carFreeMainSt: true,
       });
       eng.advanceOneMonth();
@@ -3158,9 +3164,15 @@ async function run() {
       const ridgeObs = eng.town.get(3, 2).lot.archetype;
       const ridgeGeo = eng.town.get(2, 2).lot.archetype;
       const mapleNursery = eng.town.get(9, 11).lot.archetype;
+      const mapleElder = eng.town.get(11, 11).lot.archetype;
+      const sabbaticalStudio = eng.town.get(10, 6).lot.archetype;
+      const centuryArch = Boolean(eng.town.get(10, 7).lot.centuryArch);
+      const gridLinkArch = eng.town.get(2, 11).lot.archetype;
+      const gridLinkMode = eng.town.get(2, 11).lot.gridExport;
       const ridgeBerm = Boolean(eng.town.get(1, 2).lot.noiseCapped);
       const roadFiber = eng.town.get(8, 8).statusText || '';
       const agrivoltaicFarms = eng.town.tiles.filter((t) => t.lot && t.lot.agrivoltaics).length;
+      const irrigatedFarms = eng.town.tiles.filter((t) => t.lot && t.lot.irrigated).length;
 
       // Trigger a world-level sky/street card directly via pin to confirm pulse + drone spawning
       window.__AS.renderer.pulses = [];
@@ -3180,6 +3192,9 @@ async function run() {
         corpStreets: true,
         hologramVenue: true,
         franchiseCare: true,
+        corpElderCare: true,
+        solarCoop: true,
+        gridExportProfit: true,
         geothermalGasVault: true,
       });
       eng.advanceOneMonth();
@@ -3187,15 +3202,19 @@ async function run() {
       const corpDepot1 = eng.town.get(7, 13).lot.archetype;
       const corpRiver = eng.town.get(15, 6).lot.archetype;
       const corpCare = eng.town.get(9, 11).lot.archetype;
+      const corpElder = eng.town.get(11, 11).lot.archetype;
+      const corpGridLink = eng.town.get(2, 11).lot.gridExport;
       const corpGeo = eng.town.get(2, 2).lot.archetype;
       const corpRoad = eng.town.get(8, 8).statusText || '';
       const patrolDrones = eng.agents.drones.filter((d) => d.kind === 'patrol').length;
       const insurerDrones = eng.agents.drones.filter((d) => d.kind === 'insurer').length;
 
       return {
-        depot0, depot1, school1, clinic0, clinic1, riverEast, riverBathhouse, ridgeObs, ridgeGeo, mapleNursery, ridgeBerm, roadFiber, agrivoltaicFarms,
+        depot0, depot1, school1, clinic0, clinic1, riverEast, riverBathhouse, ridgeObs, ridgeGeo,
+        mapleNursery, mapleElder, sabbaticalStudio, centuryArch, gridLinkArch, gridLinkMode,
+        ridgeBerm, roadFiber, agrivoltaicFarms, irrigatedFarms,
         fireDrones, firePulses,
-        corpDepot0, corpDepot1, corpRiver, corpCare, corpGeo, corpRoad, patrolDrones, insurerDrones,
+        corpDepot0, corpDepot1, corpRiver, corpCare, corpElder, corpGridLink, corpGeo, corpRoad, patrolDrones, insurerDrones,
       };
     });
     assert.strictEqual(visualConseq.depot0, 'robot_coop', 'Slot 0 of Mill St. depot should show Robot Co-op');
@@ -3208,17 +3227,25 @@ async function run() {
     assert.strictEqual(visualConseq.ridgeObs, 'ridge_observatory', 'Public Observatory dome should appear on Cedar Ridge slot 5');
     assert.strictEqual(visualConseq.ridgeGeo, 'geothermal_vault', 'Geothermal Science Vault should appear on Cedar Ridge slot 4');
     assert.strictEqual(visualConseq.mapleNursery, 'nursery_commons', 'Maple Ave. Neighborhood Nursery should appear on (9, 11)');
+    assert.strictEqual(visualConseq.mapleElder, 'elder_commons', 'Maple Ave. Elder Care Commons should appear on (11, 11)');
+    assert.strictEqual(visualConseq.sabbaticalStudio, 'sabbatical_studio', 'Civic Sabbatical Studio should appear on Town Square (10, 6)');
+    assert.strictEqual(visualConseq.centuryArch, true, 'Century Trust lantern arch should appear on Town Square fountain (10, 7)');
+    assert.strictEqual(visualConseq.gridLinkArch, 'solar_interconnect', 'Regional grid interconnect should appear on South Ridge Meadow (2, 11)');
+    assert.strictEqual(visualConseq.gridLinkMode, 'solidarity', 'Mutual-aid grid interconnect should use solidarity mode');
     assert.strictEqual(visualConseq.ridgeBerm, true, 'Noise cap should enable acoustic berm on Cedar Ridge');
     assert(visualConseq.roadFiber.includes('fiber'), `Municipal fiber should update street status, got: ${visualConseq.roadFiber}`);
     assert(visualConseq.roadFiber.includes('promenade'), `Car-free Main Street should update street status, got: ${visualConseq.roadFiber}`);
     assert(visualConseq.roadFiber.includes('Dark-sky'), `Dark-sky lamps should update street status, got: ${visualConseq.roadFiber}`);
     assert(visualConseq.agrivoltaicFarms >= 5, `Agrivoltaics should shade multiple farm lots, got ${visualConseq.agrivoltaicFarms}`);
+    assert(visualConseq.irrigatedFarms >= 5, `Protected farm water should add drip irrigation to farm lots, got ${visualConseq.irrigatedFarms}`);
     assert(visualConseq.fireDrones >= 2, `Expected >=2 fire-scout drones, got ${visualConseq.fireDrones}`);
     assert(visualConseq.firePulses >= 1, 'Choosing fire-scout drones should pulse Cedar Ridge');
     assert.strictEqual(visualConseq.corpDepot0, 'robot_corp', 'Corporate Robot Yard should appear on depot slot 0');
     assert.strictEqual(visualConseq.corpDepot1, 'lights_out_factory', 'Lights-Out Factory should appear on depot slot 1');
     assert.strictEqual(visualConseq.corpRiver, 'hologram_arena', 'Hologram Arena should appear on east riverbank');
     assert.strictEqual(visualConseq.corpCare, 'franchise_daycare', 'Franchise Care Pod should appear on (9, 11)');
+    assert.strictEqual(visualConseq.corpElder, 'corp_elder_annex', 'Gated Assisted-Living Annex should appear on (11, 11)');
+    assert.strictEqual(visualConseq.corpGridLink, 'market', 'Market power export should set market mode on South Ridge Meadow (2, 11)');
     assert.strictEqual(visualConseq.corpGeo, 'geothermal_gas_vault', 'Ridge Gas-Turbine Vault should appear on Cedar Ridge slot 4');
     assert(visualConseq.corpRoad.includes('Corporate-managed'), `Corp streets should update street status, got: ${visualConseq.corpRoad}`);
     assert(visualConseq.patrolDrones >= 3 && visualConseq.insurerDrones >= 2, 'Corporate drones should fly over town');

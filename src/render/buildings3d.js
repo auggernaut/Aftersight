@@ -555,6 +555,97 @@ function buildHouseLot(b, flatB, emB, addTree, u, v, z, lot, season, dusk, info)
     return;
   }
 
+  // Maple Ave. Elder Care Commons (accessible timber veranda, ramp, sunroom & solar)
+  if (lot.archetype === 'elder_commons') {
+    const lawn = season === 'winter' ? '#d4e0e2' : '#73b55a';
+    flatB.addGroundQuad(u + 0.04, v + 0.04, u + 0.96, v + 0.96, z + 0.012, lawn);
+    flatB.addGroundQuad(u + 0.4, v + 0.68, u + 0.58, v + 0.96, z + 0.02, '#dfd4be');
+    addGroundBlob(flatB, u + 0.1, v + 0.09, u + 0.89, v + 0.68, z);
+
+    // Main accessible cream & honey-cedar house on north half
+    const h = 1.52;
+    b.addBox(u + 0.1, v + 0.09, u + 0.88, v + 0.54, z, z + h, '#f8edd8', { noTop: true });
+    b.facades?.clad('wood', u + 0.1, v + 0.09, u + 0.88, v + 0.54, z, z + h, '#f8edd8');
+    b.addBox(u + 0.09, v + 0.08, u + 0.89, v + 0.55, z, z + 0.12, '#a3937a');
+    b.facades?.door('south', v + 0.548, u + 0.42, z, 0.18, 0.74, 1);
+    b.addBox(u + 0.35, v + 0.53, u + 0.49, v + 0.555, z, z + 0.72, '#8f5734');
+    b.addWindowGrid(u + 0.1, v + 0.09, u + 0.88, v + 0.54, z + 0.18, z + h - 0.12, {
+      floors: 1, colsU: 3, colsV: 1, southDoor: true, litChance: dusk > 0.2 ? 0.9 : 0.55, dusk, seed: lot.seed,
+    }, emB);
+    // Emerald gable roof + sloped solar panels
+    b.addGable(u + 0.06, v + 0.06, u + 0.92, v + 0.57, z + h, 0.68, '#278469', '#f8edd8', 'u');
+    b.addSlopedSolarPanel(u + 0.12, v + 0.09, u + 0.86, v + 0.54, z + h, 0.68, 'u');
+
+    // Sunlit glazed garden sunroom & evening supper nook on east wing
+    b.addBox(u + 0.56, v + 0.54, u + 0.86, v + 0.7, z, z + 0.22, '#b09a7d');
+    const sunDst = dusk > 0.18 ? emB : b;
+    sunDst.addBox(u + 0.58, v + 0.55, u + 0.84, v + 0.69, z + 0.22, z + 0.92, dusk > 0.18 ? '#ffda78' : '#a8dde6');
+    b.addBox(u + 0.55, v + 0.53, u + 0.87, v + 0.71, z + 0.92, z + 1.04, '#278469', { withBottom: true });
+
+    // Wide cedar wrap-around veranda porch + gentle wheelchair access ramp on west side
+    b.addBox(u + 0.12, v + 0.54, u + 0.56, v + 0.72, z + 0.02, z + 0.14, '#c79563');
+    b.addBox(u + 0.1, v + 0.54, u + 0.57, v + 0.73, z + 0.82, z + 0.89, '#278469', { withBottom: true });
+    for (const px of [0.14, 0.34, 0.54]) {
+      b.addBox(u + px - 0.015, v + 0.69, u + px + 0.015, v + 0.72, z + 0.14, z + 0.82, '#f5e8ce');
+    }
+    // Accessible timber ramp sloping from veranda down to Maple Ave. walkway
+    flatB.addBeam([u + 0.14, v + 0.72, z + 0.13], [u + 0.4, v + 0.84, z + 0.025], 0.055, '#c79563');
+    flatB.addBeam([u + 0.14, v + 0.76, z + 0.34], [u + 0.4, v + 0.86, z + 0.24], 0.012, '#627378');
+    // Shared porch bench & raised garden planters
+    addBench(flatB, u + 0.6, v + 0.78, z);
+    b.addBox(u + 0.12, v + 0.86, u + 0.34, v + 0.93, z + 0.015, z + 0.16, '#8f6948', { top: '#4a9e5a' });
+    b.addBox(u + 0.64, v + 0.86, u + 0.86, v + 0.93, z + 0.015, z + 0.16, '#8f6948', { top: '#4a9e5a' });
+    if (season !== 'winter') {
+      addBlooms(b.facades, u + 0.23, v + 0.89, z + 0.16, 0.18, 0.1);
+      addBlooms(b.facades, u + 0.75, v + 0.89, z + 0.16, 0.18, 0.1);
+    }
+    // Warm porch lantern glowing at dusk
+    emB.addBox(u + 0.32, v + 0.68, u + 0.36, v + 0.72, z + 0.72, z + 0.8, '#ffe292');
+    addTree(u + 0.89, z * Z_SCALE, v + 0.76, 0.5, false, lot.seed);
+    info.heightZ = h + 0.72;
+    return;
+  }
+
+  // Corporate Gated Assisted-Living Annex
+  if (lot.archetype === 'corp_elder_annex') {
+    flatB.addGroundQuad(u + 0.04, v + 0.04, u + 0.96, v + 0.96, z + 0.012, '#7d838c');
+    flatB.addGroundQuad(u + 0.12, v + 0.62, u + 0.88, v + 0.92, z + 0.02, '#949aa4');
+    flatB.addGroundQuad(u + 0.14, v + 0.92, u + 0.86, v + 0.95, z + 0.022, '#e2be4b');
+    addGroundBlob(flatB, u + 0.11, v + 0.09, u + 0.89, v + 0.61, z);
+
+    const h = 2.12;
+    b.addBox(u + 0.12, v + 0.1, u + 0.88, v + 0.59, z, z + h, '#e4e8ee');
+    b.addBox(u + 0.11, v + 0.09, u + 0.89, v + 0.6, z + h - 0.24, z + h, '#7b4ce2');
+    b.addBox(u + 0.11, v + 0.09, u + 0.89, v + 0.6, z + h, z + h + 0.09, '#484d59');
+    b.addBox(u + 0.22, v + 0.22, u + 0.44, v + 0.44, z + h + 0.09, z + h + 0.32, '#99a1ad');
+    b.addBox(u + 0.56, v + 0.24, u + 0.76, v + 0.44, z + h + 0.09, z + h + 0.26, '#8c94a1');
+    b.addBox(u + 0.43, v + 0.58, u + 0.57, v + 0.61, z, z + 0.72, '#3a4252');
+    b.addWindowGrid(u + 0.12, v + 0.1, u + 0.88, v + 0.59, z + 0.22, z + h - 0.3, {
+      floors: 2, colsU: 3, colsV: 1, southDoor: true, litChance: dusk > 0.2 ? 0.55 : 0.28, dusk, seed: lot.seed,
+    }, emB);
+    // Cool clinical lobby strip above glass doors
+    emB.addBox(u + 0.22, v + 0.585, u + 0.78, v + 0.605, z + 0.78, z + 0.9, '#8fd1f2');
+    // Perimeter security fence, keypad bollard & red-and-white barrier arm
+    for (const [x0, y0, x1, y1] of [
+      [0.1, 0.86, 0.4, 0.86],
+      [0.64, 0.86, 0.9, 0.86],
+      [0.1, 0.6, 0.1, 0.86],
+      [0.9, 0.6, 0.9, 0.86],
+    ]) {
+      flatB.addBeam([u + x0, v + y0, z + 0.3], [u + x1, v + y1, z + 0.3], 0.013, '#3c414d');
+      flatB.addBeam([u + x0, v + y0, z + 0.15], [u + x1, v + y1, z + 0.15], 0.008, '#535966');
+    }
+    for (const [px, pv] of [[0.1, 0.86], [0.4, 0.86], [0.64, 0.86], [0.9, 0.86]]) {
+      flatB.addBox(u + px - 0.016, v + pv - 0.016, u + px + 0.016, v + pv + 0.016, z + 0.01, z + 0.36, '#343945');
+    }
+    // Keypad entry pedestal & closed gate arm
+    b.addBox(u + 0.36, v + 0.83, u + 0.43, v + 0.9, z + 0.02, z + 0.48, '#2d323d');
+    emB.addBox(u + 0.37, v + 0.89, u + 0.42, v + 0.91, z + 0.34, z + 0.43, '#a56eff');
+    b.addBeam([u + 0.41, v + 0.86, z + 0.32], [u + 0.63, v + 0.86, z + 0.32], 0.016, '#d94d3d');
+    info.heightZ = h + 0.38;
+    return;
+  }
+
   // McMansion
   if (lot.archetype === 'mcmansion') {
     flatB.addGroundQuad(u + 0.05, v + 0.05, u + 0.95, v + 0.95, z + 0.014, '#b8b3a8');
@@ -1037,6 +1128,42 @@ function buildTechPlateauLot(b, flatB, emB, addTree, u, v, z, lot, season, dusk,
 
 function buildEnergySiteLot(b, flatB, emB, u, v, z, lot, info) {
   info.isSolid = true;
+  if (lot.archetype === 'solar_interconnect') {
+    flatB.addGroundQuad(u + 0.04, v + 0.04, u + 0.96, v + 0.96, z + 0.012, '#83b068');
+    // North solar row matching the adjacent microgrid
+    b.addBox(u + 0.2, v + 0.24, u + 0.24, v + 0.28, z, z + 0.26, '#6d7882');
+    b.addBox(u + 0.76, v + 0.24, u + 0.8, v + 0.28, z, z + 0.26, '#6d7882');
+    b.addSolarPanel(u + 0.1, v + 0.12, u + 0.9, v + 0.4, z + 0.24);
+    // Concrete regional interconnect substation pad on south half
+    flatB.addGroundQuad(u + 0.1, v + 0.48, u + 0.9, v + 0.92, z + 0.02, '#c4c9cc');
+    const isSolidarity = lot.gridExport === 'solidarity';
+    const accent = isSolidarity ? '#25a87e' : '#e0952b';
+    const glow = isSolidarity ? '#46e2ad' : '#ffd166';
+    // Step-up transformer bus & ceramic insulator bushings
+    b.addBox(u + 0.14, v + 0.56, u + 0.4, v + 0.84, z + 0.02, z + 0.72, '#dde3e6');
+    b.addBox(u + 0.13, v + 0.55, u + 0.41, v + 0.85, z + 0.58, z + 0.72, accent);
+    for (const bv of [0.62, 0.7, 0.78]) {
+      b.addCylinder(u + 0.27, v + bv, 0.022, 0.018, z + 0.72, z + 0.98, '#8d9aa6', 6);
+    }
+    // Tapered steel lattice HVDC transmission pylon + cross-arms
+    const pu = u + 0.66;
+    const pv = v + 0.7;
+    const topZ = z + 2.3;
+    for (const [du, dv] of [[-0.1, -0.1], [0.1, -0.1], [0.1, 0.1], [-0.1, 0.1]]) {
+      b.addBeam([pu + du, pv + dv, z + 0.02], [pu + du * 0.24, pv + dv * 0.24, topZ], 0.016, '#6f7c87');
+    }
+    // Cross-arms & overhead conductors linking transformer to regional lines
+    b.addBeam([pu - 0.24, pv, z + 1.56], [pu + 0.24, pv, z + 1.56], 0.018, '#7e8c97');
+    b.addBeam([pu - 0.18, pv, z + 1.98], [pu + 0.18, pv, z + 1.98], 0.016, '#7e8c97');
+    b.addBeam([u + 0.27, v + 0.7, z + 0.96], [pu - 0.2, pv, z + 1.54], 0.009, '#394652');
+    b.addBeam([pu - 0.2, pv, z + 1.54], [pu - 0.24, v + 0.98, z + 1.28], 0.008, '#394652');
+    b.addBeam([pu + 0.2, pv, z + 1.54], [pu + 0.24, v + 0.98, z + 1.28], 0.008, '#394652');
+    // Glowing status beacon at pylon crown (emerald mutual-aid vs amber commercial export)
+    emB.addBox(pu - 0.045, pv - 0.045, pu + 0.045, pv + 0.045, topZ, topZ + 0.14, glow);
+    info.heightZ = 2.48;
+    return;
+  }
+
   if (lot.archetype === 'solar_field') {
     flatB.addGroundQuad(u + 0.04, v + 0.04, u + 0.96, v + 0.96, z + 0.012, '#87b36a');
     if (lot.slotIndex === 2) {
@@ -1316,6 +1443,33 @@ function buildCivicSquareLot(b, flatB, emB, addTree, u, v, z, lot, season, dusk,
     return;
   }
 
+  // Civic Sabbatical Studio & Garden on Town Square (slotIndex === 1; keeps <=0.2 / >=0.8 gathering rim clear)
+  if (lot.archetype === 'sabbatical_studio') {
+    info.isSolid = true;
+    flatB.addGroundQuad(u + 0.02, v + 0.02, u + 0.98, v + 0.98, z + 0.01, '#79b860');
+    flatB.addGroundQuad(u + 0.16, v + 0.16, u + 0.84, v + 0.84, z + 0.02, '#dfd8c7');
+    addGroundBlob(flatB, u + 0.22, v + 0.21, u + 0.78, v + 0.67, z);
+    // Warm cedar & cream studio pavilion
+    const h = 1.44;
+    b.addBox(u + 0.22, v + 0.21, u + 0.78, v + 0.65, z, z + h, '#f5ebd6', { noTop: true });
+    b.facades?.clad('wood', u + 0.22, v + 0.21, u + 0.78, v + 0.65, z, z + h, '#f5ebd6');
+    b.addGable(u + 0.19, v + 0.18, u + 0.81, v + 0.68, z + h, 0.58, '#238c6e', '#f5ebd6', 'u');
+    b.addSlopedSolarPanel(u + 0.22, v + 0.21, u + 0.78, v + 0.65, z + h, 0.58, 'u');
+    // Glowing studio glass clerestory & wide sliding craft doors facing the courtyard
+    const winDst = dusk > 0.18 ? emB : b;
+    winDst.addBox(u + 0.27, v + 0.64, u + 0.73, v + 0.665, z + 0.16, z + 1.12, dusk > 0.18 ? '#ffdc82' : '#9edbe3');
+    // Outdoor timber craft workbench & blooming planter beds inside the 0.22..0.78 apron
+    b.addBox(u + 0.26, v + 0.71, u + 0.52, v + 0.78, z + 0.02, z + 0.26, '#bf7f47');
+    b.addBox(u + 0.58, v + 0.71, u + 0.76, v + 0.78, z + 0.02, z + 0.16, '#8f6948', { top: '#479c59' });
+    // Warm corner studio lanterns
+    for (const lu of [u + 0.23, u + 0.77]) {
+      b.addCylinder(lu, v + 0.78, 0.013, 0.013, z + 0.02, z + 0.64, '#5a4430', 5);
+      emB.addBox(lu - 0.022, v + 0.758, lu + 0.022, v + 0.802, z + 0.62, z + 0.72, '#ffe082');
+    }
+    info.heightZ = h + 0.66;
+    return;
+  }
+
   // TOWN HALL / COMMONS HALL (slotIndex === 0, tile 9,6!)
   if (lot.slotIndex === 0) {
     info.isSolid = true;
@@ -1424,8 +1578,20 @@ function buildCivicSquareLot(b, flatB, emB, addTree, u, v, z, lot, season, dusk,
     // Park benches around fountain
     addBench(flatB, u + 0.18, v + 0.78, z);
     addBench(flatB, u + 0.58, v + 0.78, z);
+    // Century Trust bronze & solar lantern arch framing the fountain's north rim (inside 0.26..0.74)
+    if (lot.centuryArch && !worn) {
+      for (const au of [u + 0.29, u + 0.71]) {
+        b.addBox(au - 0.036, v + 0.22, au + 0.036, v + 0.29, z + 0.02, z + 0.22, '#cfc6b4');
+        b.addCylinder(au, v + 0.255, 0.028, 0.024, z + 0.22, z + 1.44, '#c89b46', 8);
+        emB.addBox(au - 0.03, v + 0.225, au + 0.03, v + 0.285, z + 1.44, z + 1.56, '#ffde7d');
+      }
+      b.addBeam([u + 0.29, v + 0.255, z + 1.4], [u + 0.5, v + 0.255, z + 1.62], 0.026, '#c89b46');
+      b.addBeam([u + 0.71, v + 0.255, z + 1.4], [u + 0.5, v + 0.255, z + 1.62], 0.026, '#c89b46');
+      b.addBox(u + 0.44, v + 0.225, u + 0.56, v + 0.285, z + 1.54, z + 1.72, '#1f8f70');
+      emB.addBox(u + 0.465, v + 0.22, u + 0.535, v + 0.29, z + 1.58, z + 1.68, '#ffe694');
+    }
     info.isSolid = false;
-    info.heightZ = 0.65;
+    info.heightZ = lot.centuryArch && !worn ? 1.78 : 0.65;
   } else {
     if ((vibrant && vitality >= 62) || lot.archetype === 'commons_hall') {
       const tentCol = lot.slotIndex === 1 ? '#d95d43' : '#e0a534';
@@ -1906,6 +2072,17 @@ function buildFarmLot(b, flatB, glassB, u, v, z, lot, season, info) {
   for (let i = 0; i < 4; i++) {
     const off = 0.14 + i * 0.2;
     flatB.addBox(u + 0.12, v + off, u + 0.88, v + off + 0.1, z + 0.012, z + (parched ? 0.04 : 0.12), rowCol);
+  }
+
+  // Protected river water rights: clean turquoise smart drip-irrigation header & moisture standpipe
+  if (lot.irrigated && !parched) {
+    flatB.addBox(u + 0.08, v + 0.12, u + 0.125, v + 0.88, z + 0.015, z + 0.065, '#35a3c4');
+    for (let i = 0; i < 4; i++) {
+      const off = 0.18 + i * 0.2;
+      flatB.addGroundQuad(u + 0.125, v + off, u + 0.86, v + off + 0.028, z + 0.126, '#58c4de');
+    }
+    b.addCylinder(u + 0.105, v + 0.12, 0.022, 0.018, z + 0.02, z + 0.28, '#cfd8de', 6);
+    b.addBox(u + 0.075, v + 0.09, u + 0.135, v + 0.15, z + 0.28, z + 0.33, '#28997a');
   }
 
   if (lot.agrivoltaics && !parched) {

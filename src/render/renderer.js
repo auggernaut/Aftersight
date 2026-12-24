@@ -3378,7 +3378,11 @@ export class TownRenderer {
       (state.flags.commonsCharter || state.flags.postLaborCharter ? 16 : 0) |
       (darkSky ? 32 : 0) |
       (state.flags.microHydroCompute ? 64 : 0) |
-      (carFreeMainSt ? 128 : 0);
+      (carFreeMainSt ? 128 : 0) |
+      (state.flags.farmWaterProtected ? 256 : 0) |
+      (state.flags.centuryTrust ? 512 : 0) |
+      (state.flags.gridExportProfit ? 1024 : 0) |
+      (state.flags.regionalSolidarity ? 2048 : 0);
     const key = [state.month, state.decisionsMade, lightBucket, envBits, season, drought].join('/');
     if (town !== this.lastTownRebuilt || this.landKey !== key) {
       this.landKey = key;

@@ -498,7 +498,7 @@ export function createTown(seed = 202603) {
 }
 
 function getLotSignature(lot) {
-  return `${lot.role}:${lot.archetype}:${lot.level}:${lot.owner}:${lot.pharmacyAnnex ? 'rx' : ''}:${lot.climateSolar ? 'cs' : ''}:${lot.condition === 'ruin' || lot.condition === 'vacant_weeds' ? lot.condition : 'ok'}`;
+  return `${lot.role}:${lot.archetype}:${lot.level}:${lot.owner}:${lot.pharmacyAnnex ? 'rx' : ''}:${lot.climateSolar ? 'cs' : ''}:${lot.gridExport || ''}:${lot.centuryArch ? 'ct' : ''}:${lot.irrigated ? 'ir' : ''}:${lot.condition === 'ruin' || lot.condition === 'vacant_weeds' ? lot.condition : 'ok'}`;
 }
 
 export function tickConstruction(state) {
@@ -652,6 +652,9 @@ export function evolveTown(town, state, opts = {}) {
     lot.residentVacant = false;
     lot.pharmacyAnnex = false;
     lot.climateSolar = false;
+    lot.gridExport = null;
+    lot.centuryArch = false;
+    lot.irrigated = false;
     let spotPriority = 1;
     let spotTone = 'growth';
     let spotLabel = '';
@@ -769,19 +772,36 @@ export function evolveTown(town, state, opts = {}) {
         spotTone = 'warn';
         spotLabel = 'Diesel Generators';
       } else if (hasSolarCoop) {
+        const hasGridExport = lot.slotIndex === 1 && Boolean(flags.regionalSolidarity || flags.gridExportProfit);
         lot.level = 2;
-        lot.owner = 'coop';
-        lot.archetype = 'solar_field';
+        lot.owner = hasGridExport && !flags.regionalSolidarity ? 'shared' : 'coop';
+        lot.archetype = hasGridExport ? 'solar_interconnect' : 'solar_field';
         lot.condition = 'vibrant';
         lot.solar = true;
-        lot.label = lot.slotIndex === 2 ? 'Town Megapack Battery Bank' : 'Municipal Solar Microgrid Field';
-        lot.statusText = 'Resident-owned solar arrays + grid-scale battery storage';
-        summary.activeBuildings++;
-        summary.solarRoofs++;
-        if (lot.slotIndex === 0 || (flags.dieselEmergency && lot.slotIndex === 1)) summary.landmarksBuilt++;
-        spotPriority = 9;
-        spotTone = 'coop';
-        spotLabel = 'Solar Microgrid & Batteries';
+        if (hasGridExport) {
+          lot.gridExport = flags.regionalSolidarity ? 'solidarity' : 'market';
+          lot.label = flags.regionalSolidarity
+            ? 'Mutual-Aid Grid Interconnect'
+            : 'Regional Power Export Substation';
+          lot.statusText = flags.regionalSolidarity
+            ? 'Three-town solar mutual-aid link · sharing surplus noon power at cost'
+            : 'High-voltage export link · selling surplus solar at peak regional rates';
+          summary.activeBuildings++;
+          summary.solarRoofs++;
+          summary.landmarksBuilt++;
+          spotPriority = 9;
+          spotTone = flags.regionalSolidarity ? 'coop' : 'corp';
+          spotLabel = flags.regionalSolidarity ? 'Mutual-Aid Grid Link' : 'Grid Export Substation';
+        } else {
+          lot.label = lot.slotIndex === 2 ? 'Town Megapack Battery Bank' : 'Municipal Solar Microgrid Field';
+          lot.statusText = 'Resident-owned solar arrays + grid-scale battery storage';
+          summary.activeBuildings++;
+          summary.solarRoofs++;
+          if (lot.slotIndex === 0 || (flags.dieselEmergency && lot.slotIndex === 1)) summary.landmarksBuilt++;
+          spotPriority = 9;
+          spotTone = 'coop';
+          spotLabel = 'Solar Microgrid & Batteries';
+        }
       } else if (flags.gasUtilityLock) {
         lot.level = 2;
         lot.owner = 'keystone';
@@ -1023,6 +1043,20 @@ export function evolveTown(town, state, opts = {}) {
         spotPriority = 9;
         spotTone = 'corp';
         spotLabel = 'Glass Event Center';
+      } else if (flags.sabbaticalCommons && !hasStorage && lot.slotIndex === 1) {
+        lot.level = 2;
+        lot.owner = 'coop';
+        lot.archetype = 'sabbatical_studio';
+        lot.condition = 'vibrant';
+        lot.solar = true;
+        lot.label = 'Civic Sabbatical Studio & Garden';
+        lot.statusText = 'Sunlit timber craft, music & gardening pavilion for rotating paid sabbaticals';
+        summary.activeBuildings++;
+        summary.solarRoofs++;
+        summary.landmarksBuilt++;
+        spotPriority = 9;
+        spotTone = 'coop';
+        spotLabel = 'Civic Sabbatical Studio';
       } else if (hasCivicHall) {
         lot.level = milestone >= 2 ? 3 : 2;
         lot.owner = 'town';
@@ -1058,6 +1092,15 @@ export function evolveTown(town, state, opts = {}) {
                 ? 'Busy civic green · neighbors gathering'
                 : 'Civic green at the heart of Main Street';
         summary.activeBuildings++;
+      }
+      if (flags.centuryTrust && lot.slotIndex === 3 && lot.condition !== 'worn') {
+        lot.centuryArch = true;
+        lot.label = 'Century Trust Fountain Plaza';
+        lot.statusText = '100-year civic trust lantern arch & solar-lit town fountain';
+        summary.landmarksBuilt++;
+        spotPriority = 9;
+        spotTone = 'coop';
+        spotLabel = 'Century Trust Arch';
       }
     } else if (lot.role === 'school') {
       lot.solar = hasSolarCoop || f.localOwnership >= 40;
@@ -1455,6 +1498,14 @@ export function evolveTown(town, state, opts = {}) {
           : 'Family valley farm fed by river wells';
         if (lot.agrivoltaics) summary.solarRoofs++;
       }
+      if (flags.farmWaterProtected && lot.condition !== 'parched' && !flags.farmsCutOff) {
+        lot.irrigated = Boolean(lot.role === 'farm_field' && !lot.greenhouse);
+        if (lot.irrigated) {
+          lot.statusText = `${lot.statusText} · protected river drip lines`;
+        } else if (lot.role === 'farm_barn') {
+          lot.statusText = `${lot.statusText} · protected river water rights`;
+        }
+      }
       summary.activeBuildings++;
     } else if (lot.role === 'commercial') {
       const unlocked = lot.expansionRing <= targetRoadStage;
@@ -1623,10 +1674,12 @@ export function evolveTown(town, state, opts = {}) {
     } else if (lot.role === 'residential') {
       const unlocked = lot.expansionRing <= targetRoadStage;
       const isNurseryLot = lot.slotIndex === 38 && Boolean(flags.childcareCommons || flags.franchiseCare);
+      const isElderLot = lot.slotIndex === 40 && Boolean(flags.elderCareCoop || flags.corpElderCare);
       const ringBias = lot.expansionRing === 0 ? 0.15 : lot.expansionRing === 1 ? 0.24 : lot.expansionRing === 2 ? 0.45 : 0.68;
       const shouldFill =
         !lot.startsEmpty ||
         isNurseryLot ||
+        isElderLot ||
         (unlocked && (growthFill > ringBias + lot.seed * 0.25 || (hasLuxurySub && lot.expansionRing === 1 && lot.seed < 0.7) || (hasLandTrust && lot.expansionRing <= 2 && lot.seed < 0.65)));
 
       const isRidgeBlock = tile.v <= 4 && tile.u <= 7;
@@ -1674,6 +1727,36 @@ export function evolveTown(town, state, opts = {}) {
           spotPriority = 8;
           spotTone = 'corp';
           spotLabel = 'Franchise Care Pod';
+        } else if (isElderLot && flags.elderCareCoop) {
+          lot.level = 2;
+          lot.condition = 'vibrant';
+          lot.owner = 'coop';
+          lot.archetype = 'elder_commons';
+          lot.solar = true;
+          lot.garden = true;
+          lot.label = 'Maple Ave. Elder Care Commons';
+          lot.statusText = 'Accessible timber veranda, shared care-bots & neighbor supper circle';
+          summary.activeBuildings++;
+          summary.housesVibrant++;
+          summary.solarRoofs++;
+          summary.landmarksBuilt++;
+          spotPriority = 9;
+          spotTone = 'coop';
+          spotLabel = 'Maple Ave. Elder Commons';
+        } else if (isElderLot && flags.corpElderCare) {
+          lot.level = 2;
+          lot.condition = 'active';
+          lot.owner = 'keystone';
+          lot.archetype = 'corp_elder_annex';
+          lot.solar = false;
+          lot.garden = false;
+          lot.label = 'Gated Assisted-Living Annex';
+          lot.statusText = 'Subscription elder-tech wing behind keypad gates · priced above local retirees';
+          summary.activeBuildings++;
+          summary.landmarksBuilt++;
+          spotPriority = 8;
+          spotTone = 'corp';
+          spotLabel = 'Gated Assisted Annex';
         } else if (flags.ridgeBuyouts && isRidgeBlock) {
           lot.level = 0;
           lot.condition = 'vacant_weeds';
