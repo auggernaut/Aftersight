@@ -3619,12 +3619,30 @@ export class TownRenderer {
       }
     }
 
-    // Floating pulse landmark badges (only for pulses with a label)
+    // Floating pulse landmark badges (only for pulses with a label; deduplicated, separated & viewport-clamped)
     let badgeIdx = 0;
     if (showOverlays && town) {
-      for (let i = 0; i < this.pulses.length; i++) {
+      const vw = this.width || window.innerWidth || 1280;
+      const vh = this.height || window.innerHeight || 800;
+      const isPhone = vw < 840;
+      const maxBadges = isPhone ? 2 : 3;
+      const safeTop = isPhone ? 106 : 122;
+      const safeBottom = vh - (isPhone ? 156 : 118);
+
+      // Deduplicate by label (keeping newest pulse) and prioritize freshest pulses
+      const byLabel = new Map();
+      for (let i = this.pulses.length - 1; i >= 0; i--) {
         const pulse = this.pulses[i];
         if (!pulse.label) continue;
+        const prev = byLabel.get(pulse.label);
+        if (!prev || pulse.age < prev.age) byLabel.set(pulse.label, pulse);
+      }
+      const candidates = [...byLabel.values()]
+        .sort((a, b) => a.age - b.age)
+        .slice(0, maxBadges);
+
+      const placed = [];
+      for (const pulse of candidates) {
         const tile = town.get(pulse.u, pulse.v);
         const z = (tile ? tile.elev : 0) + 2.6;
         const t = pulse.age / pulse.maxAge;
@@ -3632,6 +3650,29 @@ export class TownRenderer {
         if (pt.behind) continue;
         const fade = Math.max(0, 1 - Math.pow(t, 1.8));
         const pal = PULSE_COLORS[pulse.tone] || PULSE_COLORS.growth;
+
+        const halfW = Math.min(isPhone ? 96 : 120, Math.max(46, pulse.label.length * 3.8 + 16));
+        const halfH = 14;
+        const x = Math.max(halfW + 10, Math.min(vw - halfW - 10, pt.x));
+        let y = Math.max(safeTop + halfH, Math.min(safeBottom - halfH, pt.y));
+
+        // Nudge colliding badges vertically so labels stay legible over dense downtown blocks
+        for (let pass = 0; pass < 4; pass++) {
+          let moved = false;
+          for (const other of placed) {
+            const overlapX = Math.abs(x - other.x) < halfW + other.halfW + 8;
+            const overlapY = Math.abs(y - other.y) < halfH + other.halfH + 6;
+            if (overlapX && overlapY) {
+              const step = halfH + other.halfH + 8;
+              const up = other.y - step;
+              const down = other.y + step;
+              y = up >= safeTop + halfH ? up : Math.min(safeBottom - halfH, down);
+              moved = true;
+            }
+          }
+          if (!moved) break;
+        }
+        placed.push({ x, y, halfW, halfH });
 
         let el = this.pulseBadgeEls[badgeIdx];
         if (!el) {
@@ -3645,7 +3686,7 @@ export class TownRenderer {
         el.style.opacity = fade.toFixed(3);
         el.style.background = pal.badgeBg;
         el.style.borderColor = pal.stroke;
-        el.style.transform = `translate3d(${pt.x.toFixed(1)}px, ${pt.y.toFixed(1)}px, 0) translate(-50%, -50%)`;
+        el.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0) translate(-50%, -50%)`;
         badgeIdx++;
       }
     }

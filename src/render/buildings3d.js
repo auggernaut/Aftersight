@@ -348,7 +348,7 @@ function buildLotGeometry(b, flatB, emB, glassB, addTree, tile, env, info, town)
       break;
     case 'farm_barn':
     case 'farm_field':
-      buildFarmLot(b, flatB, glassB, u, v, z, lot, season, info);
+      buildFarmLot(b, flatB, emB, glassB, u, v, z, lot, season, info);
       break;
     default:
       break;
@@ -894,6 +894,59 @@ function buildShopLot(b, flatB, emB, u, v, z, lot, dusk, info, town) {
     return;
   }
 
+  // Main St. Co-op Post & Print Commons
+  if (lot.archetype === 'postal_commons') {
+    b.facades?.clad('brick', u + 0.1, v + 0.14, u + 0.9, v + 0.84, z, z + 1.58, '#e8dcc6');
+    b.facades?.door('north', v + 0.132, u + 0.42, z, 0.17, 0.82, 1);
+    b.facades?.door('south', v + 0.848, u + 0.5, z, 0.16, 0.78, 1);
+    b.facades?.sign('north', v + 0.132, u + 0.14, u + 0.86, z + 1.12, 'Post & Print');
+    flatB.addGroundQuad(u + 0.03, v + 0.03, u + 0.97, v + 0.97, z + 0.012, '#d9d1c2');
+    // Warm brick-and-cream civic hall facing Main Street (north)
+    b.addBox(u + 0.1, v + 0.14, u + 0.9, v + 0.84, z, z + 1.58, '#e8dcc6', { noTop: true });
+    b.addBox(u + 0.09, v + 0.13, u + 0.91, v + 0.85, z, z + 0.24, '#b8684b');
+    b.addGable(u + 0.06, v + 0.1, u + 0.94, v + 0.88, z + 1.58, 0.68, '#268a6b', '#e8dcc6', 'u');
+    if (lot.solar) {
+      b.addSlopedSolarPanel(u + 0.1, v + 0.13, u + 0.9, v + 0.85, z + 1.58, 0.68, 'u');
+    }
+    b.addWindowGrid(u + 0.1, v + 0.14, u + 0.9, v + 0.84, z + 0.24, z + 1.06, {
+      floors: 1, colsU: 3, colsV: 2, northDoor: true, southDoor: true, litChance: dusk > 0.18 ? 0.92 : 0.65, dusk, seed: lot.seed,
+    }, emB);
+    // Welcoming emerald entry awning over the Main Street sidewalk
+    b.addQuadRaw(
+      [u + 0.16, (z + 0.94) * Z_SCALE, v + 0.14],
+      [u + 0.16, (z + 0.72) * Z_SCALE, v + 0.02],
+      [u + 0.84, (z + 0.72) * Z_SCALE, v + 0.02],
+      [u + 0.84, (z + 0.94) * Z_SCALE, v + 0.14],
+      '#289473',
+    );
+    // Docked co-op electric parcel handcart beside the entrance
+    b.addBox(u + 0.71, v + 0.04, u + 0.85, v + 0.12, z + 0.04, z + 0.34, '#f4f0e4');
+    b.addBox(u + 0.71, v + 0.04, u + 0.85, v + 0.12, z + 0.22, z + 0.3, '#eb8634');
+    emB.addBox(u + 0.73, v + 0.032, u + 0.83, v + 0.046, z + 0.28, z + 0.34, '#46e2ad');
+    info.heightZ = 2.32;
+    return;
+  }
+
+  // 24h Automated Corporate Parcel Lockers
+  if (lot.archetype === 'parcel_lockers') {
+    flatB.addGroundQuad(u + 0.03, v + 0.03, u + 0.97, v + 0.97, z + 0.012, '#5e636e');
+    // Flat industrial canopy & dark graphite unmanned locker bank facing Main Street
+    b.addBox(u + 0.1, v + 0.26, u + 0.9, v + 0.82, z, z + 1.38, '#2d3340');
+    b.addBox(u + 0.07, v + 0.12, u + 0.93, v + 0.86, z + 1.38, z + 1.58, '#3b4252', { withBottom: true });
+    for (const pu of [u + 0.11, u + 0.89]) {
+      b.addBox(pu - 0.024, v + 0.14, pu + 0.024, v + 0.19, z, z + 1.38, '#515a6b');
+    }
+    // Illuminated 24h locker door grids & violet scan-kiosk strip on Main St. facade
+    emB.addBox(u + 0.08, v + 0.115, u + 0.92, v + 0.14, z + 1.44, z + 1.54, '#a25cff');
+    for (let i = 0; i < 4; i++) {
+      const lu = u + 0.15 + i * 0.18;
+      b.addBox(lu, v + 0.245, lu + 0.15, v + 0.27, z + 0.1, z + 1.2, '#444c5c');
+      emB.addBox(lu + 0.02, v + 0.24, lu + 0.13, v + 0.252, z + 0.98, z + 1.08, i === 1 ? '#52e0f5' : '#8b4be0');
+    }
+    info.heightZ = 1.65;
+    return;
+  }
+
   // Co-op Market Pavilion
   if (lot.archetype === 'coop_market') {
     addPavilionSides(b, u + 0.12, v + 0.16, u + 0.88, v + 0.74, z, 1.55, '#eadcc7', dusk);
@@ -1128,6 +1181,48 @@ function buildTechPlateauLot(b, flatB, emB, addTree, u, v, z, lot, season, dusk,
 
 function buildEnergySiteLot(b, flatB, emB, u, v, z, lot, info) {
   info.isSolid = true;
+  if (lot.archetype === 'battery_dome') {
+    flatB.addGroundQuad(u + 0.04, v + 0.04, u + 0.96, v + 0.96, z + 0.012, '#7eb067');
+    flatB.addGroundQuad(u + 0.1, v + 0.1, u + 0.9, v + 0.9, z + 0.02, '#cec9bc');
+    const cu = u + 0.5;
+    const cv = v + 0.48;
+    // Stepped circular iron-air seasonal storage dome in warm cream, emerald & copper trim
+    b.addCylinder(cu, cv, 0.36, 0.36, z + 0.02, z + 0.32, '#8b969c', 12);
+    b.addCylinder(cu, cv, 0.34, 0.31, z + 0.32, z + 1.15, COOP_PAL.body, 12);
+    emB.addCylinder(cu, cv, 0.346, 0.336, z + 0.56, z + 0.72, '#3ce0a8', 12);
+    b.addCylinder(cu, cv, 0.31, 0.22, z + 1.15, z + 1.68, COOP_PAL.stripe, 12);
+    b.addCylinder(cu, cv, 0.22, 0.08, z + 1.68, z + 1.98, '#dfe8e3', 12);
+    emB.addCylinder(cu, cv, 0.09, 0.04, z + 1.98, z + 2.1, '#7cf2c8', 8);
+    // Copper co-op busbar ribs & inverter shed
+    for (let i = 0; i < 4; i++) {
+      const a = (i * Math.PI) / 2 + Math.PI / 4;
+      b.addBeam(
+        [cu + Math.cos(a) * 0.34, cv + Math.sin(a) * 0.34, z + 0.32],
+        [cu + Math.cos(a) * 0.2, cv + Math.sin(a) * 0.2, z + 1.68],
+        0.016,
+        COOP_PAL.accent,
+      );
+    }
+    b.addBox(u + 0.14, v + 0.72, u + 0.42, v + 0.9, z + 0.02, z + 0.58, '#eef2eb');
+    b.addSolarPanel(u + 0.14, v + 0.72, u + 0.42, v + 0.9, z + 0.58);
+    info.heightZ = 2.15;
+    return;
+  }
+
+  if (lot.archetype === 'corp_battery_yard') {
+    flatB.addGroundQuad(u + 0.04, v + 0.04, u + 0.96, v + 0.96, z + 0.012, '#7d818a');
+    // Dark graphite utility battery containers with violet strips & peak-rate transformer gantry
+    b.addBox(u + 0.1, v + 0.14, u + 0.88, v + 0.42, z + 0.02, z + 1.05, '#2d3340');
+    emB.addBox(u + 0.12, v + 0.13, u + 0.86, v + 0.43, z + 0.74, z + 0.88, '#9f52eb');
+    b.addBox(u + 0.1, v + 0.52, u + 0.62, v + 0.84, z + 0.02, z + 1.05, '#2d3340');
+    emB.addBox(u + 0.12, v + 0.51, u + 0.6, v + 0.85, z + 0.74, z + 0.88, '#9f52eb');
+    // Steel utility gantry & amber tariff beacon
+    b.addBox(u + 0.72, v + 0.54, u + 0.88, v + 0.82, z + 0.02, z + 1.85, '#4b5362');
+    emB.addBox(u + 0.75, v + 0.62, u + 0.85, v + 0.74, z + 1.85, z + 2.0, '#f5a83b');
+    info.heightZ = 2.05;
+    return;
+  }
+
   if (lot.archetype === 'solar_interconnect') {
     flatB.addGroundQuad(u + 0.04, v + 0.04, u + 0.96, v + 0.96, z + 0.012, '#83b068');
     // North solar row matching the adjacent microgrid
@@ -2008,7 +2103,7 @@ function buildWetlandBankLot(b, flatB, emB, addTree, u, v, z, lot, season, info,
   }
 }
 
-function buildFarmLot(b, flatB, glassB, u, v, z, lot, season, info) {
+function buildFarmLot(b, flatB, emB, glassB, u, v, z, lot, season, info) {
   const parched = lot.condition === 'parched';
   const vibrant = lot.condition === 'vibrant';
 
@@ -2022,6 +2117,43 @@ function buildFarmLot(b, flatB, glassB, u, v, z, lot, season, info) {
           ? '#6eb348'
           : lot.seed > 0.38 ? '#ebbc4f' : '#84b04a';
   flatB.addGroundQuad(u + 0.04, v + 0.04, u + 0.96, v + 0.96, z + 0.012, soilCol);
+
+  if (lot.archetype === 'orchard_cannery') {
+    info.isSolid = true;
+    flatB.addGroundQuad(u + 0.06, v + 0.06, u + 0.94, v + 0.94, z + 0.016, '#cbbda4');
+    // Warm cedar-red grower co-op packing barn + emerald solar gable roof
+    b.addBox(u + 0.1, v + 0.14, u + 0.64, v + 0.76, z, z + 1.32, '#b04235', { noTop: true });
+    b.facades?.clad('wood', u + 0.1, v + 0.14, u + 0.64, v + 0.76, z, z + 1.32, '#b04235');
+    b.addGable(u + 0.06, v + 0.1, u + 0.68, v + 0.8, z + 1.32, 0.76, '#268a6b', '#b04235', 'u');
+    b.addSlopedSolarPanel(u + 0.09, v + 0.13, u + 0.65, v + 0.77, z + 1.32, 0.76, 'u');
+    // Translucent glass cold-pack annex on east flank + stainless cider press vat
+    glassB.addBox(u + 0.64, v + 0.18, u + 0.92, v + 0.64, z + 0.04, z + 1.02, '#bce6ec');
+    b.addBox(u + 0.64, v + 0.18, u + 0.92, v + 0.64, z, z + 0.16, '#6e8c86');
+    b.addCylinder(u + 0.79, v + 0.78, 0.1, 0.1, z, z + 1.45, '#d7dee3', 10);
+    b.addCylinder(u + 0.79, v + 0.78, 0.105, 0.02, z + 1.45, z + 1.66, '#268a6b', 10);
+    // Wooden loading porch with stacked golden apple crates & warm eave lights
+    b.addBox(u + 0.12, v + 0.76, u + 0.62, v + 0.92, z, z + 0.18, '#a87645');
+    b.addBox(u + 0.16, v + 0.78, u + 0.3, v + 0.89, z + 0.18, z + 0.42, '#e39e36');
+    b.addBox(u + 0.33, v + 0.78, u + 0.47, v + 0.89, z + 0.18, z + 0.38, '#d9633b');
+    emB.addBox(u + 0.16, v + 0.755, u + 0.58, v + 0.78, z + 1.12, z + 1.24, '#ffd778');
+    info.heightZ = 2.15;
+    return;
+  }
+
+  if (lot.archetype === 'corp_packing') {
+    info.isSolid = true;
+    flatB.addGroundQuad(u + 0.05, v + 0.05, u + 0.95, v + 0.95, z + 0.016, '#848991');
+    // Corrugated steel automated chiller depot with corporate violet stripe & condenser stacks
+    b.addBox(u + 0.1, v + 0.14, u + 0.88, v + 0.76, z, z + 1.62, '#434a59');
+    b.facades?.clad('metal', u + 0.1, v + 0.14, u + 0.88, v + 0.76, z, z + 1.62, '#434a59');
+    emB.addBox(u + 0.095, v + 0.135, u + 0.885, v + 0.765, z + 1.3, z + 1.46, '#9854eb');
+    b.addBox(u + 0.18, v + 0.75, u + 0.44, v + 0.78, z, z + 0.88, '#222730');
+    b.addBox(u + 0.54, v + 0.75, u + 0.8, v + 0.78, z, z + 0.88, '#222730');
+    b.addCylinder(u + 0.28, v + 0.34, 0.08, 0.075, z + 1.62, z + 2.22, '#aeb7c2', 8);
+    b.addCylinder(u + 0.54, v + 0.34, 0.08, 0.075, z + 1.62, z + 2.22, '#aeb7c2', 8);
+    info.heightZ = 2.28;
+    return;
+  }
 
   if (lot.archetype === 'agritech_silo') {
     info.isSolid = true;

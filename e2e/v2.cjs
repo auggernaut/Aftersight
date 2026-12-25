@@ -207,6 +207,18 @@ const THRIVING_PICKS = {
   intergenerational_housing_courtyards: 'build_courtyard_commons',
   valley_citizens_ai_jury: 'charter_citizens_ai_jury',
   open_river_festival_decade: 'host_river_craft_gathering',
+  floodplain_sensor_co_op: 'open_gauges_sponge_meadows',
+  neighborhood_solar_roof_bots: 'coop_solar_roof_loan',
+  waterworks_ai_plant: 'municipal_open_filtration',
+  valley_orchard_cannery: 'coop_orchard_cannery',
+  fu_cannery_harvest_quota: 'seasonal_valley_label',
+  wastewater_heat_compute: 'meadow_closed_solar',
+  school_bus_autonomy: 'stewarded_electric_buses',
+  fu_minibus_ice_storm: 'local_weather_override',
+  volunteer_firehouse_bots: 'public_firehouse_bots',
+  adaptive_mobility_shop: 'clinic_adaptive_bench',
+  autonomous_postal_co_op: 'postal_commons_hub',
+  youth_ai_film_radio_house: 'fund_valley_radio_studio',
 };
 
 const DECLINING_PICKS = {
@@ -351,6 +363,18 @@ const DECLINING_PICKS = {
   intergenerational_housing_courtyards: 'sell_infill_build_to_rent',
   valley_citizens_ai_jury: 'vendor_self_certify',
   open_river_festival_decade: 'license_tech_summit',
+  floodplain_sensor_co_op: 'private_flood_telemetry',
+  neighborhood_solar_roof_bots: 'third_party_roof_lease',
+  waterworks_ai_plant: 'private_water_concession',
+  valley_orchard_cannery: 'corp_packing_depot',
+  fu_cannery_harvest_quota: 'year_round_import_runs',
+  wastewater_heat_compute: 'meadow_evap_gas',
+  school_bus_autonomy: 'unmanned_school_pods',
+  fu_minibus_ice_storm: 'remote_vendor_teleop',
+  volunteer_firehouse_bots: 'private_fire_subscription',
+  adaptive_mobility_shop: 'vendor_device_leasing',
+  autonomous_postal_co_op: 'corp_parcel_lockers',
+  youth_ai_film_radio_house: 'automated_regional_ai_radio',
 };
 
 async function playYears(page, picks, targetMonths = 54, { onAfterChoice, useTouch = false } = {}) {
@@ -3150,6 +3174,9 @@ async function run() {
         centuryTrust: true,
         solarCoop: true,
         regionalSolidarity: true,
+        seasonalBatteryDome: true,
+        orchardCannery: true,
+        postalCommons: true,
         farmWaterProtected: true,
         carFreeMainSt: true,
       });
@@ -3169,6 +3196,9 @@ async function run() {
       const centuryArch = Boolean(eng.town.get(10, 7).lot.centuryArch);
       const gridLinkArch = eng.town.get(2, 11).lot.archetype;
       const gridLinkMode = eng.town.get(2, 11).lot.gridExport;
+      const batteryDome = eng.town.get(3, 11).lot.archetype;
+      const orchardCannery = eng.town.get(16, 11).lot.archetype;
+      const postalCommons = eng.town.get(6, 9).lot.archetype;
       const ridgeBerm = Boolean(eng.town.get(1, 2).lot.noiseCapped);
       const roadFiber = eng.town.get(8, 8).statusText || '';
       const agrivoltaicFarms = eng.town.tiles.filter((t) => t.lot && t.lot.agrivoltaics).length;
@@ -3195,6 +3225,9 @@ async function run() {
         corpElderCare: true,
         solarCoop: true,
         gridExportProfit: true,
+        corpBatteryYard: true,
+        corpPackingPlant: true,
+        parcelLockers: true,
         geothermalGasVault: true,
       });
       eng.advanceOneMonth();
@@ -3204,6 +3237,9 @@ async function run() {
       const corpCare = eng.town.get(9, 11).lot.archetype;
       const corpElder = eng.town.get(11, 11).lot.archetype;
       const corpGridLink = eng.town.get(2, 11).lot.gridExport;
+      const corpBattery = eng.town.get(3, 11).lot.archetype;
+      const corpPacking = eng.town.get(16, 11).lot.archetype;
+      const corpLockers = eng.town.get(6, 9).lot.archetype;
       const corpGeo = eng.town.get(2, 2).lot.archetype;
       const corpRoad = eng.town.get(8, 8).statusText || '';
       const patrolDrones = eng.agents.drones.filter((d) => d.kind === 'patrol').length;
@@ -3212,9 +3248,10 @@ async function run() {
       return {
         depot0, depot1, school1, clinic0, clinic1, riverEast, riverBathhouse, ridgeObs, ridgeGeo,
         mapleNursery, mapleElder, sabbaticalStudio, centuryArch, gridLinkArch, gridLinkMode,
+        batteryDome, orchardCannery, postalCommons,
         ridgeBerm, roadFiber, agrivoltaicFarms, irrigatedFarms,
         fireDrones, firePulses,
-        corpDepot0, corpDepot1, corpRiver, corpCare, corpElder, corpGridLink, corpGeo, corpRoad, patrolDrones, insurerDrones,
+        corpDepot0, corpDepot1, corpRiver, corpCare, corpElder, corpGridLink, corpBattery, corpPacking, corpLockers, corpGeo, corpRoad, patrolDrones, insurerDrones,
       };
     });
     assert.strictEqual(visualConseq.depot0, 'robot_coop', 'Slot 0 of Mill St. depot should show Robot Co-op');
@@ -3232,6 +3269,9 @@ async function run() {
     assert.strictEqual(visualConseq.centuryArch, true, 'Century Trust lantern arch should appear on Town Square fountain (10, 7)');
     assert.strictEqual(visualConseq.gridLinkArch, 'solar_interconnect', 'Regional grid interconnect should appear on South Ridge Meadow (2, 11)');
     assert.strictEqual(visualConseq.gridLinkMode, 'solidarity', 'Mutual-aid grid interconnect should use solidarity mode');
+    assert.strictEqual(visualConseq.batteryDome, 'battery_dome', 'Iron-Air Seasonal Battery Dome should appear on South Ridge Meadow (3, 11)');
+    assert.strictEqual(visualConseq.orchardCannery, 'orchard_cannery', 'Co-op Orchard Cannery should appear on east-bank barn (16, 11)');
+    assert.strictEqual(visualConseq.postalCommons, 'postal_commons', 'Main St. Co-op Post & Print should appear on (6, 9)');
     assert.strictEqual(visualConseq.ridgeBerm, true, 'Noise cap should enable acoustic berm on Cedar Ridge');
     assert(visualConseq.roadFiber.includes('fiber'), `Municipal fiber should update street status, got: ${visualConseq.roadFiber}`);
     assert(visualConseq.roadFiber.includes('promenade'), `Car-free Main Street should update street status, got: ${visualConseq.roadFiber}`);
@@ -3246,9 +3286,51 @@ async function run() {
     assert.strictEqual(visualConseq.corpCare, 'franchise_daycare', 'Franchise Care Pod should appear on (9, 11)');
     assert.strictEqual(visualConseq.corpElder, 'corp_elder_annex', 'Gated Assisted-Living Annex should appear on (11, 11)');
     assert.strictEqual(visualConseq.corpGridLink, 'market', 'Market power export should set market mode on South Ridge Meadow (2, 11)');
+    assert.strictEqual(visualConseq.corpBattery, 'corp_battery_yard', 'Utility Battery Lease Yard should appear on South Ridge Meadow (3, 11)');
+    assert.strictEqual(visualConseq.corpPacking, 'corp_packing', 'Regional Bulk Packing Depot should appear on east-bank barn (16, 11)');
+    assert.strictEqual(visualConseq.corpLockers, 'parcel_lockers', '24h Automated Parcel Lockers should appear on (6, 9)');
     assert.strictEqual(visualConseq.corpGeo, 'geothermal_gas_vault', 'Ridge Gas-Turbine Vault should appear on Cedar Ridge slot 4');
     assert(visualConseq.corpRoad.includes('Corporate-managed'), `Corp streets should update street status, got: ${visualConseq.corpRoad}`);
     assert(visualConseq.patrolDrones >= 3 && visualConseq.insurerDrones >= 2, 'Corporate drones should fly over town');
+
+    // Verify floating landmark pulse badges are capped and separated without overlapping each other
+    await page.evaluate(() => {
+      window.__AS.renderer.resetCamera({ instant: true });
+      window.__AS.renderer.pulses = [];
+      for (const spot of [
+        { u: 9, v: 6, tone: 'coop', label: 'Town Hall' },
+        { u: 9, v: 9, tone: 'coop', label: 'Cedar Valley High' },
+        { u: 9, v: 10, tone: 'coop', label: 'Valley Clinic' },
+        { u: 6, v: 9, tone: 'coop', label: 'Co-op Post & Print' },
+        { u: 16, v: 11, tone: 'coop', label: 'Co-op Orchard Cannery' },
+      ]) {
+        window.__AS.renderer.focusAndPulse([spot]);
+      }
+    });
+    await page.waitForTimeout(120);
+    const pulseBadgeCheck = await page.evaluate(() => {
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      const els = [...document.querySelectorAll('.pulse-landmark-badge')].filter((el) => getComputedStyle(el).display !== 'none');
+      const rects = els.map((el) => {
+        const r = el.getBoundingClientRect();
+        return { text: el.textContent, left: r.left, right: r.right, top: r.top, bottom: r.bottom };
+      });
+      let overlaps = 0;
+      for (let i = 0; i < rects.length; i++) {
+        for (let j = i + 1; j < rects.length; j++) {
+          const a = rects[i], b = rects[j];
+          if (!(a.right <= b.left + 1 || a.left >= b.right - 1 || a.bottom <= b.top + 1 || a.top >= b.bottom - 1)) {
+            overlaps++;
+          }
+        }
+      }
+      const inBounds = rects.every((r) => r.left >= 0 && r.right <= vw + 1 && r.top >= 96 && r.bottom <= vh - 80);
+      return { count: rects.length, overlaps, inBounds, rects };
+    });
+    assert(pulseBadgeCheck.count >= 2 && pulseBadgeCheck.count <= 3, `Expected 2-3 visible desktop pulse badges, got ${JSON.stringify(pulseBadgeCheck)}`);
+    assert.strictEqual(pulseBadgeCheck.overlaps, 0, `Desktop pulse badges must not overlap: ${JSON.stringify(pulseBadgeCheck.rects)}`);
+    assert(pulseBadgeCheck.inBounds, `Desktop pulse badges must stay inside HUD-safe viewport: ${JSON.stringify(pulseBadgeCheck.rects)}`);
 
     // Re-run thriving cleanly so screenshot reflects true thriving state with settled camera
     await page.evaluate(() => window.__AS.startNew(202603));

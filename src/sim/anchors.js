@@ -137,6 +137,14 @@ export const ANCHOR_AREAS = {
       [6, 7],
     ],
   },
+  main_postal: {
+    name: 'Main St. Post',
+    tiles: [
+      [6, 9],
+      [7, 9],
+      [6, 7],
+    ],
+  },
   main_road: {
     name: 'Main Street',
     tiles: [
@@ -277,6 +285,8 @@ const FLAG_TO_ANCHOR = [
   ['noiseCapped', 'housing_ridge'],
   ['ridgeBuyouts', 'housing_ridge'],
   ['solarCoop', 'energy'],
+  ['seasonalBatteryDome', 'energy'],
+  ['corpBatteryYard', 'energy'],
   ['gasUtilityLock', 'energy'],
   ['dieselEmergency', 'energy'],
   ['gridExportProfit', 'energy'],
@@ -314,6 +324,8 @@ const FLAG_TO_ANCHOR = [
   ['kayakRiver', 'river'],
   ['agriCoop', 'farm_barn'],
   ['agriCorp', 'farm_barn'],
+  ['orchardCannery', 'farm_barn'],
+  ['corpPackingPlant', 'farm_barn'],
   ['agrivoltaics', 'farm'],
   ['districtHeatLoop', 'farm'],
   ['farmWaterProtected', 'farm'],
@@ -323,6 +335,8 @@ const FLAG_TO_ANCHOR = [
   ['localNewsroom', 'main_newsroom'],
   ['franchiseChains', 'main_street'],
   ['supperHalls', 'main_supper'],
+  ['postalCommons', 'main_postal'],
+  ['parcelLockers', 'main_postal'],
   ['shuttleCoop', 'main_road'],
   ['corpRobotaxis', 'main_road'],
   ['corpStreets', 'main_road'],

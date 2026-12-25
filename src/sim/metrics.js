@@ -106,6 +106,8 @@ export function computeCashflowBreakdown(state) {
   if (fl.agriCoop) income += 0.04;
   if (fl.microHydroCompute) income += 0.07;
   if (fl.geothermalVault) income += 0.08;
+  if (fl.orchardCannery) income += 0.05;
+  if (fl.seasonalBatteryDome) income += 0.06;
 
   // Ongoing public services, infrastructure & civic programs carry real monthly upkeep
   if (fl.dividendActive) upkeep += fl.kidsTrust ? 0.30 : 0.44;
@@ -147,6 +149,7 @@ export function computeCashflowBreakdown(state) {
   if (fl.ridgeObservatory) upkeep += 0.03;
   if (fl.sabbaticalCommons) upkeep += 0.09;
   if (fl.centuryTrust) upkeep += 0.04;
+  if (fl.postalCommons) upkeep += 0.04;
 
   // Environmental & remediation strain from polluting designs
   if (fl.dcRiverCooling && !fl.farmWaterProtected) upkeep += 0.16;
@@ -241,6 +244,9 @@ export function getMeterFactors(state, key, limit = 4) {
     }
     if (fl.geothermalVault) {
       factors.push({ label: 'Geothermal archive', dir: '+', weight: 0.06 });
+    }
+    if (fl.seasonalBatteryDome) {
+      factors.push({ label: 'Seasonal battery dome', dir: '+', weight: 0.08 });
     }
     if (fl.geothermalGasVault) {
       factors.push({ label: 'Ridge gas-evap vault', dir: '-', weight: 0.20 });
