@@ -759,7 +759,36 @@ export function evolveTown(town, state, opts = {}) {
             : 'Proposed ridge site overlooking the valley';
       }
     } else if (lot.role === 'energy_site') {
-      if (flags.dieselEmergency && (!hasSolarCoop || lot.slotIndex === 0)) {
+      if (lot.slotIndex === 2 && (flags.seasonalBatteryDome || flags.corpBatteryYard)) {
+        if (flags.seasonalBatteryDome) {
+          lot.level = 2;
+          lot.owner = 'coop';
+          lot.archetype = 'battery_dome';
+          lot.condition = 'vibrant';
+          lot.solar = true;
+          lot.label = 'Iron-Air Seasonal Battery Dome';
+          lot.statusText = 'Town-owned multi-day iron-air storage · holds July sun for January freezes';
+          summary.activeBuildings++;
+          summary.solarRoofs++;
+          summary.landmarksBuilt++;
+          spotPriority = 9;
+          spotTone = 'coop';
+          spotLabel = 'Iron-Air Battery Dome';
+        } else {
+          lot.level = 2;
+          lot.owner = 'keystone';
+          lot.archetype = 'corp_battery_yard';
+          lot.condition = 'active';
+          lot.solar = false;
+          lot.label = 'Utility Battery Lease Yard';
+          lot.statusText = 'Out-of-county battery operator · winter peak rates set remotely';
+          summary.activeBuildings++;
+          summary.landmarksBuilt++;
+          spotPriority = 8;
+          spotTone = 'corp';
+          spotLabel = 'Utility Battery Yard';
+        }
+      } else if (flags.dieselEmergency && (!hasSolarCoop || lot.slotIndex === 0)) {
         lot.level = 2;
         lot.owner = 'keystone';
         lot.archetype = 'diesel_yard';
@@ -1443,7 +1472,33 @@ export function evolveTown(town, state, opts = {}) {
       const hasAgrivoltaics = Boolean(flags.agrivoltaics);
       lot.greenhouse = (hasAgriCoop || hasDistrictHeat) && lot.seed > 0.32;
       lot.agrivoltaics = hasAgrivoltaics && lot.role === 'farm_field' && !lot.greenhouse && lot.seed > 0.25;
-      if (f.energyWater < 40 || flags.farmsCutOff) {
+      const isEastCanneryLot = lot.role === 'farm_barn' && lot.slotIndex === 16 && Boolean(flags.orchardCannery || flags.corpPackingPlant);
+      if (isEastCanneryLot && flags.orchardCannery) {
+        lot.level = 3;
+        lot.owner = 'coop';
+        lot.archetype = 'orchard_cannery';
+        lot.condition = f.energyWater < 40 || flags.farmsCutOff ? 'worn' : 'vibrant';
+        lot.solar = true;
+        lot.label = 'Cedar Valley Orchard Cannery';
+        lot.statusText = 'Grower-owned robotic cider press & cold-pack barn beside the east bridge';
+        summary.solarRoofs++;
+        summary.landmarksBuilt++;
+        spotPriority = 9;
+        spotTone = 'coop';
+        spotLabel = 'Co-op Orchard Cannery';
+      } else if (isEastCanneryLot && flags.corpPackingPlant) {
+        lot.level = 2;
+        lot.owner = 'keystone';
+        lot.archetype = 'corp_packing';
+        lot.condition = 'active';
+        lot.solar = false;
+        lot.label = 'Regional Bulk Packing Depot';
+        lot.statusText = 'Corporate cold-storage depot · automated shipping at wholesale margins';
+        summary.landmarksBuilt++;
+        spotPriority = 8;
+        spotTone = 'corp';
+        spotLabel = 'Bulk Packing Depot';
+      } else if (f.energyWater < 40 || flags.farmsCutOff) {
         lot.level = 1;
         lot.owner = 'resident';
         lot.archetype = lot.role === 'farm_barn' ? 'barn_dry' : 'field_dry';
@@ -1585,6 +1640,34 @@ export function evolveTown(town, state, opts = {}) {
           spotPriority = 9;
           spotTone = 'coop';
           spotLabel = 'Neighborhood Supper Hall';
+        } else if (flags.postalCommons && lot.slotIndex === 7) {
+          lot.level = 2;
+          lot.owner = 'coop';
+          lot.archetype = 'postal_commons';
+          lot.condition = 'vibrant';
+          lot.solar = hasSolarCoop || f.localOwnership >= 38;
+          lot.label = 'Main St. Co-op Post & Print';
+          lot.statusText = 'Staffed co-op parcel, print & neighbor-help desk on Main Street';
+          summary.activeBuildings++;
+          summary.shopsVibrant++;
+          if (lot.solar) summary.solarRoofs++;
+          summary.landmarksBuilt++;
+          spotPriority = 9;
+          spotTone = 'coop';
+          spotLabel = 'Co-op Post & Print';
+        } else if (flags.parcelLockers && lot.slotIndex === 7) {
+          lot.level = 2;
+          lot.owner = 'keystone';
+          lot.archetype = 'parcel_lockers';
+          lot.condition = 'active';
+          lot.solar = false;
+          lot.label = '24h Automated Parcel Lockers';
+          lot.statusText = 'Unmanned corporate pickup wall · replaced the staffed post office';
+          summary.activeBuildings++;
+          summary.landmarksBuilt++;
+          spotPriority = 8;
+          spotTone = 'corp';
+          spotLabel = '24h Parcel Lockers';
         } else if (hasCoopMarket && (lot.slotIndex === 0 || lot.slotIndex === 3)) {
           lot.level = milestone >= 2 ? 3 : 2;
           lot.owner = 'coop';
@@ -1643,6 +1726,7 @@ export function evolveTown(town, state, opts = {}) {
             lot.newsroom = true;
             lot.label = 'Cedar Valley Gazette & Press';
             lot.statusText = 'Reader-owned newsroom & open public audit desk above Main St.';
+            summary.landmarksBuilt++;
           } else {
             lot.label = SHOP_NAMES[lot.slotIndex % SHOP_NAMES.length];
             lot.statusText = targetLvl >= 3
@@ -1663,6 +1747,7 @@ export function evolveTown(town, state, opts = {}) {
             lot.newsroom = true;
             lot.label = 'Cedar Valley Gazette & Press';
             lot.statusText = 'Reader-owned newsroom & open public audit desk above Main St.';
+            summary.landmarksBuilt++;
           } else {
             lot.label = SHOP_NAMES[lot.slotIndex % SHOP_NAMES.length];
             lot.statusText = 'Locally owned Main Street business';

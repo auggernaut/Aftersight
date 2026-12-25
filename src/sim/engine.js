@@ -738,6 +738,7 @@ export class GameEngine {
     if (s.flags.streetCanopy) envDrift += 0.06;
     if (s.flags.microHydroCompute) envDrift += 0.08;
     if (s.flags.geothermalVault) envDrift += 0.06;
+    if (s.flags.seasonalBatteryDome) envDrift += 0.08;
     if (s.flags.geothermalGasVault) envDrift -= 0.20;
     f.energyWater = clamp(f.energyWater + softLoss(f.energyWater, envDrift));
 
@@ -1086,6 +1087,12 @@ export class GameEngine {
       ['gridExportProfit', 2, 11, 'corp', 'Grid Export Substation'],
       ['regionalSolidarity', 2, 11, 'coop', 'Mutual-Aid Grid Link'],
       ['farmWaterProtected', 16, 10, 'coop', 'Protected Farm Irrigation'],
+      ['orchardCannery', 16, 11, 'coop', 'Co-op Orchard Cannery'],
+      ['corpPackingPlant', 16, 11, 'corp', 'Bulk Packing Depot'],
+      ['postalCommons', 6, 9, 'coop', 'Co-op Post & Print'],
+      ['parcelLockers', 6, 9, 'corp', '24h Parcel Lockers'],
+      ['seasonalBatteryDome', 3, 11, 'coop', 'Iron-Air Battery Dome'],
+      ['corpBatteryYard', 3, 11, 'corp', 'Utility Battery Yard'],
     ];
     for (const [flag, u, v, tone, label] of worldPulses) {
       if (s.flags[flag] && !prevFlags[flag]) {
