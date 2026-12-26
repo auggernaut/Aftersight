@@ -116,7 +116,7 @@ export class PinLayer {
       if (!el) {
         el = document.createElement('button');
         el.type = 'button';
-        el.className = `map-pin pin-kind-${pin.kind}`;
+        el.className = `map-pin pin-kind-${pin.kind} pin-obscured`;
         el.dataset.pinId = pin.id;
         el.dataset.cardId = pin.cardId;
         el.dataset.kind = pin.kind;

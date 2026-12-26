@@ -108,6 +108,8 @@ export function computeCashflowBreakdown(state) {
   if (fl.geothermalVault) income += 0.08;
   if (fl.orchardCannery) income += 0.05;
   if (fl.seasonalBatteryDome) income += 0.06;
+  if (fl.hubSolarAnnex) income += 0.07;
+  if (fl.creditUnionCoop) income += 0.05;
 
   // Ongoing public services, infrastructure & civic programs carry real monthly upkeep
   if (fl.dividendActive) upkeep += fl.kidsTrust ? 0.30 : 0.44;
@@ -150,12 +152,14 @@ export function computeCashflowBreakdown(state) {
   if (fl.sabbaticalCommons) upkeep += 0.09;
   if (fl.centuryTrust) upkeep += 0.04;
   if (fl.postalCommons) upkeep += 0.04;
+  if (fl.medicDroneCoop) upkeep += 0.04;
 
   // Environmental & remediation strain from polluting designs
   if (fl.dcRiverCooling && !fl.farmWaterProtected) upkeep += 0.16;
   if (fl.dcGasTurbines && !fl.dcSolarPowered) upkeep += 0.09;
   if (fl.dieselEmergency) upkeep += 0.16;
   if (fl.geothermalGasVault) upkeep += 0.08;
+  if (fl.hubEvapAnnex) upkeep += 0.06;
 
   // Temporary spending freeze cuts municipal upkeep
   if (fl.austerityActive) {
@@ -248,8 +252,14 @@ export function getMeterFactors(state, key, limit = 4) {
     if (fl.seasonalBatteryDome) {
       factors.push({ label: 'Seasonal battery dome', dir: '+', weight: 0.08 });
     }
+    if (fl.hubSolarAnnex) {
+      factors.push({ label: 'Solar inference hub', dir: '+', weight: 0.06 });
+    }
     if (fl.geothermalGasVault) {
       factors.push({ label: 'Ridge gas-evap vault', dir: '-', weight: 0.20 });
+    }
+    if (fl.hubEvapAnnex) {
+      factors.push({ label: 'Evaporative inference hub', dir: '-', weight: 0.22 });
     }
   } else if (key === 'wealthSpread') {
     const ownershipDividend = (f.localOwnership - 38) * 0.013;

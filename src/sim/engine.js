@@ -739,7 +739,9 @@ export class GameEngine {
     if (s.flags.microHydroCompute) envDrift += 0.08;
     if (s.flags.geothermalVault) envDrift += 0.06;
     if (s.flags.seasonalBatteryDome) envDrift += 0.08;
+    if (s.flags.hubSolarAnnex) envDrift += 0.06;
     if (s.flags.geothermalGasVault) envDrift -= 0.20;
+    if (s.flags.hubEvapAnnex) envDrift -= 0.22;
     f.energyWater = clamp(f.energyWater + softLoss(f.energyWater, envDrift));
 
     // Monthly municipal cashflow & debt tension
@@ -1093,6 +1095,12 @@ export class GameEngine {
       ['parcelLockers', 6, 9, 'corp', '24h Parcel Lockers'],
       ['seasonalBatteryDome', 3, 11, 'coop', 'Iron-Air Battery Dome'],
       ['corpBatteryYard', 3, 11, 'corp', 'Utility Battery Yard'],
+      ['hubSolarAnnex', 1, 2, 'coop', 'Solar Inference Hub'],
+      ['hubEvapAnnex', 1, 2, 'corp', 'Evaporative Inference Annex'],
+      ['medicDroneCoop', 9, 10, 'coop', 'Clinic Medical Drone Bay'],
+      ['corpAirMedic', 9, 10, 'corp', 'Air-Medic Franchise Pad'],
+      ['creditUnionCoop', 7, 9, 'coop', 'Valley Commons Credit Union'],
+      ['fintechKiosk', 7, 9, 'corp', 'Fintech Lending Branch'],
     ];
     for (const [flag, u, v, tone, label] of worldPulses) {
       if (s.flags[flag] && !prevFlags[flag]) {

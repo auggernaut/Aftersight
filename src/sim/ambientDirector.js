@@ -97,6 +97,7 @@ export function computeAutomationLevel(state) {
   if (flags.keystoneExpanded) flagPart += 0.06;
   if (flags.makersGuild) flagPart += 0.05;
   if (flags.corpRiverFreight) flagPart += 0.05;
+  if (flags.medicDroneCoop || flags.corpAirMedic) flagPart += 0.04;
 
   return clamp(timePart + jobsPart + flagPart, 0, 1);
 }
@@ -122,6 +123,9 @@ export function computeOwnershipSplit(state) {
   if (flags.aiOnlyClinic) corpWeight += 8;
   if (flags.surveillanceDrones) corpWeight += 8;
   if (flags.insurerDrones) corpWeight += 6;
+  if (flags.corpAirMedic) corpWeight += 8;
+  if (flags.hubEvapAnnex) corpWeight += 10;
+  if (flags.fintechKiosk) corpWeight += 8;
 
   if (flags.robotCrewsCoop) coopWeight += 32;
   if (flags.solarCoop) coopWeight += 20;
@@ -137,6 +141,9 @@ export function computeOwnershipSplit(state) {
   if (flags.postLaborCharter) coopWeight += 10;
   if (flags.riverBarges) coopWeight += 10;
   if (flags.townFireBots) coopWeight += 8;
+  if (flags.medicDroneCoop) coopWeight += 8;
+  if (flags.hubSolarAnnex) coopWeight += 10;
+  if (flags.creditUnionCoop) coopWeight += 10;
 
   const sum = corpWeight + coopWeight;
   const corpShare = sum > 0.001 ? clamp(corpWeight / sum, 0, 1) : 0.5;
@@ -700,6 +707,19 @@ export function planAmbientMix(state, town, opts = {}) {
     drones.push(
       { id: 'harvester_0', kind: 'harvester', owner: 'corp', cx: 16.5, cy: 5.5, rx: 0.6, ry: 2.4, speed: 0.55, phase: 0.0, z: 1.85 },
       { id: 'harvester_1', kind: 'harvester', owner: 'corp', cx: 16.5, cy: 11.5, rx: 0.6, ry: 2.4, speed: 0.55, phase: 1.6, z: 1.85 },
+    );
+  }
+  if (flags.medicDroneCoop) {
+    // Clinic-owned co-op medical supply drones running between Valley Clinic and outer farms/hollows
+    drones.push(
+      { id: 'medic_coop_0', kind: 'medic_coop', owner: 'coop', cx: 12.6, cy: 10.2, rx: 3.1, ry: 1.6, speed: 0.62, phase: 0.3, z: 2.85 },
+      { id: 'medic_coop_1', kind: 'medic_coop', owner: 'coop', cx: 6.4, cy: 12.2, rx: 3.0, ry: 2.0, speed: -0.58, phase: 2.8, z: 3.05 },
+    );
+  } else if (flags.corpAirMedic) {
+    // Subscription air-medic franchise drones patrolling between the clinic and upper ridge estates
+    drones.push(
+      { id: 'medic_corp_0', kind: 'medic_corp', owner: 'corp', cx: 12.4, cy: 10.0, rx: 3.0, ry: 1.8, speed: 0.72, phase: 0.8, z: 2.9 },
+      { id: 'medic_corp_1', kind: 'medic_corp', owner: 'corp', cx: 6.0, cy: 6.6, rx: 3.2, ry: 2.4, speed: -0.66, phase: 3.5, z: 3.1 },
     );
   }
 

@@ -498,7 +498,7 @@ export function createTown(seed = 202603) {
 }
 
 function getLotSignature(lot) {
-  return `${lot.role}:${lot.archetype}:${lot.level}:${lot.owner}:${lot.pharmacyAnnex ? 'rx' : ''}:${lot.climateSolar ? 'cs' : ''}:${lot.gridExport || ''}:${lot.centuryArch ? 'ct' : ''}:${lot.irrigated ? 'ir' : ''}:${lot.condition === 'ruin' || lot.condition === 'vacant_weeds' ? lot.condition : 'ok'}`;
+  return `${lot.role}:${lot.archetype}:${lot.level}:${lot.owner}:${lot.pharmacyAnnex ? 'rx' : ''}:${lot.medicDronePad || ''}:${lot.climateSolar ? 'cs' : ''}:${lot.gridExport || ''}:${lot.centuryArch ? 'ct' : ''}:${lot.irrigated ? 'ir' : ''}:${lot.condition === 'ruin' || lot.condition === 'vacant_weeds' ? lot.condition : 'ok'}`;
 }
 
 export function tickConstruction(state) {
@@ -651,6 +651,7 @@ export function evolveTown(town, state, opts = {}) {
     const prevMeta = state.tileMeta[key];
     lot.residentVacant = false;
     lot.pharmacyAnnex = false;
+    lot.medicDronePad = null;
     lot.climateSolar = false;
     lot.gridExport = null;
     lot.centuryArch = false;
@@ -708,6 +709,41 @@ export function evolveTown(town, state, opts = {}) {
           spotPriority = 9;
           spotTone = 'corp';
           spotLabel = 'Gas-Turbine Vault';
+        }
+      } else if ((flags.hubSolarAnnex || flags.hubEvapAnnex) && lot.slotIndex === 3) {
+        if (flags.hubSolarAnnex) {
+          lot.level = 2;
+          lot.owner = 'shared';
+          lot.archetype = 'inference_solar_hub';
+          lot.condition = 'vibrant';
+          lot.solar = true;
+          lot.cooling = 'closed';
+          lot.power = 'solar';
+          lot.noiseCapped = Boolean(flags.noiseCapped);
+          lot.label = 'Cedar Ridge Solar Inference Hub';
+          lot.statusText = '15 MW closed-loop dry cooling on solar + batteries · 12% local share';
+          summary.activeBuildings++;
+          summary.solarRoofs++;
+          summary.landmarksBuilt++;
+          spotPriority = 9;
+          spotTone = 'coop';
+          spotLabel = 'Solar Inference Hub';
+        } else {
+          lot.level = 2;
+          lot.owner = 'keystone';
+          lot.archetype = 'inference_evap_hub';
+          lot.condition = 'active';
+          lot.solar = false;
+          lot.cooling = 'river';
+          lot.power = 'grid';
+          lot.noiseCapped = Boolean(flags.noiseCapped);
+          lot.label = 'Cedar Ridge Evaporative Inference Annex';
+          lot.statusText = '15 MW evaporative river-cooled racks on grid power · draws valley wells';
+          summary.activeBuildings++;
+          summary.landmarksBuilt++;
+          spotPriority = 9;
+          spotTone = 'corp';
+          spotLabel = 'Evaporative Inference Annex';
         }
       } else if (hasKeystone) {
         const expandedSlots = hasKeystoneExpansion ? 6 : 4;
@@ -1285,6 +1321,17 @@ export function evolveTown(town, state, opts = {}) {
         lot.statusText = 'Small town clinic & pharmacy';
         summary.activeBuildings++;
       }
+      if (
+        lot.slotIndex === 0 &&
+        (flags.medicDroneCoop || flags.corpAirMedic) &&
+        lot.condition !== 'boarded' &&
+        lot.archetype !== 'soccer_park'
+      ) {
+        lot.medicDronePad = flags.medicDroneCoop ? 'coop' : 'corp';
+        lot.statusText += flags.medicDroneCoop
+          ? ' · public medical drone pad'
+          : ' · subscription air-medic pad';
+      }
     } else if (lot.role === 'wetland_bank') {
       const hasEastVenue = Boolean(flags.humanTheater || flags.hologramVenue);
       const hasRiverClimate = Boolean(flags.climateCluster && !flags.openScienceLab);
@@ -1668,6 +1715,34 @@ export function evolveTown(town, state, opts = {}) {
           spotPriority = 8;
           spotTone = 'corp';
           spotLabel = '24h Parcel Lockers';
+        } else if (flags.creditUnionCoop && lot.slotIndex === 8) {
+          lot.level = 2;
+          lot.owner = 'coop';
+          lot.archetype = 'credit_union';
+          lot.condition = 'vibrant';
+          lot.solar = true;
+          lot.label = 'Valley Commons Credit Union';
+          lot.statusText = 'Resident-owned Main St. credit union · open-AI books & 3% local loans';
+          summary.activeBuildings++;
+          summary.shopsVibrant++;
+          summary.solarRoofs++;
+          summary.landmarksBuilt++;
+          spotPriority = 9;
+          spotTone = 'coop';
+          spotLabel = 'Valley Commons Credit Union';
+        } else if (flags.fintechKiosk && lot.slotIndex === 8) {
+          lot.level = 2;
+          lot.owner = 'keystone';
+          lot.archetype = 'fintech_branch';
+          lot.condition = 'active';
+          lot.solar = false;
+          lot.label = 'Instant-Credit Fintech Branch';
+          lot.statusText = 'Automated corporate phone-loan storefront · high-fee consumer credit';
+          summary.activeBuildings++;
+          summary.landmarksBuilt++;
+          spotPriority = 8;
+          spotTone = 'corp';
+          spotLabel = 'Fintech Lending Branch';
         } else if (hasCoopMarket && (lot.slotIndex === 0 || lot.slotIndex === 3)) {
           lot.level = milestone >= 2 ? 3 : 2;
           lot.owner = 'coop';

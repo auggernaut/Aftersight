@@ -947,6 +947,52 @@ function buildShopLot(b, flatB, emB, u, v, z, lot, dusk, info, town) {
     return;
   }
 
+  // Valley Commons Credit Union (Main St. resident-owned AI credit union)
+  if (lot.archetype === 'credit_union') {
+    b.facades?.clad('stone', u + 0.1, v + 0.14, u + 0.9, v + 0.84, z, z + 1.82, '#efe7d6');
+    b.facades?.door('north', v + 0.132, u + 0.5, z, 0.2, 0.86, 1);
+    b.facades?.door('south', v + 0.848, u + 0.5, z, 0.16, 0.78, 1);
+    b.facades?.sign('north', v + 0.132, u + 0.14, u + 0.86, z + 1.48, 'Credit Union');
+    flatB.addGroundQuad(u + 0.03, v + 0.03, u + 0.97, v + 0.97, z + 0.012, '#d8d0c0');
+    // Warm limestone civic bank body with emerald cornice pediment & columns facing Main Street (north)
+    b.addBox(u + 0.1, v + 0.14, u + 0.9, v + 0.84, z, z + 1.82, '#efe7d6');
+    b.addBox(u + 0.08, v + 0.12, u + 0.92, v + 0.86, z, z + 0.22, '#bfb49f');
+    b.addBox(u + 0.08, v + 0.12, u + 0.92, v + 0.86, z + 1.82, z + 2.02, '#228768', { withBottom: true });
+    // Classical front columns framing the Main St. entrance
+    for (const cu of [u + 0.2, u + 0.36, u + 0.64, u + 0.8]) {
+      b.addCylinder(cu, v + 0.11, 0.026, 0.024, z + 0.18, z + 1.32, '#f7f1e3', 8);
+    }
+    b.addBox(u + 0.15, v + 0.07, u + 0.85, v + 0.15, z + 1.32, z + 1.44, '#e0d6c1', { withBottom: true });
+    // Brass town-commons medallion above pediment
+    emB.addCylinder(u + 0.5, v + 0.115, 0.065, 0.065, z + 1.86, z + 1.98, '#f0c44d', 10);
+    b.addWindowGrid(u + 0.1, v + 0.14, u + 0.9, v + 0.84, z + 0.24, z + 1.65, {
+      floors: 2, colsU: 3, colsV: 2, northDoor: true, southDoor: true, litChance: dusk > 0.18 ? 0.92 : 0.68, dusk, seed: lot.seed,
+    }, emB);
+    if (lot.solar) {
+      b.addSolarPanel(u + 0.16, v + 0.2, u + 0.84, v + 0.78, z + 2.02);
+    }
+    // Sidewalk cedar planters flanking the front steps
+    b.addBox(u + 0.12, v + 0.03, u + 0.28, v + 0.09, z + 0.02, z + 0.2, '#8b6240', { top: '#439656' });
+    b.addBox(u + 0.72, v + 0.03, u + 0.88, v + 0.09, z + 0.02, z + 0.2, '#8b6240', { top: '#439656' });
+    info.heightZ = 2.18;
+    return;
+  }
+
+  // Instant-Credit Fintech Branch (corporate automated lending storefront on Main St.)
+  if (lot.archetype === 'fintech_branch') {
+    flatB.addGroundQuad(u + 0.03, v + 0.03, u + 0.97, v + 0.97, z + 0.012, '#626773');
+    b.addBox(u + 0.1, v + 0.16, u + 0.9, v + 0.84, z, z + 1.72, '#2d3342');
+    b.facades?.clad('metal', u + 0.1, v + 0.16, u + 0.9, v + 0.84, z, z + 1.72, '#2d3342');
+    b.addBox(u + 0.08, v + 0.14, u + 0.92, v + 0.86, z + 1.72, z + 1.9, '#1f2430');
+    // Glowing violet fintech ticker band & automated ATM screens along Main Street facade
+    emB.addBox(u + 0.09, v + 0.135, u + 0.91, v + 0.165, z + 1.48, z + 1.66, '#9c52eb');
+    emB.addBox(u + 0.16, v + 0.148, u + 0.42, v + 0.172, z + 0.42, z + 1.12, '#53d8f2');
+    emB.addBox(u + 0.58, v + 0.148, u + 0.84, v + 0.172, z + 0.42, z + 1.12, '#b775ff');
+    b.addBox(u + 0.45, v + 0.145, u + 0.55, v + 0.175, z, z + 1.05, '#191d26');
+    info.heightZ = 1.96;
+    return;
+  }
+
   // Co-op Market Pavilion
   if (lot.archetype === 'coop_market') {
     addPavilionSides(b, u + 0.12, v + 0.16, u + 0.88, v + 0.74, z, 1.55, '#eadcc7', dusk);
@@ -1102,6 +1148,49 @@ function buildTechPlateauLot(b, flatB, emB, addTree, u, v, z, lot, season, dusk,
     b.addCylinder(u + 0.32, v + 0.78, 0.12, 0.15, z + 1.02, z + 1.24, '#e5ebf2', 10);
     b.addCylinder(u + 0.68, v + 0.78, 0.12, 0.15, z + 0.92, z + 1.12, '#e5ebf2', 10);
     info.heightZ = 2.75;
+    return;
+  }
+
+  if (lot.archetype === 'inference_solar_hub') {
+    info.isSolid = true;
+    // Cedar Ridge 15 MW closed-loop solar + battery inference hub (shared co-op livery)
+    flatB.addGroundQuad(u + 0.03, v + 0.03, u + 0.97, v + 0.97, z + 0.012, '#7ba865');
+    flatB.addGroundQuad(u + 0.08, v + 0.08, u + 0.92, v + 0.92, z + 0.02, '#c8c3b6');
+    addGroundBlob(flatB, u + 0.1, v + 0.12, u + 0.9, v + 0.86, z);
+    // Warm-white modular rack hall with emerald & orange co-op livery bands
+    b.addBox(u + 0.1, v + 0.14, u + 0.88, v + 0.66, z, z + 1.48, COOP_PAL.body);
+    b.addBox(u + 0.09, v + 0.13, u + 0.89, v + 0.67, z + 1.16, z + 1.34, COOP_PAL.stripe);
+    b.addBox(u + 0.092, v + 0.132, u + 0.888, v + 0.668, z + 1.34, z + 1.42, COOP_PAL.accent);
+    // Quiet closed-loop rooftop dry-cooler fins + tilted solar canopy
+    b.addBox(u + 0.14, v + 0.44, u + 0.48, v + 0.62, z + 1.48, z + 1.76, '#8fa6ba');
+    b.addSolarPanel(u + 0.14, v + 0.16, u + 0.86, v + 0.44, z + 1.5);
+    b.addSolarPanel(u + 0.52, v + 0.44, u + 0.86, v + 0.64, z + 1.5);
+    // Twin grid-scale battery storage pods on the south terrace
+    b.addCylinder(u + 0.28, v + 0.8, 0.11, 0.11, z, z + 0.72, '#e2ebe6', 10);
+    b.addCylinder(u + 0.56, v + 0.8, 0.11, 0.11, z, z + 0.72, '#e2ebe6', 10);
+    b.addCylinder(u + 0.28, v + 0.8, 0.115, 0.115, z + 0.56, z + 0.66, COOP_PAL.stripe, 10);
+    b.addCylinder(u + 0.56, v + 0.8, 0.115, 0.115, z + 0.56, z + 0.66, COOP_PAL.stripe, 10);
+    emB.addBox(u + 0.74, v + 0.74, u + 0.86, v + 0.86, z + 0.18, z + 0.52, '#4ce2ad');
+    info.heightZ = 1.85;
+    return;
+  }
+
+  if (lot.archetype === 'inference_evap_hub') {
+    info.isSolid = true;
+    // Cedar Ridge 15 MW evaporative river-cooled grid-power inference annex (corporate livery)
+    flatB.addGroundQuad(u + 0.02, v + 0.02, u + 0.98, v + 0.98, z + 0.012, '#7b808a');
+    addGroundBlob(flatB, u + 0.08, v + 0.1, u + 0.92, v + 0.88, z);
+    b.addBox(u + 0.09, v + 0.12, u + 0.9, v + 0.68, z, z + 1.72, '#353c4a');
+    emB.addBox(u + 0.082, v + 0.112, u + 0.908, v + 0.688, z + 1.32, z + 1.5, '#9d56eb');
+    // Twin rooftop evaporative cooling towers (steam emitted by agents.js via lot.cooling === 'river')
+    b.addBox(u + 0.16, v + 0.2, u + 0.48, v + 0.56, z + 1.72, z + 2.38, '#cfd5de');
+    b.addBox(u + 0.54, v + 0.22, u + 0.84, v + 0.56, z + 1.72, z + 2.26, '#c1c8d3');
+    // High-voltage grid substation transformer bus & river water intake pipe on south apron
+    b.addBox(u + 0.16, v + 0.74, u + 0.52, v + 0.88, z, z + 0.68, '#5a6370');
+    b.addCylinder(u + 0.24, v + 0.81, 0.032, 0.022, z + 0.68, z + 1.06, '#d9dfe6', 6);
+    b.addCylinder(u + 0.42, v + 0.81, 0.032, 0.022, z + 0.68, z + 1.06, '#d9dfe6', 6);
+    b.addBeam([u + 0.72, v + 0.66, z + 1.75], [u + 0.72, v + 0.92, z + 0.14], 0.034, '#7f98ad');
+    info.heightZ = 2.45;
     return;
   }
 
@@ -1764,6 +1853,25 @@ function buildSchoolLot(b, flatB, emB, u, v, z, lot, dusk, info) {
   info.heightZ = h + 0.55;
 }
 
+function addClinicDronePad(b, emB, u, v, padZ, mode) {
+  if (!mode) return;
+  const isCoop = mode === 'coop';
+  const deckCol = isCoop ? '#f3f6f2' : '#2d3340';
+  const ringCol = isCoop ? '#229672' : '#9652eb';
+  const beaconCol = isCoop ? '#4ce2ad' : '#c07bff';
+  // Raised helipad deck on rooftop corner
+  b.addBox(u + 0.56, v + 0.18, u + 0.86, v + 0.48, padZ, padZ + 0.1, deckCol);
+  b.addGroundQuad(u + 0.58, v + 0.2, u + 0.84, v + 0.46, padZ + 0.105, ringCol);
+  b.addGroundQuad(u + 0.61, v + 0.23, u + 0.81, v + 0.43, padZ + 0.11, deckCol);
+  // Crisp medical cross / air-medic H marking
+  b.addGroundQuad(u + 0.69, v + 0.26, u + 0.73, v + 0.4, padZ + 0.116, isCoop ? '#d9483e' : '#9652eb');
+  b.addGroundQuad(u + 0.64, v + 0.31, u + 0.78, v + 0.35, padZ + 0.116, isCoop ? '#d9483e' : '#9652eb');
+  // Corner landing beacons
+  for (const [bu, bv] of [[0.58, 0.2], [0.84, 0.2], [0.58, 0.46], [0.84, 0.46]]) {
+    emB.addBox(u + bu - 0.016, v + bv - 0.016, u + bu + 0.016, v + bv + 0.016, padZ + 0.1, padZ + 0.18, beaconCol);
+  }
+}
+
 function buildClinicLot(b, flatB, emB, addTree, u, v, z, lot, season, dusk, info) {
   const boarded = lot.condition === 'boarded';
 
@@ -1839,7 +1947,8 @@ function buildClinicLot(b, flatB, emB, addTree, u, v, z, lot, season, dusk, info
     b.addWindowGrid(u + 0.12, v + 0.14, u + 0.88, v + 0.84, z + 0.2, z + 1.5, {
       floors: 2, colsU: 3, colsV: 2, southDoor: true, litChance: 0.8, dusk, seed: lot.seed,
     }, emB);
-    info.heightZ = 2.4;
+    addClinicDronePad(b, emB, u, v, z + 2.32, lot.medicDronePad);
+    info.heightZ = lot.medicDronePad ? 2.55 : 2.4;
     return;
   }
 
@@ -1848,7 +1957,8 @@ function buildClinicLot(b, flatB, emB, addTree, u, v, z, lot, season, dusk, info
     b.facades?.door('south', v + 0.828, u + 0.5, z, 0.18, 0.81, 2);
     b.addBox(u + 0.18, v + 0.18, u + 0.82, v + 0.82, z, z + 1.55, '#dde3ec');
     emB.addBox(u + 0.175, v + 0.175, u + 0.825, v + 0.825, z + 0.9, z + 1.18, '#9f52eb');
-    info.heightZ = 1.6;
+    addClinicDronePad(b, emB, u, v, z + 1.55, lot.medicDronePad);
+    info.heightZ = lot.medicDronePad ? 1.78 : 1.6;
     return;
   }
 
@@ -1867,10 +1977,11 @@ function buildClinicLot(b, flatB, emB, addTree, u, v, z, lot, season, dusk, info
     b.addBox(u + 0.41, v + 0.81, u + 0.59, v + 0.84, z + 1.32, z + 1.39, '#e0483e');
     b.addBox(u + 0.14, v + 0.47, u + 0.17, v + 0.53, z + 1.26, z + 1.45, '#e0483e');
     b.addBox(u + 0.14, v + 0.41, u + 0.17, v + 0.59, z + 1.32, z + 1.39, '#e0483e');
+    addClinicDronePad(b, emB, u, v, z + 1.46, lot.medicDronePad);
   } else {
     b.addBeam([u + 0.3, v + 0.79, z + 0.15], [u + 0.7, v + 0.79, z + 0.85], 0.016, '#3d2c1e');
   }
-  info.heightZ = 1.55;
+  info.heightZ = lot.medicDronePad ? 1.7 : 1.55;
 }
 
 function buildWetlandBankLot(b, flatB, emB, addTree, u, v, z, lot, season, info, town) {

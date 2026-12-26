@@ -165,7 +165,7 @@ export function swallowGhostClick(tapX, tapY) {
 export class TownRenderer {
   constructor(
     canvas,
-    { backdropCanvas, stageEl, onTapTile, onTapPin, onTapResidentPin, onTapWalker, hasResidentNews, onFrameProject, cardHost } = {},
+    { backdropCanvas, stageEl, onTapTile, onTapPin, onTapResidentPin, onTapWalker, hasResidentNews, getPinObstacles, onFrameProject, cardHost } = {},
   ) {
     this.canvas = canvas;
     this.backdropCanvas = backdropCanvas || document.getElementById('backdropCanvas');
@@ -186,6 +186,7 @@ export class TownRenderer {
     this.onTapResidentPin = onTapResidentPin || (() => {});
     this.onTapWalker = onTapWalker || (() => {});
     this.hasResidentNews = hasResidentNews || (() => false);
+    this.getPinObstacles = getPinObstacles || (() => []);
     this.onFrameProject = onFrameProject || (() => {});
 
     this.width = 1;
@@ -3480,11 +3481,11 @@ export class TownRenderer {
     this.lastDrawCalls = this.glRenderer.info.render.calls;
     this.lastTriangles = this.glRenderer.info.render.triangles;
 
-    // 8. Keep projection size synced with stage layout, then project resident & pin overlays
+    // 8. Keep projection size synced with stage layout, then project pins before placing pulse badges
     this._syncLayoutSize();
     this._updateResidentProjections(agents, town);
-    this._updateOverlayDOM(agents, town, inTown);
     this.projectPins(town);
+    this._updateOverlayDOM(agents, town, inTown);
   }
 
   projectPins(town) {
@@ -3641,6 +3642,7 @@ export class TownRenderer {
         .sort((a, b) => a.age - b.age)
         .slice(0, maxBadges);
 
+      const pinObstacles = typeof this.getPinObstacles === 'function' ? this.getPinObstacles() : [];
       const placed = [];
       for (const pulse of candidates) {
         const tile = town.get(pulse.u, pulse.v);
@@ -3653,24 +3655,58 @@ export class TownRenderer {
 
         const halfW = Math.min(isPhone ? 96 : 120, Math.max(46, pulse.label.length * 3.8 + 16));
         const halfH = 14;
-        const x = Math.max(halfW + 10, Math.min(vw - halfW - 10, pt.x));
-        let y = Math.max(safeTop + halfH, Math.min(safeBottom - halfH, pt.y));
+        const minX = halfW + 10;
+        const maxX = Math.max(minX, vw - halfW - 10);
+        const minY = safeTop + halfH;
+        const maxY = Math.max(minY, safeBottom - halfH);
+        const baseX = Math.max(minX, Math.min(maxX, pt.x));
+        const baseY = Math.max(minY, Math.min(maxY, pt.y));
 
-        // Nudge colliding badges vertically so labels stay legible over dense downtown blocks
-        for (let pass = 0; pass < 4; pass++) {
-          let moved = false;
+        const overlapScore = (cx, cy) => {
+          let score = 0;
           for (const other of placed) {
-            const overlapX = Math.abs(x - other.x) < halfW + other.halfW + 8;
-            const overlapY = Math.abs(y - other.y) < halfH + other.halfH + 6;
-            if (overlapX && overlapY) {
-              const step = halfH + other.halfH + 8;
-              const up = other.y - step;
-              const down = other.y + step;
-              y = up >= safeTop + halfH ? up : Math.min(safeBottom - halfH, down);
-              moved = true;
-            }
+            const ox = Math.max(0, halfW + other.halfW + 8 - Math.abs(cx - other.x));
+            const oy = Math.max(0, halfH + other.halfH + 6 - Math.abs(cy - other.y));
+            if (ox > 0 && oy > 0) score += ox * oy + 200;
           }
-          if (!moved) break;
+          for (const pin of pinObstacles) {
+            const ox = Math.max(0, halfW + pin.halfW + 4 - Math.abs(cx - pin.x));
+            const oy = Math.max(0, halfH + pin.halfH + 4 - Math.abs(cy - pin.y));
+            if (ox > 0 && oy > 0) score += ox * oy + 120;
+          }
+          return score;
+        };
+
+        let x = baseX;
+        let y = baseY;
+        if (overlapScore(x, y) > 0) {
+          const yOffsets = [0, -34, 34, -68, 68, -102, 102, -136, 136, -170, 170];
+          const xOffsets = isPhone ? [0, -48, 48, -96, 96] : [0, -64, 64, -128, 128];
+          let bestX = baseX;
+          let bestY = baseY;
+          let bestPenalty = Infinity;
+          let foundClear = false;
+          for (const dx of xOffsets) {
+            for (const dy of yOffsets) {
+              const cx = Math.max(minX, Math.min(maxX, baseX + dx));
+              const cy = Math.max(minY, Math.min(maxY, baseY + dy));
+              const ov = overlapScore(cx, cy);
+              const dist = Math.hypot(cx - baseX, cy - baseY);
+              const penalty = ov * 100 + dist;
+              if (penalty < bestPenalty) {
+                bestPenalty = penalty;
+                bestX = cx;
+                bestY = cy;
+              }
+              if (ov === 0 && dist <= 72) {
+                foundClear = true;
+                break;
+              }
+            }
+            if (foundClear) break;
+          }
+          x = bestX;
+          y = bestY;
         }
         placed.push({ x, y, halfW, halfH });
 

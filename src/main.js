@@ -278,6 +278,16 @@ renderer = new TownRenderer(canvas, {
   stageEl: mapStage,
   cardHost: cardView.host,
   hasResidentNews: (id) => (engine ? engine.hasResidentNews(id) : false),
+  getPinObstacles: () => {
+    const out = [];
+    for (const p of pinLayer.getObstaclePositions()) {
+      out.push({ x: p.x, y: p.y, halfW: 26, halfH: 26 });
+    }
+    for (const r of residentPinLayer.getVisiblePins()) {
+      out.push({ x: r.x, y: r.y, halfW: (r.width || 46) * 0.5 + 2, halfH: (r.height || 46) * 0.5 + 2 });
+    }
+    return out;
+  },
   onTapPin: (pinId) => {
     soundManager.playSfx('sfx-ui-tap', { volume: 0.55 });
     meterPanel.close();
