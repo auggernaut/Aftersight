@@ -1,0 +1,197 @@
+/* The map dispatch folds away along with the other controls in Street View. */
+#app:has(#hud.hidden, #cardHost:not(.hidden), #residentPanel:not(.hidden), #meterPanel:not(.hidden)) #outlookButton,
+.street-view-active #outlookButton, #outlookButton:empty { display: none; }
+
+#outlookButton {
+  position: fixed;
+  z-index: 22;
+  bottom: max(24px, calc(env(safe-area-inset-bottom) + 12px));
+  left: max(22px, calc(env(safe-area-inset-left) + 12px));
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--shadow);
+  border: 1px solid #153f4522;
+  border-radius: 18px;
+  padding: 8px 14px 8px 9px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+  text-align: left;
+  line-height: 1.15;
+  transition: background .18s, transform .18s;
+}
+#outlookButton i {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 12px;
+  background: #e4e9d6;
+}
+#outlookButton[data-phase=forecast], #outlookButton[data-phase=live] { background: #103f43; color: var(--surface); }
+#outlookButton[data-phase=forecast] i { background: #fbc269; color: var(--ink); }
+#outlookButton[data-phase=live] i { background: #b8e8cc; color: var(--ink); }
+#outlookButton b { display: block; font-size: 14px; }
+#outlookButton small { display: block; font-size: 10px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; margin-bottom: 3px; }
+#outlookButton[data-phase=forecast] small { color: #ffce83; }
+#outlookButton[data-phase=live] small { color: #b8e8cc; }
+#outlookButton > svg { margin-left: 4px; opacity: .7; }
+#outlookButton:active { transform: scale(.97); }
+
+#outlookPanel {
+  width: min(510px, 100vw - 22px);
+  max-width: none;
+  max-height: calc(100dvh - 36px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  padding: 0;
+  border: none;
+  border-radius: 22px;
+  overflow: hidden;
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 26px 90px #072d3277, 0 6px 20px #072d3240;
+  font-size: 14px;
+  line-height: 1.36;
+  font-variant-numeric: tabular-nums;
+}
+#outlookPanel[open] { display: flex; flex-direction: column; }
+#outlookPanel::backdrop { background: #082d36a3; backdrop-filter: blur(4px); }
+#outlookPanel header {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 15px;
+  padding: 9px 14px 9px 22px;
+  background: #123f43;
+  color: var(--surface);
+}
+#outlookPanel :is(h2,h3,h4) { font-family: Fraunces, Georgia, serif; margin: 0; letter-spacing: -.035em; line-height: 1.07; }
+#outlookPanel h2 { flex: 1; font-size: 23px; font-weight: 650; }
+#outlookPanel time { font-weight: 600; font-size: 12px; color: #f3dfaf; }
+#outlookPanel button { cursor: pointer; border: none; color: inherit; }
+#outlookPanel header button {
+  border-radius: 50%;
+  height: 34px;
+  width: 34px;
+  font-size: 24px;
+  line-height: 1;
+  background: #ffffff19;
+}
+.outlook-scroll { overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; scrollbar-width: thin; }
+.outlook-copy { padding: 19px 24px 20px; }
+.outlook-art { aspect-ratio: 520 / 126; width: 100%; overflow: hidden; }
+.outlook-art svg { display: block; width: 100%; height: 100%; }
+.outlook-kicker, .outlook-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  font-weight: 800;
+  font-size: 11px;
+  letter-spacing: .07em;
+  text-transform: uppercase;
+  color: #34635b;
+}
+.outlook-intensity { display: flex; align-items: center; gap: 6px; color: #8f501a; }
+.outlook-intensity i { width: 16px; height: 12px; display: flex; align-items: end; gap: 2px; }
+.outlook-intensity i::before, .outlook-intensity i::after { content: ''; background: currentColor; width: 4px; height: 5px; }
+.outlook-intensity i::after { height: 9px; box-shadow: 6px -3px currentColor, 6px 0 currentColor; }
+.outlook-intensity [data-power="1"]::after { color: #cacbbe; }
+.outlook-intensity [data-power="2"]::after { box-shadow: 6px -3px #cacbbe, 6px 0 #cacbbe; }
+#outlookPanel h3 { font-size: clamp(24px, 5.6vw, 31px); margin: 7px 0 8px; font-weight: 660; text-wrap: balance; }
+#outlookPanel p { margin: 0; color: #39555a; }
+#outlookPanel .outlook-local { border-left: 3px solid #d7a04a; padding-left: 11px; margin: 12px 0; }
+.outlook-local b { color: var(--ink); margin-right: .25em; }
+.outlook-label { margin: 16px 0 7px; color: var(--ink); }
+.outlook-label span { color: #53696a; font-size: 12px; font-weight: 650; letter-spacing: 0; text-transform: none; }
+.outlook-numbers {
+  display: flex;
+  gap: 2px;
+  align-items: stretch;
+  text-align: center;
+  background: #eeeddf;
+  border-radius: 12px;
+  padding: 10px 4px;
+}
+.outlook-numbers > div { flex: 1; display: grid; justify-items: center; }
+.outlook-numbers > div + div { border-left: 1px solid #123f4329; }
+.outlook-numbers span, .outlook-numbers small { color: var(--ink-soft); font-size: 11px; font-weight: 600; }
+.outlook-numbers strong { font-size: 17px; letter-spacing: -.03em; }
+.outlook-numbers .gain { color: #126950; }
+.outlook-numbers .loss { color: #ac412c; }
+.outlook-options { display: grid; gap: 7px; }
+#outlookPanel .outlook-options button {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 2px 8px;
+  text-align: left;
+  padding: 10px 13px;
+  background: #fffef7;
+  border: 1px solid #bdcec3;
+  border-radius: 12px;
+}
+.outlook-options strong { color: #226c58; font-size: 13px; }
+.outlook-options span { grid-column: 1/-1; color: var(--ink-soft); font-size: 13px; }
+#outlookPanel .outlook-options [aria-pressed=true] {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+  background: #e0f2df;
+}
+#outlookPanel .outlook-options :disabled { opacity: .64; cursor: default; }
+#outlookPanel .outlook-hint { text-align: center; margin-top: 10px; font-size: 12px; }
+.outlook-actions { display: flex; gap: 9px; margin-top: 12px; scroll-margin-bottom: 16px; }
+.outlook-actions button { border-radius: 12px; background: #e7e9db; padding: 12px 20px; font-weight: 750; }
+#outlookPanel [data-apply] { background: var(--accent-hover); color: #fff; flex: 1; }
+.outlook-commit { margin-top: 16px; padding: 14px; background: #deeddb; border-radius: 12px; }
+.outlook-commit b { display: block; margin-bottom: 4px; }
+.outlook-result { padding-top: 15px; margin-top: 12px; border-top: 1px solid var(--border); }
+#outlookPanel h4 { font-size: 21px; margin: 5px 0; }
+.outlook-result .outlook-numbers { margin-top: 8px; }
+.outlook-archive { border-top: 1px solid var(--border); padding-top: 10px; margin-top: 16px; }
+.outlook-archive summary { cursor: pointer; font-weight: 700; padding: 5px 0; }
+@media (hover:hover) {
+  #outlookButton:hover { transform: translateY(-2px); }
+  #outlookPanel header button:hover { background: #ffffff40; }
+  #outlookPanel .outlook-options button:enabled:hover { border-color: var(--accent); background: #e8f4e4; }
+  #outlookPanel [data-apply]:hover { background: #105340; }
+}
+@media (max-width: 839px) {
+  #outlookButton {
+    bottom: max(12px, calc(env(safe-area-inset-bottom) + 8px));
+    left: max(10px, calc(env(safe-area-inset-left) + 8px));
+    min-height: 48px;
+    padding: 5px 10px;
+    gap: 6px;
+    border-radius: 16px;
+  }
+}
+@media (max-width: 480px) {
+  #outlookButton { max-width: calc(100vw - 243px); }
+  #outlookButton b { font-size: 12px; }
+  #outlookButton small { font-size: 9px; letter-spacing: .02em; }
+  #outlookButton i, #outlookButton > svg { display: none; }
+  #outlookPanel { font-size: 13px; border-radius: 17px; max-height: calc(100dvh - 20px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); }
+  #outlookPanel header {
+  flex-shrink: 0; padding: 7px 10px 7px 16px; gap: 10px; }
+  #outlookPanel h2 { font-size: 20px; }
+  .outlook-copy { padding: 14px 15px; }
+  .outlook-kicker { font-size: 10px; letter-spacing: .015em; }
+  .outlook-label { flex-wrap: wrap; font-size: 10px; letter-spacing: .035em; margin-top: 12px; }
+  .outlook-label span { font-size: 11px; }
+  .outlook-options span { font-size: 12px; }
+  .outlook-numbers strong { font-size: 15px; }
+  .outlook-numbers span, .outlook-numbers small { font-size: 10px; }
+  .outlook-numbers { flex-wrap: wrap; }
+  .outlook-numbers > div { min-width: 21%; }
+  .outlook-numbers:has(> div:nth-child(5)) > div { min-width: 28%; }
+  .outlook-numbers:has(> div:nth-child(5)) > div:nth-child(4) { border-left: 0; }
+  .outlook-numbers > div:nth-child(n+4):is(:nth-child(5), :has(+div)) { border-top: 1px solid var(--border); padding-top: 3px; }
+}
+@media (max-width: 374px) {
+  #outlookButton { bottom: max(68px, calc(env(safe-area-inset-bottom) + 64px)); max-width: none; }
+  #outlookButton i { display: grid; }
+  .outlook-kicker { flex-wrap: wrap; }
+}
+@media (max-height: 580px) {
+  .outlook-art { max-height: 70px; }
+}

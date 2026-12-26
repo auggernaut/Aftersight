@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="robots" content="noindex, nofollow">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Who gets the power? · AfterSight Future Lab</title>
+<style>/* style */</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <div class="row">
+      <div class="brand">
+        <svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true">
+          <circle cx="17" cy="15" r="11.5" fill="#ffd08a"/>
+          <path d="M0 17l10-6 8 7 6-4 8 6v10H0Z" fill="#174745"/>
+          <path d="M1 18l9-7 8 7 6-4 7 5M5 22q5-2 10 0t12 0m-18 4q6-1 12 0" fill="none" stroke="#fffbed" stroke-width="2" stroke-linecap="round"/>
+        </svg>
+        AfterSight <span>Future Lab</span>
+      </div>
+      <button id="explain" aria-haspopup="dialog">Behind the model <span>↗</span></button>
+    </div>
+    <h1>Who gets the power?</h1>
+    <p>Keystone’s AI campus shares a grid with the clinic. You have three months to keep the lights on and freight moving in Cedar Valley.</p>
+  </div>
+</header>
+<main class="wrap">
+  <div class="row controls">
+    <label><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="5"/><path d="M12 1v3m0 16v3M1 12h3m16 0h3M4 4l2 2m12 12 2 2M4 20l2-2M18 6l2-2"/></svg>
+      <span>Weather</span>
+      <select id="weather"><option value="heat">Heat wave</option><option value="mild">Mild summer</option></select>
+    </label>
+    <label><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M6 7.5h1m-1 9h1"/></svg>
+      <span>AI orders</span>
+      <select id="market"><option value="boom">Boom</option><option value="bust">Slowdown</option></select>
+    </label>
+    <span class="subtle">Switch either to replay the same choices.</span>
+    <button id="reset" aria-label="Restart summer" title="Restart summer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4v6h6M3 10a9 9 0 1 1 1 7"/></svg> Restart</button>
+  </div>
+  <div class="panels">
+    <section class="policy">
+      <div class="row"><span id="stage" class="kicker"></span><ol id="steps" aria-label="Summer timeline"></ol></div>
+      <div id="play">
+        <h2 id="headline"></h2>
+        <p id="brief"></p>
+        <div class="load">
+          <div class="row"><b>Peak demand</b><span id="peak"></span></div>
+          <div id="meter" aria-hidden="true"><div id="town"></div><div id="campus"></div><div id="excess"></div><i></i></div>
+          <div class="key"><span id="local"></span><span id="servers"></span><span id="shortfall"></span></div>
+        </div>
+        <div class="row"><label for="cut">Limit the campus at peak hours</label><output id="percent" for="cut"></output></div>
+        <input type="range" id="cut" min="0" max="50" value="20" step="5">
+        <div class="row ends"><span>Full power</span><span>Half power</span></div>
+        <label id="lease">
+          <input type="checkbox" id="reserve"><span><b id="batteryLabel"></b><small id="warning"></small></span>
+        </label>
+        <div id="last" hidden>The last rental period has closed. October’s poll will include September’s experience.</div>
+        <div id="preview"></div>
+      </div>
+      <div id="finish" hidden></div>
+      <div class="actions"><button id="back">← Back</button><button id="commit"></button></div>
+    </section>
+    <section class="result">
+      <div class="row"><span class="kicker" id="timing"></span><span class="status" id="status"></span></div>
+      <h2 id="outcome"></h2>
+      <table>
+        <thead><tr><th scope="col">Cedar Valley</th><th scope="col">Full power</th><th scope="col">Your plan</th></tr></thead>
+        <tbody>
+          <tr id="delayed"><th scope="row">Clinic visits delayed</th><td></td><td></td></tr>
+          <tr id="freight"><th scope="row">Freight runs</th><td></td><td></td></tr>
+          <tr id="funds"><th scope="row">Town reserves</th><td></td><td></td></tr>
+          <tr id="support"><th scope="row">Public support</th><td></td><td></td></tr>
+        </tbody>
+      </table>
+      <p id="lag"></p>
+      <div class="voices" id="people"></div>
+    </section>
+  </div>
+  <footer>Scenario experiment · Both towns start from the same game state. The summer rules are illustrative. Nothing is saved.</footer>
+  <p role="status" class="visually-hidden" id="announce"></p>
+</main>
+<dialog aria-label="Behind the model">
+  <div class="row">
+    <div class="tabs">
+      <button id="rulesTab" aria-controls="rules" aria-pressed="true">Summer rules</button>
+      <button id="auditTab" aria-controls="audit" aria-pressed="false">30-world test</button>
+    </div>
+    <button id="close" aria-label="Close">×</button>
+  </div>
+  <div id="rules">
+  <h2 id="method">What changes between towns?</h2>
+  <p id="seed"></p>
+  <p>Both towns get the same weather and orders. Full power keeps the original deal. Your plan can cap demand or rent storage. Switch the weather or order book at any time to test your decisions under different conditions.</p>
+  <h3>Inside the summer model</h3>
+  <p>These are invented assumptions for exploring trade-offs. They are separate from the game’s monthly economy and do not predict real power outages.</p>
+  <ul>
+    <li>The grid supplies 100 MW. Rent a battery one month ahead for $260,000 to add 12 MW for one month. With support at 55 or above, the power co-op pays $100,000 of that fee.</li>
+    <li>Each MW the campus keeps at peak pays the town $12,000. Each 4 MW supports one freight trip. Both power and trips round to whole units.</li>
+    <li>Each excess MW delays one clinic visit and costs $40,000 in emergency response. Other town finances stay fixed.</li>
+    <li>Support starts at the game’s trust score. Each poll moves 60% toward the previous month’s experience. That score starts at 58, adds two points per trip above six or subtracts two per missing trip, then adds ten for uninterrupted care or subtracts three per delay.</li>
+  </ul>
+  </div>
+  <div id="audit" hidden>
+  <h2>How did the game play before Valley Outlook?</h2>
+  <p>In 30 game worlds, a simple rule that balances affordable gains across several measures earned the permanent Valley City badge 26 times by year ten. Always taking the first affordable offer earned it four times.</p>
+  <div class="audit">
+    <b>Of 30 runs with the balanced rule</b>
+    <div>Valley City by year 10 <strong>26</strong></div><meter value="26" max="30"></meter>
+    <div>Three green meters and no debt at year 10 <strong>12</strong></div><meter value="12" max="30"></meter>
+    <div>Three green meters and no debt at year 20 <strong>2</strong></div><meter value="2" max="30"></meter>
+  </div>
+  <p>Every run had a different order of cards. By year twenty the typical pair shared 69% of the distinct cards either had seen. Shuffling buys variety early. Keeping the town healthy after earning the badge is a different challenge.</p>
+  <small>Before outside events · build 669e143 · 30 seeds from 202603 through 202632 · tools/replay-audit.mjs · “thoughtful” and “first” policies. Measuring player enjoyment takes a playtest.</small>
+  </div>
+</dialog>
+<script>/* app */</script>
+</body>
+</html>
