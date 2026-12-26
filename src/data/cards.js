@@ -6192,6 +6192,8 @@ export const CARDS = [
         label: 'Pair public medical drones with two more human paramedics',
         hint: 'Costs $5M & adds clinic payroll; cuts rural emergency times in half',
         effects: { treasury: -5, mood: 6, trust: 6, jobs: 3, localOwnership: 4, energyWater: -1 },
+        setFlags: ['medicDroneCoop'],
+        clearFlags: ['corpAirMedic'],
         toast: 'Clinic nurses dispatch bright-white supply drones ahead of the ambulance on icy nights.',
         residents: [
           {
@@ -6207,6 +6209,8 @@ export const CARDS = [
         label: 'Approve a subscription air-medic drone franchise for $3M',
         hint: '+$3M landing-pad fee; fast for subscribers, steep bills for everyone else',
         effects: { treasury: 3, corporatePresence: 8, wealthSpread: -5, trust: -4, mood: -2 },
+        setFlags: ['corpAirMedic'],
+        clearFlags: ['medicDroneCoop'],
         toast: 'Subscription drones buzz over ridge estates while uninsured callers wait on county vans.',
       },
       {
@@ -6280,6 +6284,8 @@ export const CARDS = [
         label: 'Closed-loop cooling, solar power & 12% share',
         hint: 'Costs $5M tie; zero river draw & local stake',
         effects: { treasury: -5, localOwnership: 7, wealthSpread: 5, energyWater: 4, jobs: 3, mood: -2 },
+        setFlags: ['hubSolarAnnex'],
+        clearFlags: ['hubEvapAnnex'],
         toast: 'Quiet dry-cooled inference racks link into solar batteries with town co-op seats on the board.',
         residents: [
           {
@@ -6295,6 +6301,8 @@ export const CARDS = [
         label: 'Evaporative river cooling & grid power',
         hint: '+$7M bonus; draws river wells & spikes bills',
         effects: { treasury: 7, corporatePresence: 12, energyWater: -10, wealthSpread: -3, trust: -5, jobs: 4 },
+        setFlags: ['hubEvapAnnex'],
+        clearFlags: ['hubSolarAnnex'],
         toast: 'Evaporative stacks steam above the ridge while summer utility surcharges hit Main Street.',
       },
       {
@@ -6497,7 +6505,7 @@ export const CARDS = [
     id: 'valley_commons_credit_union',
     tag: 'Ownership',
     priority: 75,
-    anchor: 'main_market',
+    anchor: 'main_credit',
     kind: 'policy',
     defaultChoice: 'rely_on_regional_banks',
     speaker: { name: 'Priya Subramanian', role: 'Valley Co-op Treasurer', portrait: 'priya' },
@@ -6510,6 +6518,8 @@ export const CARDS = [
         label: 'Seed a Valley Commons Credit Union',
         hint: 'Costs $6M reserve & loan risk; keeps interest local',
         effects: { treasury: -6, localOwnership: 8, wealthSpread: 7, trust: 6, jobs: 3, mood: 3 },
+        setFlags: ['creditUnionCoop'],
+        clearFlags: ['fintechKiosk'],
         toast: 'Deposits from valley households fund 3% loans for bakeries, heat pumps, and farm vans.',
         residents: [
           {
@@ -6525,6 +6535,8 @@ export const CARDS = [
         label: 'Charter an instant-credit fintech app',
         hint: '+$5M fee; steep phone-loan fees drain town',
         effects: { treasury: 5, corporatePresence: 10, wealthSpread: -6, trust: -5, mood: -3 },
+        setFlags: ['fintechKiosk'],
+        clearFlags: ['creditUnionCoop'],
         toast: 'Tap-to-borrow banners light up phones while late fees siphon paychecks out of town.',
       },
       {

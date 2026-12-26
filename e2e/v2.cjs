@@ -3177,6 +3177,9 @@ async function run() {
         seasonalBatteryDome: true,
         orchardCannery: true,
         postalCommons: true,
+        hubSolarAnnex: true,
+        medicDroneCoop: true,
+        creditUnionCoop: true,
         farmWaterProtected: true,
         carFreeMainSt: true,
       });
@@ -3199,6 +3202,10 @@ async function run() {
       const batteryDome = eng.town.get(3, 11).lot.archetype;
       const orchardCannery = eng.town.get(16, 11).lot.archetype;
       const postalCommons = eng.town.get(6, 9).lot.archetype;
+      const solarInferenceHub = eng.town.get(1, 2).lot.archetype;
+      const medicDronePadCoop = eng.town.get(9, 10).lot.medicDronePad;
+      const medicCoopDrones = eng.agents.drones.filter((d) => d.kind === 'medic_coop').length;
+      const creditUnionCoop = eng.town.get(7, 9).lot.archetype;
       const ridgeBerm = Boolean(eng.town.get(1, 2).lot.noiseCapped);
       const roadFiber = eng.town.get(8, 8).statusText || '';
       const agrivoltaicFarms = eng.town.tiles.filter((t) => t.lot && t.lot.agrivoltaics).length;
@@ -3228,6 +3235,9 @@ async function run() {
         corpBatteryYard: true,
         corpPackingPlant: true,
         parcelLockers: true,
+        hubEvapAnnex: true,
+        corpAirMedic: true,
+        fintechKiosk: true,
         geothermalGasVault: true,
       });
       eng.advanceOneMonth();
@@ -3240,6 +3250,10 @@ async function run() {
       const corpBattery = eng.town.get(3, 11).lot.archetype;
       const corpPacking = eng.town.get(16, 11).lot.archetype;
       const corpLockers = eng.town.get(6, 9).lot.archetype;
+      const corpInferenceHub = eng.town.get(1, 2).lot.archetype;
+      const medicDronePadCorp = eng.town.get(9, 10).lot.medicDronePad;
+      const medicCorpDrones = eng.agents.drones.filter((d) => d.kind === 'medic_corp').length;
+      const corpFintech = eng.town.get(7, 9).lot.archetype;
       const corpGeo = eng.town.get(2, 2).lot.archetype;
       const corpRoad = eng.town.get(8, 8).statusText || '';
       const patrolDrones = eng.agents.drones.filter((d) => d.kind === 'patrol').length;
@@ -3248,10 +3262,10 @@ async function run() {
       return {
         depot0, depot1, school1, clinic0, clinic1, riverEast, riverBathhouse, ridgeObs, ridgeGeo,
         mapleNursery, mapleElder, sabbaticalStudio, centuryArch, gridLinkArch, gridLinkMode,
-        batteryDome, orchardCannery, postalCommons,
+        batteryDome, orchardCannery, postalCommons, solarInferenceHub, medicDronePadCoop, medicCoopDrones, creditUnionCoop,
         ridgeBerm, roadFiber, agrivoltaicFarms, irrigatedFarms,
         fireDrones, firePulses,
-        corpDepot0, corpDepot1, corpRiver, corpCare, corpElder, corpGridLink, corpBattery, corpPacking, corpLockers, corpGeo, corpRoad, patrolDrones, insurerDrones,
+        corpDepot0, corpDepot1, corpRiver, corpCare, corpElder, corpGridLink, corpBattery, corpPacking, corpLockers, corpInferenceHub, medicDronePadCorp, medicCorpDrones, corpFintech, corpGeo, corpRoad, patrolDrones, insurerDrones,
       };
     });
     assert.strictEqual(visualConseq.depot0, 'robot_coop', 'Slot 0 of Mill St. depot should show Robot Co-op');
@@ -3272,6 +3286,10 @@ async function run() {
     assert.strictEqual(visualConseq.batteryDome, 'battery_dome', 'Iron-Air Seasonal Battery Dome should appear on South Ridge Meadow (3, 11)');
     assert.strictEqual(visualConseq.orchardCannery, 'orchard_cannery', 'Co-op Orchard Cannery should appear on east-bank barn (16, 11)');
     assert.strictEqual(visualConseq.postalCommons, 'postal_commons', 'Main St. Co-op Post & Print should appear on (6, 9)');
+    assert.strictEqual(visualConseq.solarInferenceHub, 'inference_solar_hub', 'Solar Inference Hub should appear on Cedar Ridge slot 3 (1, 2)');
+    assert.strictEqual(visualConseq.medicDronePadCoop, 'coop', 'Public medical drone pad should appear on Valley Clinic (9, 10)');
+    assert(visualConseq.medicCoopDrones >= 2, `Co-op medical supply drones should fly from Valley Clinic, got ${visualConseq.medicCoopDrones}`);
+    assert.strictEqual(visualConseq.creditUnionCoop, 'credit_union', 'Valley Commons Credit Union should appear on Main St. (7, 9)');
     assert.strictEqual(visualConseq.ridgeBerm, true, 'Noise cap should enable acoustic berm on Cedar Ridge');
     assert(visualConseq.roadFiber.includes('fiber'), `Municipal fiber should update street status, got: ${visualConseq.roadFiber}`);
     assert(visualConseq.roadFiber.includes('promenade'), `Car-free Main Street should update street status, got: ${visualConseq.roadFiber}`);
@@ -3289,25 +3307,32 @@ async function run() {
     assert.strictEqual(visualConseq.corpBattery, 'corp_battery_yard', 'Utility Battery Lease Yard should appear on South Ridge Meadow (3, 11)');
     assert.strictEqual(visualConseq.corpPacking, 'corp_packing', 'Regional Bulk Packing Depot should appear on east-bank barn (16, 11)');
     assert.strictEqual(visualConseq.corpLockers, 'parcel_lockers', '24h Automated Parcel Lockers should appear on (6, 9)');
+    assert.strictEqual(visualConseq.corpInferenceHub, 'inference_evap_hub', 'Evaporative Inference Annex should appear on Cedar Ridge slot 3 (1, 2)');
+    assert.strictEqual(visualConseq.medicDronePadCorp, 'corp', 'Corporate air-medic pad should appear on Valley Clinic (9, 10)');
+    assert(visualConseq.medicCorpDrones >= 2, `Corporate air-medic drones should fly from Valley Clinic, got ${visualConseq.medicCorpDrones}`);
+    assert.strictEqual(visualConseq.corpFintech, 'fintech_branch', 'Instant-Credit Fintech Branch should appear on Main St. (7, 9)');
     assert.strictEqual(visualConseq.corpGeo, 'geothermal_gas_vault', 'Ridge Gas-Turbine Vault should appear on Cedar Ridge slot 4');
     assert(visualConseq.corpRoad.includes('Corporate-managed'), `Corp streets should update street status, got: ${visualConseq.corpRoad}`);
     assert(visualConseq.patrolDrones >= 3 && visualConseq.insurerDrones >= 2, 'Corporate drones should fly over town');
 
-    // Verify floating landmark pulse badges are capped and separated without overlapping each other
+    // Verify floating landmark pulse badges are capped and separated without overlapping each other or pins
     await page.evaluate(() => {
       window.__AS.renderer.resetCamera({ instant: true });
       window.__AS.renderer.pulses = [];
+      window.__AS.triggerResidentEvent('dale', { text: 'Dale tested the new credit union rates.' });
+      window.__AS.triggerResidentEvent('rosa', { text: 'Rosa launched a clinic medical drone drop.' });
+      window.__AS.spawnPin('valley_commons_credit_union');
       for (const spot of [
         { u: 9, v: 6, tone: 'coop', label: 'Town Hall' },
         { u: 9, v: 9, tone: 'coop', label: 'Cedar Valley High' },
         { u: 9, v: 10, tone: 'coop', label: 'Valley Clinic' },
-        { u: 6, v: 9, tone: 'coop', label: 'Co-op Post & Print' },
+        { u: 7, v: 9, tone: 'coop', label: 'Valley Commons Credit Union' },
         { u: 16, v: 11, tone: 'coop', label: 'Co-op Orchard Cannery' },
       ]) {
         window.__AS.renderer.focusAndPulse([spot]);
       }
     });
-    await page.waitForTimeout(120);
+    await page.waitForTimeout(160);
     const pulseBadgeCheck = await page.evaluate(() => {
       const vw = window.innerWidth;
       const vh = window.innerHeight;
@@ -3315,6 +3340,13 @@ async function run() {
       const rects = els.map((el) => {
         const r = el.getBoundingClientRect();
         return { text: el.textContent, left: r.left, right: r.right, top: r.top, bottom: r.bottom };
+      });
+      const pinRects = [
+        ...document.querySelectorAll('.map-pin:not(.pin-obscured)'),
+        ...document.querySelectorAll('.resident-pin:not(.resident-pin-hidden)'),
+      ].map((el) => {
+        const r = el.getBoundingClientRect();
+        return { left: r.left, right: r.right, top: r.top, bottom: r.bottom };
       });
       let overlaps = 0;
       for (let i = 0; i < rects.length; i++) {
@@ -3325,11 +3357,20 @@ async function run() {
           }
         }
       }
+      let pinOverlaps = 0;
+      for (const a of rects) {
+        for (const b of pinRects) {
+          if (!(a.right <= b.left + 2 || a.left >= b.right - 2 || a.bottom <= b.top + 2 || a.top >= b.bottom - 2)) {
+            pinOverlaps++;
+          }
+        }
+      }
       const inBounds = rects.every((r) => r.left >= 0 && r.right <= vw + 1 && r.top >= 96 && r.bottom <= vh - 80);
-      return { count: rects.length, overlaps, inBounds, rects };
+      return { count: rects.length, overlaps, pinOverlaps, pinCount: pinRects.length, inBounds, rects };
     });
     assert(pulseBadgeCheck.count >= 2 && pulseBadgeCheck.count <= 3, `Expected 2-3 visible desktop pulse badges, got ${JSON.stringify(pulseBadgeCheck)}`);
     assert.strictEqual(pulseBadgeCheck.overlaps, 0, `Desktop pulse badges must not overlap: ${JSON.stringify(pulseBadgeCheck.rects)}`);
+    assert.strictEqual(pulseBadgeCheck.pinOverlaps, 0, `Desktop pulse badges must stay clear of map/resident pins: ${JSON.stringify(pulseBadgeCheck)}`);
     assert(pulseBadgeCheck.inBounds, `Desktop pulse badges must stay inside HUD-safe viewport: ${JSON.stringify(pulseBadgeCheck.rects)}`);
 
     // Re-run thriving cleanly so screenshot reflects true thriving state with settled camera

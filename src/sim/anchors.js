@@ -145,6 +145,14 @@ export const ANCHOR_AREAS = {
       [6, 7],
     ],
   },
+  main_credit: {
+    name: 'Main St. Commons',
+    tiles: [
+      [7, 9],
+      [6, 9],
+      [11, 7],
+    ],
+  },
   main_road: {
     name: 'Main Street',
     tiles: [
@@ -276,6 +284,8 @@ const FLAG_TO_ANCHOR = [
   ['keystoneExpanded', 'ridge_expand'],
   ['geothermalVault', 'ridge_expand'],
   ['geothermalGasVault', 'ridge_expand'],
+  ['hubSolarAnnex', 'ridge_expand'],
+  ['hubEvapAnnex', 'ridge_expand'],
   ['ridgeObservatory', 'ridge'],
   ['dcApproved', 'ridge'],
   ['keystoneOnRidge', 'ridge'],
@@ -309,6 +319,8 @@ const FLAG_TO_ANCHOR = [
   ['pharmacyCoop', 'clinic_wing'],
   ['hybridClinic', 'clinic'],
   ['aiOnlyClinic', 'clinic'],
+  ['medicDroneCoop', 'clinic'],
+  ['corpAirMedic', 'clinic'],
   ['parksAndSports', 'clinic'],
   ['civicArtsCommons', 'river_arts'],
   ['openScienceLab', 'river_arts'],
@@ -337,6 +349,8 @@ const FLAG_TO_ANCHOR = [
   ['supperHalls', 'main_supper'],
   ['postalCommons', 'main_postal'],
   ['parcelLockers', 'main_postal'],
+  ['creditUnionCoop', 'main_credit'],
+  ['fintechKiosk', 'main_credit'],
   ['shuttleCoop', 'main_road'],
   ['corpRobotaxis', 'main_road'],
   ['corpStreets', 'main_road'],
@@ -535,7 +549,7 @@ export function inferPinIcon(card, anchorKey) {
   if (area === 'river' || area === 'river_wetlands' || area === 'river_weir') return 'water';
   if (area === 'river_arts' || area === 'river_theater') return 'arts';
   if (area === 'main_road' || area === 'ridge_road' || area === 'bridge') return 'road';
-  if (area === 'main_street' || area === 'main_market' || area === 'main_newsroom') return 'shop';
+  if (area === 'main_street' || area === 'main_market' || area === 'main_newsroom' || area === 'main_postal' || area === 'main_credit') return 'shop';
   if (area === 'housing' || area === 'housing_ridge' || area === 'maple_nursery' || area === 'maple_elder') return 'home';
   return 'civic';
 }
