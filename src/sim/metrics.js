@@ -1,5 +1,5 @@
 import { activeEvent, eventEffects, eventProfile } from './outlook.js';
-import { civicCashflow } from './civic.js';
+import { civicCashflow, civicCashflowItems } from './civic.js';
 import { computeVitality } from './state.js';
 
 export const METER_KEYS = ['mood', 'wealthSpread', 'energyWater', 'population', 'treasury'];
@@ -60,6 +60,11 @@ export function getPopulationTrend(state) {
 export function computeCashflowBreakdown(state) {
   const f = state.forces;
   const fl = state.flags;
+  const items = [];
+  const addItem = (id, label, amount, category) => {
+    if (!amount) return;
+    items.push({ id, label, amount: +amount.toFixed(2), category });
+  };
 
   // Local tax revenue vs base municipal upkeep (roads, water, schools, fire) that scales with population
   const popUnits = state.population / 10000;
@@ -74,92 +79,134 @@ export function computeCashflowBreakdown(state) {
 
   let income = taxBase >= 0 ? taxBase : 0;
   let upkeep = baseUpkeep + (taxBase < 0 ? -taxBase : 0);
+  if (Math.abs(taxBase) >= 0.03) {
+    addItem('tax_base', taxBase >= 0 ? 'Local taxes' : 'Weak tax base', taxBase, 'base');
+  }
+  if (baseUpkeep >= 0.03) {
+    addItem('base_upkeep', 'Town services', -baseUpkeep, 'base');
+  }
+
+  const addAsset = (id, label, amount) => {
+    income += amount;
+    addItem(id, label, amount, 'asset');
+  };
+  const addProgram = (id, label, cost) => {
+    upkeep += cost;
+    addItem(id, label, -cost, 'program');
+  };
+  const addStrain = (id, label, cost) => {
+    upkeep += cost;
+    addItem(id, label, -cost, 'strain');
+  };
 
   // Data-center revenue depends on deal structure and vesting
+  const hasCampusOverride = Boolean(state.civic?.contract);
   if (fl.dcApproved) {
     if (fl.bigEquity) {
-      if (fl.equityRevenueActive) income += 0.50;
-      else upkeep += 0.28;
+      if (fl.equityRevenueActive) {
+        income += 0.50;
+        if (!hasCampusOverride) addItem('campus_equity', 'Campus 8% equity', 0.50, 'asset');
+      } else {
+        upkeep += 0.28;
+        if (!hasCampusOverride) addItem('campus_waiver', 'Campus tax waiver', -0.28, 'program');
+      }
     } else {
-      income += 0.20 + (fl.equityRevenueActive ? 0.18 : 0);
+      const dcAmt = 0.20 + (fl.equityRevenueActive ? 0.18 : 0);
+      income += dcAmt;
+      if (!hasCampusOverride) {
+        addItem(
+          'campus_equity',
+          fl.equityRevenueActive ? 'Campus 4% equity' : 'Campus rent',
+          dcAmt,
+          'asset',
+        );
+      }
     }
   }
   if (fl.keystoneExpanded) {
-    income += fl.equityDeal ? 0.22 : 0.12;
+    const expAmt = fl.equityDeal ? 0.22 : 0.12;
+    income += expAmt;
+    if (!hasCampusOverride) addItem('campus_expansion', 'Campus expansion', expAmt, 'asset');
   }
 
   // Productive locally owned assets: carry upkeep early, earn modest revenue only once mature
-  if (fl.coopComputeMature) income += 0.18;
-  else if (fl.coopCompute) upkeep += 0.08;
-  else if (fl.coopComputeSmall) income += 0.04;
+  if (fl.coopComputeMature) addAsset('coop_compute', 'Co-op compute', 0.18);
+  else if (fl.coopCompute) addProgram('coop_compute_build', 'Co-op compute build', 0.08);
+  else if (fl.coopComputeSmall) addAsset('library_compute', 'Library compute', 0.04);
 
-  if (fl.solarCoopMature) income += 0.15;
-  else if (fl.solarCoop) upkeep += 0.06;
+  if (fl.solarCoopMature) addAsset('solar_coop', 'Solar co-op', 0.15);
+  else if (fl.solarCoop) addProgram('solar_coop_build', 'Solar co-op build', 0.06);
 
-  if (fl.robotCrewsCoop) income += 0.06;
-  if (fl.openLicenseRevenue) income += 0.20;
-  if (fl.coopProManagers) income += 0.10;
-  if (fl.curbFeeActive) income += 0.10;
-  if (fl.gridExportProfit) income += 0.14;
-  if (fl.regionalHosting) income += 0.12;
-  if (fl.dataCoop) income += 0.05;
-  if (fl.agriCoop) income += 0.04;
-  if (fl.microHydroCompute) income += 0.07;
-  if (fl.geothermalVault) income += 0.08;
-  if (fl.orchardCannery) income += 0.05;
-  if (fl.seasonalBatteryDome) income += 0.06;
-  if (fl.hubSolarAnnex) income += 0.07;
-  if (fl.creditUnionCoop) income += 0.05;
+  if (fl.robotCrewsCoop) addAsset('robot_crews', 'Robot crew co-op', 0.06);
+  if (fl.openLicenseRevenue) addAsset('open_license', 'Open AI license', 0.20);
+  if (fl.coopProManagers) addAsset('coop_managers', 'Co-op management', 0.10);
+  if (fl.curbFeeActive) addAsset('curb_fee', 'Robot curb fee', 0.10);
+  if (fl.gridExportProfit) addAsset('grid_export', 'Grid power export', 0.14);
+  if (fl.regionalHosting) addAsset('regional_hosting', 'Regional hosting', 0.12);
+  if (fl.dataCoop) addAsset('data_coop', 'Data co-op', 0.05);
+  if (fl.agriCoop) addAsset('agri_coop', 'Farm co-op', 0.04);
+  if (fl.microHydroCompute) addAsset('micro_hydro', 'Weir micro-hydro', 0.07);
+  if (fl.geothermalVault) addAsset('geothermal_vault', 'Geothermal vault', 0.08);
+  if (fl.orchardCannery) addAsset('orchard_cannery', 'Orchard cannery', 0.05);
+  if (fl.seasonalBatteryDome) addAsset('battery_dome', 'Battery dome', 0.06);
+  if (fl.hubSolarAnnex) addAsset('solar_hub', 'Solar inference hub', 0.07);
+  if (fl.creditUnionCoop) addAsset('credit_union', 'Credit union', 0.05);
 
   // Ongoing public services, infrastructure & civic programs carry real monthly upkeep
-  if (fl.dividendActive) upkeep += fl.kidsTrust ? 0.30 : 0.44;
-  if (fl.hybridClinic) upkeep += 0.13;
-  if (fl.makersGuild) upkeep += 0.10;
-  if (fl.civicHall) upkeep += 0.09;
-  if (fl.landTrust) upkeep += 0.09;
-  if (fl.coopMarket) upkeep += 0.07;
-  if (fl.schoolLocalAi) upkeep += 0.08;
-  if (fl.shuttleCoop) upkeep += 0.09;
-  if (fl.elderCareCoop) upkeep += 0.10;
-  if (fl.valleyAssistant) upkeep += 0.09;
-  if (fl.localNewsroom) upkeep += 0.05;
-  if (fl.civicArtsCommons) upkeep += 0.10;
-  if (fl.preventiveCareFree) upkeep += 0.14;
-  if (fl.supperHalls) upkeep += 0.07;
-  if (fl.civicFellows) upkeep += 0.08;
-  if (fl.botLibrary) upkeep += 0.06;
-  if (fl.muniFiber) upkeep += 0.04;
-  if (fl.openScienceLab) upkeep += 0.07;
-  if (fl.microfactoryCoop) upkeep += 0.04;
-  if (fl.districtHeatLoop) upkeep += 0.04;
-  if (fl.agrivoltaics) upkeep += 0.03;
-  if (fl.riverBarges) upkeep += 0.04;
-  if (fl.hardwareRefurb) upkeep += 0.03;
-  if (fl.youthGuilds) upkeep += 0.06;
-  if (fl.townFireBots) upkeep += 0.05;
-  if (fl.wetlandsRestored) upkeep += 0.04;
-  if (fl.streetCanopy) upkeep += 0.03;
-  if (fl.pharmacyCoop) upkeep += 0.07;
-  if (fl.humanTheater) upkeep += 0.06;
-  if (fl.careCoopWing) upkeep += 0.05;
-  if (fl.climateCluster) upkeep += 0.04;
-  if (fl.postLaborCharter) upkeep += 0.12;
-  if (fl.commonsCharter) upkeep += 0.10;
-  if (fl.parksAndSports) upkeep += 0.04;
-  if (fl.bathhouseCommons) upkeep += 0.05;
-  if (fl.childcareCommons) upkeep += 0.08;
-  if (fl.ridgeObservatory) upkeep += 0.03;
-  if (fl.sabbaticalCommons) upkeep += 0.09;
-  if (fl.centuryTrust) upkeep += 0.04;
-  if (fl.postalCommons) upkeep += 0.04;
-  if (fl.medicDroneCoop) upkeep += 0.04;
+  if (fl.dividendActive) {
+    addProgram(
+      'dividend',
+      fl.kidsTrust ? "Kids' trust dividend" : 'Resident dividend',
+      fl.kidsTrust ? 0.30 : 0.44,
+    );
+  }
+  if (fl.hybridClinic) addProgram('hybrid_clinic', 'Hybrid clinic', 0.13);
+  if (fl.makersGuild) addProgram('makers_guild', 'Makers guild', 0.10);
+  if (fl.civicHall) addProgram('civic_hall', 'Civic hall', 0.09);
+  if (fl.landTrust) addProgram('land_trust', 'Land trust', 0.09);
+  if (fl.coopMarket) addProgram('coop_market', 'Co-op market', 0.07);
+  if (fl.schoolLocalAi) addProgram('school_ai', 'School AI lab', 0.08);
+  if (fl.shuttleCoop) addProgram('shuttle_coop', 'Co-op shuttles', 0.09);
+  if (fl.elderCareCoop) addProgram('elder_care', 'Elder commons', 0.10);
+  if (fl.valleyAssistant) addProgram('library_ai', 'Library AI desks', 0.09);
+  if (fl.localNewsroom) addProgram('local_news', 'Local gazette', 0.05);
+  if (fl.civicArtsCommons) addProgram('arts_commons', 'Arts commons', 0.10);
+  if (fl.preventiveCareFree) addProgram('free_screening', 'Free screening', 0.14);
+  if (fl.supperHalls) addProgram('supper_halls', 'Supper halls', 0.07);
+  if (fl.civicFellows) addProgram('civic_fellows', 'Civic fellows', 0.08);
+  if (fl.botLibrary) addProgram('bot_library', 'Bot library', 0.06);
+  if (fl.muniFiber) addProgram('muni_fiber', 'Town fiber', 0.04);
+  if (fl.openScienceLab) addProgram('science_lab', 'Open science lab', 0.07);
+  if (fl.microfactoryCoop) addProgram('microfactory', 'Microfactory', 0.04);
+  if (fl.districtHeatLoop) addProgram('district_heat', 'District heat', 0.04);
+  if (fl.agrivoltaics) addProgram('agrivoltaics', 'Agrivoltaics', 0.03);
+  if (fl.riverBarges) addProgram('river_barges', 'River barges', 0.04);
+  if (fl.hardwareRefurb) addProgram('server_repair', 'Server repair', 0.03);
+  if (fl.youthGuilds) addProgram('youth_guilds', 'Youth guilds', 0.06);
+  if (fl.townFireBots) addProgram('fire_bots', 'Fire drones', 0.05);
+  if (fl.wetlandsRestored) addProgram('wetlands', 'Wetlands', 0.04);
+  if (fl.streetCanopy) addProgram('street_trees', 'Street trees', 0.03);
+  if (fl.pharmacyCoop) addProgram('pharmacy_coop', 'Pharmacy co-op', 0.07);
+  if (fl.humanTheater) addProgram('square_theater', 'Square theater', 0.06);
+  if (fl.careCoopWing) addProgram('care_wing', 'Care wing', 0.05);
+  if (fl.climateCluster) addProgram('climate_lab', 'Climate lab', 0.04);
+  if (fl.postLaborCharter) addProgram('civic_workweek', 'Civic workweek', 0.12);
+  if (fl.commonsCharter) addProgram('commons_charter', 'Commons charter', 0.10);
+  if (fl.parksAndSports) addProgram('parks_sports', 'Parks & sports', 0.04);
+  if (fl.bathhouseCommons) addProgram('bathhouse', 'River bathhouse', 0.05);
+  if (fl.childcareCommons) addProgram('childcare', 'Childcare commons', 0.08);
+  if (fl.ridgeObservatory) addProgram('observatory', 'Ridge observatory', 0.03);
+  if (fl.sabbaticalCommons) addProgram('sabbaticals', 'Sabbaticals', 0.09);
+  if (fl.centuryTrust) addProgram('century_trust', 'Century trust', 0.04);
+  if (fl.postalCommons) addProgram('postal_coop', 'Co-op post', 0.04);
+  if (fl.medicDroneCoop) addProgram('medic_drones', 'Medical drones', 0.04);
 
   // Environmental & remediation strain from polluting designs
-  if (fl.dcRiverCooling && !fl.farmWaterProtected) upkeep += 0.16;
-  if (fl.dcGasTurbines && !fl.dcSolarPowered) upkeep += 0.09;
-  if (fl.dieselEmergency) upkeep += 0.16;
-  if (fl.geothermalGasVault) upkeep += 0.08;
-  if (fl.hubEvapAnnex) upkeep += 0.06;
+  if (fl.dcRiverCooling && !fl.farmWaterProtected) addStrain('river_cooling', 'River cooling repair', 0.16);
+  if (fl.dcGasTurbines && !fl.dcSolarPowered) addStrain('gas_turbines', 'Gas turbine health', 0.09);
+  if (fl.dieselEmergency) addStrain('diesel_emergency', 'Diesel emergency', 0.16);
+  if (fl.geothermalGasVault) addStrain('ridge_gas_vault', 'Ridge gas vault', 0.08);
+  if (fl.hubEvapAnnex) addStrain('hub_evap', 'Evap hub water', 0.06);
 
   // Temporary spending freeze cuts municipal upkeep
   if (fl.austerityActive) {
@@ -169,6 +216,7 @@ export function computeCashflowBreakdown(state) {
       income += 0.28 - upkeep;
       upkeep = 0;
     }
+    addItem('austerity', 'Spending freeze', 0.28, 'strain');
   }
 
   // Municipal bond interest grows with debt depth
@@ -182,10 +230,17 @@ export function computeCashflowBreakdown(state) {
   const civic = civicCashflow(state);
   if (civic > 0) income += civic;
   else upkeep -= civic;
+  for (const cItem of civicCashflowItems(state)) {
+    items.push(cItem);
+  }
 
   const external = eventEffects(state).treasury || 0;
   if (external > 0) income += external;
   else upkeep -= external;
+  if (external) {
+    const ev = activeEvent(state);
+    addItem('external_event', eventProfile(ev)?.short || 'Outside event', external, 'external');
+  }
 
   const net = +(income - upkeep - interest).toFixed(2);
   return {
@@ -195,7 +250,60 @@ export function computeCashflowBreakdown(state) {
     upkeep: +upkeep.toFixed(2),
     interest: +interest.toFixed(2),
     net,
+    items,
   };
+}
+
+/**
+ * Returns up to `limit` top monthly cashflow drivers balanced across earners (+) and costs (-),
+ * prioritizing named decisions, locally owned assets, civic programs and Town Hall agreements.
+ */
+export function getCashflowDrivers(state, limit = 4) {
+  const cf = computeCashflowBreakdown(state);
+  const significant = cf.items.filter((it) => Math.abs(it.amount) >= 0.03);
+  const policy = significant.filter((it) => it.category !== 'base' && it.category !== 'external');
+  const base = significant.filter((it) => it.category === 'base');
+
+  const pos = policy.filter((it) => it.amount > 0).sort((a, b) => b.amount - a.amount);
+  const neg = policy.filter((it) => it.amount < 0).sort((a, b) => a.amount - b.amount);
+
+  const half = Math.ceil(limit / 2);
+  const picked = [];
+  const seen = new Set();
+  const take = (item) => {
+    if (!item || seen.has(item.id) || picked.length >= limit) return;
+    seen.add(item.id);
+    picked.push(item);
+  };
+
+  for (let i = 0; i < half && i < pos.length; i++) take(pos[i]);
+  for (let i = 0; i < Math.floor(limit / 2) && i < neg.length; i++) take(neg[i]);
+
+  // Fill any remaining slots with the largest remaining policy drivers
+  const remaining = policy
+    .filter((it) => !seen.has(it.id))
+    .sort((a, b) => Math.abs(b.amount) - Math.abs(a.amount));
+  for (const item of remaining) {
+    if (picked.length >= limit) break;
+    take(item);
+  }
+
+  // Early game (fewer than 2 decision drivers): show base local taxes / town services so Funds is never blank
+  if (picked.length < 2) {
+    for (const item of base.sort((a, b) => Math.abs(b.amount) - Math.abs(a.amount))) {
+      if (picked.length >= Math.min(limit, 2)) break;
+      take(item);
+    }
+  }
+
+  // Show earners first (largest -> smallest), then costs (largest -> smallest)
+  picked.sort((a, b) => {
+    if (a.amount > 0 && b.amount < 0) return -1;
+    if (a.amount < 0 && b.amount > 0) return 1;
+    return Math.abs(b.amount) - Math.abs(a.amount);
+  });
+
+  return picked.slice(0, limit);
 }
 
 /**

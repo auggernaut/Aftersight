@@ -10,6 +10,7 @@ import {
 import {
   METER_META,
   computeCashflowBreakdown,
+  getCashflowDrivers,
   getMeterFactors,
   getRecentMeterImpacts,
 } from '../sim/metrics.js';
@@ -23,11 +24,12 @@ const LEVEL_STROKE = {
 };
 
 export class MeterPanel {
-  constructor({ onClose, onUserClose } = {}) {
+  constructor({ onClose, onUserClose, onOpenTownHall } = {}) {
     this.host = document.getElementById('meterPanel');
     this.pulseStrip = document.getElementById('pulseStrip');
     this.onClose = onClose || (() => {});
     this.onUserClose = onUserClose || (() => {});
+    this.onOpenTownHall = onOpenTownHall || null;
     this.activeMetric = null;
     this.anchorEl = null;
 
@@ -143,8 +145,9 @@ export class MeterPanel {
         ? renderPopulationChart(history, state)
         : renderPercentChart(history, metricKey, level);
 
+    const isNarrow = window.innerWidth < 840;
     const movingHtml = isTreasury
-      ? renderCashflowSection(state)
+      ? renderCashflowSection(state, isNarrow, Boolean(this.onOpenTownHall))
       : renderFactorsSection(state, metricKey);
 
     const movingTitle = isTreasury
@@ -153,8 +156,7 @@ export class MeterPanel {
         ? 'What’s changing it'
         : 'What’s moving it';
 
-    const isNarrow = window.innerWidth < 840;
-    const recentLimit = isNarrow ? 3 : 4;
+    const recentLimit = isNarrow ? (isTreasury ? 2 : 3) : 4;
     const recentHtml = renderRecentSection(state, metricKey, recentLimit);
 
     this.host.dataset.metric = metricKey;
@@ -188,6 +190,15 @@ export class MeterPanel {
         e.stopPropagation();
         this.onUserClose();
         this.close();
+      });
+    }
+
+    const hallBtn = this.host.querySelector('.meter-hall-btn');
+    if (hallBtn && this.onOpenTownHall) {
+      hallBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const section = hallBtn.dataset.hallSection || 'Ledger';
+        this.onOpenTownHall(section);
       });
     }
   }
@@ -479,13 +490,61 @@ function renderFactorsSection(state, key) {
   return `<div class="factor-chips">${chips}</div>`;
 }
 
-function renderCashflowSection(state) {
+function formatDriverMoney(amount) {
+  const abs = Math.abs(amount);
+  const formatted = abs >= 1
+    ? `$${Number(abs.toFixed(2))}M`
+    : `$${Math.round(abs * 1000)}k`;
+  return `${amount > 0 ? '+' : '−'}${formatted}`;
+}
+
+function getFundsTownHallAction(state, cf) {
+  const c = state?.civic;
+  if (c?.defaulted) {
+    return { label: 'Debt default · Restructure in Town Hall', section: 'Recovery', tone: 'urgent' };
+  }
+  const exchangeItem = (cf.items || []).find((it) => it.id === 'civic_compute');
+  if (c?.compute === 'coop' && exchangeItem && exchangeItem.amount <= -0.05) {
+    return { label: 'AI exchange losing funds · Manage in Town Hall', section: 'Compute', tone: 'warn' };
+  }
+  const treasury = typeof state?.treasury === 'number' ? state.treasury : 12;
+  if (treasury < 0 || cf.net < -0.04) {
+    const section = (c?.hiring || c?.relief)
+      ? 'Policy'
+      : c?.reserveEnd
+        ? 'Reserves'
+        : (c?.compute || c?.contract)
+          ? 'Ledger'
+          : 'Compute';
+    return { label: 'Manage budget & contracts in Town Hall', section, tone: 'warn' };
+  }
+  if (c && (c.compute || c.contract || c.utility || c.hiring || c.relief || c.reserveEnd)) {
+    return { label: 'View holdings in Town Hall', section: 'Ledger', tone: 'calm' };
+  }
+  return null;
+}
+
+function renderCashflowSection(state, isNarrow = false, canOpenHall = false) {
   const cf = computeCashflowBreakdown(state);
   const netSign = cf.net > 0.04 ? 'pos' : cf.net < -0.04 ? 'neg' : 'flat';
   const incomeText = `+${cf.income.toFixed(1)}`;
   const upkeepText = cf.upkeep > 0.04 ? `−${cf.upkeep.toFixed(1)}` : '0.0';
   const interestText = cf.interest > 0.04 ? `−${cf.interest.toFixed(1)}` : '0.0';
   const netText = formatMonthlyNet(cf.net).replace('-', '−');
+  const hallAction = canOpenHall ? getFundsTownHallAction(state, cf) : null;
+  const driverLimit = isNarrow ? ((hallAction || (cf.civic && cf.external)) ? 2 : 3) : 4;
+  const drivers = getCashflowDrivers(state, driverLimit);
+  const driversHtml = drivers.length
+    ? `<div class="factor-chips cashflow-drivers" aria-label="Main monthly cashflow drivers">${drivers
+        .map((d) => {
+          const cls = d.amount > 0 ? 'pos' : 'neg';
+          return `<span class="factor-chip factor-${cls}" data-cashflow-driver="${escapeHtml(d.id)}">${escapeHtml(d.label)} <b>${escapeHtml(formatDriverMoney(d.amount))}</b></span>`;
+        })
+        .join('')}</div>`
+    : '';
+  const hallBtnHtml = hallAction
+    ? `<button class="meter-hall-btn" type="button" data-hall-section="${escapeHtml(hallAction.section)}" data-tone="${escapeHtml(hallAction.tone)}"><span>${escapeHtml(hallAction.label)}</span><span aria-hidden="true">→</span></button>`
+    : '';
 
   return `
     <div class="cashflow-rows">
@@ -514,6 +573,8 @@ function renderCashflowSection(state) {
         <span class="cf-val ${netSign}">${escapeHtml(netText)}</span>
       </div>
     </div>
+    ${driversHtml}
+    ${hallBtnHtml}
   `;
 }
 

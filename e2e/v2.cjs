@@ -2820,6 +2820,10 @@ async function run() {
         const band0 = Boolean(svg?.querySelector('[data-band="0"]'));
         const bandRects = svg ? svg.querySelectorAll('rect').length : 0;
         const cfRows = [...panel.querySelectorAll('[data-cashflow-row]')].map((el) => el.dataset.cashflowRow);
+        const cfDrivers = [...panel.querySelectorAll('[data-cashflow-driver]')].map((el) => ({
+          id: el.dataset.cashflowDriver,
+          text: el.textContent.trim(),
+        }));
         const factorTexts = [...panel.querySelectorAll('.factor-chip')].map((el) => el.textContent.trim());
         const recentCount = panel.querySelectorAll('.recent-item').length;
         const recentLabels = [...panel.querySelectorAll('.recent-label')].map((el) => el.textContent.trim());
@@ -2841,6 +2845,7 @@ async function run() {
           band0,
           bandRects,
           cfRows,
+          cfDrivers,
           factorTexts,
           recentCount,
           recentLabels,
@@ -2860,6 +2865,10 @@ async function run() {
         assert(
           ['income', 'upkeep', 'interest', 'net'].every((r) => info.cfRows.includes(r)),
           `Funds panel must show income/upkeep/interest/net rows, got ${JSON.stringify(info.cfRows)}`
+        );
+        assert(
+          info.cfDrivers.length >= 1 && info.cfDrivers.every((d) => /\$/.test(d.text)),
+          `Funds panel must show itemized cashflow driver chips with $ amounts, got ${JSON.stringify(info.cfDrivers)}`
         );
         assert.strictEqual(info.cf.net, info.monthlyNet, `Breakdown net (${info.cf.net}) must equal state.monthlyNet (${info.monthlyNet})`);
         assert(info.recentCount >= 1 && info.recentDeltas.some((d) => d.includes('$')), `Funds recent choices should show a $ delta, got ${JSON.stringify(info.recentDeltas)}`);
@@ -2887,6 +2896,29 @@ async function run() {
       await page.locator('#meterPanel .meter-close').click();
       await page.waitForSelector('#meterPanel', { state: 'hidden', timeout: 2000 });
     }
+
+    // Funds panel Town Hall bridge: during deficit, jumping from Funds closes panel and opens Town Hall
+    const fundsHallCheck = await page.evaluate(() => {
+      const s = window.__AS.engine.state;
+      const prevTreasury = s.treasury;
+      s.treasury = -4;
+      window.__AS.openMeter('treasury');
+      const btn = document.querySelector('#meterPanel .meter-hall-btn');
+      const result = {
+        hasBtn: Boolean(btn),
+        section: btn?.dataset.hallSection || null,
+        label: btn?.textContent?.trim() || '',
+      };
+      if (btn) btn.click();
+      const hallOpen = Boolean(document.getElementById('hallPanel')?.open);
+      const meterClosed = !window.__AS.meterPanel.isOpen();
+      window.__AS.hall.close();
+      s.treasury = prevTreasury;
+      window.__AS.hud.update(s, window.__AS.engine.speed);
+      return { ...result, hallOpen, meterClosed };
+    });
+    assert(fundsHallCheck.hasBtn, `Expected Town Hall link inside Funds panel during deficit, got ${JSON.stringify(fundsHallCheck)}`);
+    assert(fundsHallCheck.hallOpen && fundsHallCheck.meterClosed, `Clicking Funds Town Hall button must close Funds and open Town Hall, got ${JSON.stringify(fundsHallCheck)}`);
 
     // Pause while meter panel is open; resumes after closing
     await page.locator('#pulseStrip .pulse-item[data-metric="energyWater"]').click();
@@ -4517,6 +4549,7 @@ async function run() {
         const band0 = Boolean(svg?.querySelector('[data-band="0"]'));
         const bandRects = svg ? svg.querySelectorAll('rect').length : 0;
         const cfRows = [...panel.querySelectorAll('[data-cashflow-row]')].map((el) => el.dataset.cashflowRow);
+        const cfDrivers = [...panel.querySelectorAll('[data-cashflow-driver]')].map((el) => el.textContent.trim());
         return {
           metric: panel.dataset.metric,
           level: panel.dataset.level,
@@ -4535,6 +4568,7 @@ async function run() {
           band0,
           bandRects,
           cfRows,
+          cfDrivers,
           cf: window.__AS.cashflow(),
           monthlyNet: window.__AS.engine.state.monthlyNet,
         };
@@ -4548,6 +4582,7 @@ async function run() {
       if (m.kind === 'treasury') {
         assert(mInfo.band0, 'Mobile Funds chart must include $0 dashed line');
         assert(['income', 'upkeep', 'interest', 'net'].every((r) => mInfo.cfRows.includes(r)), 'Mobile Funds panel must show income/upkeep/interest/net rows');
+        assert(mInfo.cfDrivers.length >= 1 && mInfo.cfDrivers.every((t) => /\$/.test(t)), `Mobile Funds panel must show itemized driver chips, got ${JSON.stringify(mInfo.cfDrivers)}`);
         assert.strictEqual(mInfo.cf.net, mInfo.monthlyNet, 'Mobile Funds breakdown net must equal state.monthlyNet');
         await saveShot(mPage, 'v2-mobile-meter-funds.png');
         console.log('Saved mobile Funds meter shot:', path.join(OUT_DIR, 'v2-mobile-meter-funds.png'));

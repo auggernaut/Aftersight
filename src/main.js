@@ -14,7 +14,7 @@ import { StreetViewController } from './ui/streetView.js';
 import { PinLayer } from './ui/pinLayer.js';
 import { ResidentPinLayer } from './ui/residentPinLayer.js';
 import { computeVitality, formatMonth } from './sim/state.js';
-import { computeCashflowBreakdown, getMeterFactors } from './sim/metrics.js';
+import { computeCashflowBreakdown, getCashflowDrivers, getMeterFactors } from './sim/metrics.js';
 import { auditRoads, evolveTown, isRoadTile } from './sim/town.js';
 import { getAmbientSummary, syncAgentCounts, syncResidentWalkers } from './sim/agents.js';
 import { getResidentAtTile, getResidentById } from './sim/residents.js';
@@ -134,6 +134,10 @@ meterPanel = new MeterPanel({
   },
   onUserClose: () => {
     soundManager.playSfx('sfx-ui-tap', { volume: 0.55 });
+  },
+  onOpenTownHall: (section) => {
+    meterPanel.close();
+    hall?.open('actions', section);
   },
 });
 
@@ -736,6 +740,7 @@ window.__AS = {
   openMeter: (key) => toggleMeterPanel(key),
   closeMeter: () => meterPanel.close(),
   cashflow: () => computeCashflowBreakdown(engine.state),
+  cashflowDrivers: (limit) => getCashflowDrivers(engine.state, limit),
   meterFactors: (key) => getMeterFactors(engine.state, key),
   spawnPin: (cardId) => engine.spawnCardPin(cardId),
   activeCard: () => engine.getActiveCard(),
