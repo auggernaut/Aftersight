@@ -4,7 +4,7 @@ import { GameEngine } from '../src/sim/engine.js';
 import {
   advanceCivic, availableActions, civicCashflow, describeCivic, enactAction, ensureCivic, settleCivic,
 } from '../src/sim/civic.js';
-import { computeCashflowBreakdown } from '../src/sim/metrics.js';
+import { computeCashflowBreakdown, getCashflowDrivers } from '../src/sim/metrics.js';
 import { describeEvent } from '../src/sim/outlook.js';
 import { BORROWING_LIMIT, createInitialState, makeMeterPoint } from '../src/sim/state.js';
 
@@ -270,4 +270,41 @@ test('hiring and relief are independent, reversible and affect only elapsed mont
   assert(enactAction(s, 'openHiring'));
   assert(enactAction(s, 'endRelief'));
   assert.equal(civicCashflow(s), 0);
+});
+
+test('cashflow drivers expose locally owned earners, civic costs and Town Hall items without double-counting', () => {
+  const fresh = createInitialState();
+  const baseDrivers = getCashflowDrivers(fresh, 4);
+  assert(baseDrivers.some(d => d.id === 'tax_base' && d.amount > 0));
+  assert(baseDrivers.some(d => d.id === 'base_upkeep' && d.amount < 0));
+
+  const thriving = createInitialState();
+  Object.assign(thriving.flags, {
+    dcApproved: true,
+    bigEquity: true,
+    equityRevenueActive: true,
+    coopComputeMature: true,
+    solarCoopMature: true,
+    dividendActive: true,
+    hybridClinic: true,
+  });
+  const drivers = getCashflowDrivers(thriving, 4);
+  assert.equal(drivers.length, 4);
+  assert.equal(drivers[0].id, 'campus_equity');
+  assert.equal(drivers[0].amount, 0.5);
+  assert(drivers.some(d => d.id === 'coop_compute' && d.amount === 0.18));
+  assert(drivers.some(d => d.id === 'dividend' && d.amount === -0.44));
+  assert(drivers.some(d => d.id === 'hybrid_clinic' && d.amount === -0.13));
+
+  // Renegotiating the campus contract at Town Hall replaces the base campus driver without double-counting
+  assert(enactAction(thriving, 'fixedRent'));
+  const afterContract = computeCashflowBreakdown(thriving);
+  assert(!afterContract.items.some(it => it.id === 'campus_equity'));
+  assert(afterContract.items.some(it => it.id === 'civic_contract' && it.label === 'Campus fixed rent' && it.amount > 0));
+
+  // Buying the AI co-op exchange surfaces as an itemized Town Hall cashflow driver
+  const coop = createInitialState();
+  assert(enactAction(coop, 'buyCoop'));
+  const coopDrivers = getCashflowDrivers(coop, 4);
+  assert(coopDrivers.some(d => d.id === 'civic_compute' && d.label === 'AI co-op exchange'));
 });

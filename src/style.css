@@ -1642,6 +1642,53 @@ body {
   color: var(--ink-soft);
 }
 
+.cashflow-drivers {
+  margin-top: 6px;
+}
+
+.meter-hall-btn {
+  margin-top: 6px;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(18, 62, 68, 0.16);
+  background: rgba(20, 86, 78, 0.08);
+  color: #12584c;
+  font: 700 11.5px/1.25 'DM Sans', system-ui, sans-serif;
+  cursor: pointer;
+  text-align: left;
+  transition: background 0.14s ease, border-color 0.14s ease;
+}
+
+.meter-hall-btn:hover {
+  background: rgba(20, 86, 78, 0.14);
+  border-color: rgba(18, 62, 68, 0.28);
+}
+
+.meter-hall-btn[data-tone='warn'] {
+  background: rgba(201, 138, 16, 0.13);
+  border-color: rgba(180, 118, 10, 0.28);
+  color: #7d4e08;
+}
+
+.meter-hall-btn[data-tone='warn']:hover {
+  background: rgba(201, 138, 16, 0.21);
+}
+
+.meter-hall-btn[data-tone='urgent'] {
+  background: rgba(214, 69, 58, 0.13);
+  border-color: rgba(196, 52, 42, 0.34);
+  color: #98261e;
+}
+
+.meter-hall-btn[data-tone='urgent']:hover {
+  background: rgba(214, 69, 58, 0.2);
+}
+
 .recent-list {
   list-style: none;
   margin: 0;
@@ -2225,10 +2272,10 @@ body {
   .meter-card {
     border-radius: 18px 18px 0 0;
     border-bottom: 0;
-    padding: 11px 14px max(12px, env(safe-area-inset-bottom));
-    max-height: 60dvh;
+    padding: 10px 14px max(10px, env(safe-area-inset-bottom));
+    max-height: 66dvh;
     overflow-y: auto;
-    gap: 7px;
+    gap: 5px;
   }
 
   .meter-name {
@@ -2241,17 +2288,31 @@ body {
 
   .meter-def {
     font-size: 11.5px;
-    line-height: 1.3;
+    line-height: 1.28;
   }
 
   .meter-chart-svg {
     height: auto;
-    max-height: 86px;
+    max-height: 68px;
   }
 
   .factor-chip {
+    font-size: 10.5px;
+    padding: 2px 6.5px;
+  }
+
+  .cashflow-rows {
+    gap: 2px;
+  }
+
+  .cashflow-drivers {
+    margin-top: 4px;
+  }
+
+  .meter-hall-btn {
+    margin-top: 4px;
+    padding: 5px 9px;
     font-size: 11px;
-    padding: 2.5px 7px;
   }
 
   .cashflow-rows,

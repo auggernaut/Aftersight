@@ -87,6 +87,63 @@ export function civicCashflow(s) {
   return round(Object.values(accounts(s, s.civic, marketIndex(s))).reduce((a, b) => a + b, 0));
 }
 
+export function civicCashflowItems(s) {
+  if (!s?.civic) return [];
+  const c = s.civic;
+  const index = marketIndex(s);
+  const rows = accounts(s, c, index);
+  const items = [];
+  if (rows.compute) {
+    items.push({
+      id: 'civic_compute',
+      label: c.compute === 'coop' ? 'AI co-op exchange' : 'Cedar Cloud lease',
+      amount: rows.compute,
+      category: 'civic',
+      hallSection: 'Compute',
+    });
+  }
+  if (c.contract) {
+    const actual = campus(s, c.contract, index);
+    if (actual) {
+      items.push({
+        id: 'civic_contract',
+        label: c.contract === 'fixed' ? 'Campus fixed rent' : 'Campus sales share',
+        amount: actual,
+        category: 'civic',
+        hallSection: 'Contracts',
+      });
+    }
+  }
+  if (rows.hiring) {
+    items.push({
+      id: 'civic_hiring',
+      label: 'Local hiring',
+      amount: rows.hiring,
+      category: 'civic',
+      hallSection: 'Policy',
+    });
+  }
+  if (rows.relief) {
+    items.push({
+      id: 'civic_relief',
+      label: 'Household rebates',
+      amount: rows.relief,
+      category: 'civic',
+      hallSection: 'Policy',
+    });
+  }
+  if (rows.oversight) {
+    items.push({
+      id: 'civic_oversight',
+      label: 'County oversight',
+      amount: rows.oversight,
+      category: 'civic',
+      hallSection: 'Ledger',
+    });
+  }
+  return items;
+}
+
 function actions(s) {
   const c = s.civic || initialCivic();
   const index = marketIndex(s);
