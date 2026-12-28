@@ -46,6 +46,7 @@ const SAVE_KEY = 'aftersight_v2_save';
 const BASE_MONTH_SECONDS = 4.2;
 export const MAX_ACTIVE_PINS = 3;
 export const PIN_LIFETIME_MONTHS = 4;
+export const RESIDENT_NEWS_TTL_MONTHS = 4;
 
 export class GameEngine {
   constructor({
@@ -81,7 +82,7 @@ export class GameEngine {
     this.streetViewOpen = false;
     this.outlookOpen = false;
     this.hallOpen = false;
-    this.residentNews = new Set();
+    this.residentNews = new Map(); // residentId -> month news arrived
 
     this.state = createInitialState();
     this.town = createTown(this.state.seed);
@@ -102,18 +103,35 @@ export class GameEngine {
   }
 
   _notifyResidentNewsChange() {
-    this.onResidentNewsChange([...this.residentNews], this.state?.residents || []);
+    this.onResidentNewsChange([...this.residentNews.keys()], this.state?.residents || []);
+  }
+
+  _expireStaleResidentNews() {
+    if (this.residentNews.size === 0) return;
+    const month = this.state?.month ?? 0;
+    let changed = false;
+    for (const [id, bornMonth] of this.residentNews.entries()) {
+      if (month - bornMonth >= RESIDENT_NEWS_TTL_MONTHS) {
+        this.residentNews.delete(id);
+        changed = true;
+      }
+    }
+    if (changed) {
+      this._notifyResidentNewsChange();
+    }
   }
 
   _handleResidentEvents(events) {
     if (!Array.isArray(events) || events.length === 0) return;
+    const month = this.state?.month ?? 0;
     let changed = false;
     for (const ev of events) {
       if (!ev?.residentId) continue;
       if (ev.status === 'left') {
         if (this.residentNews.delete(ev.residentId)) changed = true;
       } else {
-        this.residentNews.add(ev.residentId);
+        this.residentNews.delete(ev.residentId);
+        this.residentNews.set(ev.residentId, month);
         changed = true;
       }
     }
@@ -382,7 +400,8 @@ export class GameEngine {
 
   markResidentNews(residentId) {
     if (!residentId) return;
-    this.residentNews.add(residentId);
+    this.residentNews.delete(residentId);
+    this.residentNews.set(residentId, this.state?.month ?? 0);
     this._notifyResidentNewsChange();
   }
 
@@ -402,7 +421,7 @@ export class GameEngine {
   }
 
   getResidentNewsIds() {
-    return [...this.residentNews];
+    return [...this.residentNews.keys()];
   }
 
   triggerResidentEvent(residentId = 'dale', { text, situation, status, job } = {}) {
@@ -800,6 +819,7 @@ export class GameEngine {
     const driftResidentEvents = stepResidents(s, this.town);
     this._handleResidentEvents(driftResidentEvents);
     this._handleResidentEvents(advancePerception(s));
+    this._expireStaleResidentNews();
 
     // 4. Recompute living town lots, expansion roads & agent network
     const { changedSpots } = evolveTown(this.town, s);

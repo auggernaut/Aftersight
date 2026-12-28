@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { GameEngine } from '../src/sim/engine.js';
+import { GameEngine, RESIDENT_NEWS_TTL_MONTHS } from '../src/sim/engine.js';
 import { createInitialState } from '../src/sim/state.js';
 import { initResidents } from '../src/sim/residents.js';
 import {
@@ -213,4 +213,26 @@ test('Dale and Jaylen give distinct voices during an AI breakthrough', () => {
     assert.ok(dale.reason && jaylen.reason);
     assert.notEqual(dale.reason, jaylen.reason);
   }
+});
+
+test('unread resident story pins expire after four months without erasing resident history', () => {
+  const game = new GameEngine();
+  game.save = () => {};
+  game.newGame(202603);
+  game.triggerResidentEvent('dale', { text: 'Dale hauled solar inverters up the ridge.' });
+  game.triggerResidentEvent('rosa', { text: 'Rosa opened a Saturday clinic hour.' });
+  assert.equal(game.hasResidentNews('dale'), true);
+  assert.equal(game.hasResidentNews('rosa'), true);
+
+  for (let i = 0; i < RESIDENT_NEWS_TTL_MONTHS - 1; i++) game.advanceOneMonth();
+  assert.equal(game.hasResidentNews('dale'), true, 'Unread pin stays active inside freshness window');
+  assert.equal(game.hasResidentNews('rosa'), true, 'Unread pin stays active inside freshness window');
+
+  // Refresh Rosa right before expiry so her window extends while Dale ages out
+  game.triggerResidentEvent('rosa', { text: 'Rosa trained two apprentices at the clinic.' });
+  game.advanceOneMonth();
+  assert.equal(game.hasResidentNews('dale'), false, 'Stale unread resident pin expires after TTL');
+  assert.equal(game.hasResidentNews('rosa'), true, 'Refreshed resident event resets TTL window');
+  const dale = game.state.residents.find(r => r.id === 'dale');
+  assert.ok(dale.history.some(h => h.text.includes('solar inverters')), 'Expired pin keeps resident story history');
 });
