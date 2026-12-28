@@ -2582,6 +2582,7 @@ body {
     bottom: max(6vh, env(safe-area-inset-bottom));
     transform: none;
     width: min(470px, 42vw);
+    max-height: min(56dvh, 430px);
     padding: 17px 21px 18px;
     gap: 9px;
   }

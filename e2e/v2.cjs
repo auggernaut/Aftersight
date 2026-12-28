@@ -2377,15 +2377,21 @@ async function run() {
       return s.open && !s.transitioning && s.kind === 'resident' && s.id === 'dale';
     }, null, { timeout: 3000 });
     const afterPinTap = await page.evaluate(() => {
+      const infoEl = document.getElementById('streetInfo');
       const newestEl = document.querySelector('#streetInfo .resident-event.is-newest');
       const badgeEl = document.querySelector('#streetInfo .resident-just-happened');
       const pinLayerStyle = getComputedStyle(document.getElementById('residentPinLayer'));
+      const infoRect = infoEl ? infoEl.getBoundingClientRect() : null;
+      const newestRect = newestEl ? newestEl.getBoundingClientRect() : null;
       return {
         daleNews: window.__AS.hasResidentNews('dale'),
         dalePinCount: document.querySelectorAll('#residentPinLayer .resident-pin[data-resident-id="dale"]').length,
         rosaNews: window.__AS.hasResidentNews('rosa'),
         pinLayerOpacity: parseFloat(pinLayerStyle.opacity),
         hasNewest: Boolean(newestEl),
+        newestVisibleInCard: Boolean(
+          infoRect && newestRect && newestRect.top >= infoRect.top - 1 && newestRect.bottom <= infoRect.bottom + 1,
+        ),
         newestText: newestEl?.textContent?.trim() || '',
         badgeText: badgeEl?.textContent?.trim() || '',
       };
@@ -2395,6 +2401,7 @@ async function run() {
     assert.strictEqual(afterPinTap.rosaNews, true, 'Other resident unread news (Rosa) must stay unread');
     assert(afterPinTap.pinLayerOpacity < 0.1, `Resident pins must hide while in street view, opacity=${afterPinTap.pinLayerOpacity}`);
     assert(afterPinTap.hasNewest, 'Resident street card must highlight the newest event at top');
+    assert.strictEqual(afterPinTap.newestVisibleInCard, true, 'Desktop resident street card must show the "Just happened" story without clipping');
     assert.strictEqual(afterPinTap.badgeText, 'Just happened', `Newest event badge must read "Just happened", got "${afterPinTap.badgeText}"`);
     assert(afterPinTap.newestText.includes('fresh freight shift'), `Newest event should show Dale's event, got "${afterPinTap.newestText}"`);
 
@@ -2419,6 +2426,23 @@ async function run() {
     assert(afterZoomOut.pinLayerOpacity > 0.9, 'Resident pin layer must be visible again after zooming out');
     assert.strictEqual(afterZoomOut.rosaPinVisible, true, 'Unread resident story pin (Rosa) must reappear after zooming out');
     assert.strictEqual(afterZoomOut.dalePinVisible, false, 'Read resident story pin (Dale) must stay cleared');
+
+    // Unread resident story pin ages off the map after 4 months while keeping resident history intact
+    await page.evaluate(() => {
+      window.__AS.fastForward(4);
+    });
+    await page.waitForTimeout(80);
+    const afterNewsExpire = await page.evaluate(() => {
+      const rosa = window.__AS.residents().find((r) => r.id === 'rosa');
+      return {
+        rosaNews: window.__AS.hasResidentNews('rosa'),
+        rosaPinVisible: window.__AS.residentPins().some((p) => p.id === 'rosa'),
+        rosaHistoryHasClinic: Boolean(rosa?.history?.some((h) => h.text.includes('Saturday walk-in clinic'))),
+      };
+    });
+    assert.strictEqual(afterNewsExpire.rosaNews, false, 'Unread resident story pin (Rosa) must expire after 4 months');
+    assert.strictEqual(afterNewsExpire.rosaPinVisible, false, 'Expired resident story pin must leave the map');
+    assert.strictEqual(afterNewsExpire.rosaHistoryHasClinic, true, 'Expiring a resident pin must preserve their story history');
 
     // Tapping a departed resident's home tile opens their street view with Left town status (no walker)
     const leftCheck = await page.evaluate(() => {
@@ -4246,14 +4270,24 @@ async function run() {
       const s = window.__AS.streetState();
       return s.open && !s.transitioning && s.kind === 'resident' && s.id === 'dale';
     }, null, { timeout: 3000 });
-    const mResStreetCheck = await mPage.evaluate(() => ({
-      daleNews: window.__AS.hasResidentNews('dale'),
-      badge: document.querySelector('#streetInfo .resident-just-happened')?.textContent?.trim() || '',
-      newestText: document.querySelector('#streetInfo .resident-event.is-newest')?.textContent?.trim() || '',
-      pinLayerOpacity: parseFloat(getComputedStyle(document.getElementById('residentPinLayer')).opacity),
-    }));
+    const mResStreetCheck = await mPage.evaluate(() => {
+      const infoEl = document.getElementById('streetInfo');
+      const newestEl = document.querySelector('#streetInfo .resident-event.is-newest');
+      const infoRect = infoEl ? infoEl.getBoundingClientRect() : null;
+      const newestRect = newestEl ? newestEl.getBoundingClientRect() : null;
+      return {
+        daleNews: window.__AS.hasResidentNews('dale'),
+        badge: document.querySelector('#streetInfo .resident-just-happened')?.textContent?.trim() || '',
+        newestText: newestEl?.textContent?.trim() || '',
+        newestVisibleInCard: Boolean(
+          infoRect && newestRect && newestRect.top >= infoRect.top - 1 && newestRect.bottom <= infoRect.bottom + 1,
+        ),
+        pinLayerOpacity: parseFloat(getComputedStyle(document.getElementById('residentPinLayer')).opacity),
+      };
+    });
     assert.strictEqual(mResStreetCheck.daleNews, false, 'Phone tap on resident story pin must mark news read');
     assert.strictEqual(mResStreetCheck.badge, 'Just happened', 'Phone resident card must highlight newest event with "Just happened"');
+    assert.strictEqual(mResStreetCheck.newestVisibleInCard, true, 'Phone resident street card must show the "Just happened" story without scrolling');
     assert(mResStreetCheck.newestText.includes('dawn delivery shift'), `Phone newest event text mismatch: "${mResStreetCheck.newestText}"`);
     assert(mResStreetCheck.pinLayerOpacity < 0.1, 'Phone resident pin layer must hide in street view');
 

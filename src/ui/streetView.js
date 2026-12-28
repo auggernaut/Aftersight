@@ -438,6 +438,15 @@ export class StreetViewController {
       const latest = history.at(-1)?.text;
       const situation = resident.situation || (resident.neighbor ? line : null);
       const covered = situation && (latest === situation || latest === `${resident.name}: ${situation}`);
+      const opinionHtml = opinion ? `<aside class="street-opinion" aria-label="View of Town Hall">
+          <div><strong>Support for Town Hall · ${opinion.support}/100</strong></div>
+          <q>${escapeHtml(opinion.reason)}</q>
+          ${opinion.memory ? `<small>${escapeHtml(opinion.memory)}</small>` : ''}
+        </aside>` : '';
+      const historyHtml = history.length ? `<div class="resident-section">
+          <div class="resident-section-title">Recent story</div>
+          ${renderResidentHistoryHtml(resident, { highlightNewest: Boolean(cfg.highlightNewest) })}
+        </div>` : '';
       this.infoEl.className = 'street-info street-info-resident';
       this.infoEl.dataset.status = showStatus ? meta.tone : 'neighbor';
       this.infoEl.dataset.hasNewest = cfg.highlightNewest ? 'true' : 'false';
@@ -452,15 +461,7 @@ export class StreetViewController {
         </div>
         ${situation && !covered ? `<p class="resident-situation">${escapeHtml(situation)}${/[.!?]$/.test(situation) ? '' : '.'}</p>` : ''}
         ${line && line !== situation ? `<p class="resident-activity"><span>Now</span> ${escapeHtml(line)}</p>` : ''}
-        ${opinion ? `<aside class="street-opinion" aria-label="View of Town Hall">
-          <div><strong>Support for Town Hall · ${opinion.support}/100</strong></div>
-          <q>${escapeHtml(opinion.reason)}</q>
-          ${opinion.memory ? `<small>${escapeHtml(opinion.memory)}</small>` : ''}
-        </aside>` : ''}
-        ${history.length ? `<div class="resident-section">
-          <div class="resident-section-title">Recent story</div>
-          ${renderResidentHistoryHtml(resident, { highlightNewest: Boolean(cfg.highlightNewest) })}
-        </div>` : ''}
+        ${cfg.highlightNewest ? `${historyHtml}${opinionHtml}` : `${opinionHtml}${historyHtml}`}
       `;
       this.infoEl.querySelector('.street-dismiss').addEventListener('click', () => this.clearFocus());
       if (cfg.walker) this.mapRenderer.speechStart = this.mapRenderer.clock;
