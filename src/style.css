@@ -563,13 +563,24 @@ body {
 }
 
 .stage-badge {
+  appearance: none;
+  border: 1px solid transparent;
   font-size: 11px;
   font-weight: 600;
-  padding: 3px 8px;
+  line-height: 1.2;
+  padding: 2.5px 8px;
   border-radius: 999px;
   background: rgba(37, 135, 104, 0.12);
   color: #1f6b53;
   white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.stage-badge:hover,
+.stage-badge.active {
+  border-color: rgba(31, 107, 83, 0.34);
+  background: rgba(37, 135, 104, 0.2);
 }
 
 .stage-badge[data-tier='2'] {
@@ -580,6 +591,12 @@ body {
 .stage-badge[data-tier='3'] {
   background: rgba(207, 138, 41, 0.22);
   color: #7c4d0c;
+}
+
+.stage-badge[data-slipping='true'] {
+  background: rgba(201, 78, 63, 0.13);
+  border-color: rgba(201, 78, 63, 0.5);
+  color: #9b2d21;
 }
 
 .date-label {
@@ -1740,6 +1757,94 @@ body {
   color: var(--ink-soft);
 }
 
+.milestone-box {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 7px 9px;
+  border-radius: 10px;
+  background: rgba(37, 135, 104, 0.08);
+  border: 1px solid rgba(37, 135, 104, 0.18);
+}
+
+.milestone-box[data-slipping='true'] {
+  background: rgba(201, 78, 63, 0.08);
+  border-color: rgba(201, 78, 63, 0.28);
+}
+
+.milestone-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11.5px;
+  line-height: 1.2;
+}
+
+.milestone-title-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+.milestone-current {
+  font-weight: 750;
+  color: var(--ink);
+}
+
+.milestone-slip-pill {
+  font-size: 9.5px;
+  font-weight: 750;
+  padding: 1px 5.5px;
+  border-radius: 999px;
+  background: rgba(201, 78, 63, 0.16);
+  color: #a62c24;
+  white-space: nowrap;
+}
+
+.milestone-next {
+  font-weight: 600;
+  color: var(--ink-soft);
+  white-space: nowrap;
+}
+
+.milestone-earned {
+  font-weight: 700;
+  color: #166a4e;
+  white-space: nowrap;
+}
+
+.milestone-slip {
+  font-weight: 700;
+  color: #a62c24;
+  white-space: nowrap;
+}
+
+.milestone-checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.milestone-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: rgba(18, 62, 68, 0.07);
+  color: var(--ink-soft);
+  line-height: 1.2;
+}
+
+.milestone-check.met {
+  background: rgba(31, 157, 115, 0.15);
+  color: #15694d;
+}
+
 /* Resident details card (desktop popover near walker, mobile bottom sheet) */
 .resident-panel {
   position: fixed;
@@ -2294,6 +2399,20 @@ body {
   .meter-chart-svg {
     height: auto;
     max-height: 68px;
+  }
+
+  .milestone-box {
+    padding: 5px 8px;
+    gap: 4px;
+  }
+
+  .milestone-row {
+    font-size: 11px;
+  }
+
+  .milestone-check {
+    font-size: 10px;
+    padding: 1.5px 5.5px;
   }
 
   .factor-chip {

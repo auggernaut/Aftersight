@@ -12,6 +12,7 @@ import {
   computeCashflowBreakdown,
   getCashflowDrivers,
   getMeterFactors,
+  getMilestoneStatus,
   getRecentMeterImpacts,
 } from '../sim/metrics.js';
 
@@ -42,7 +43,7 @@ export class MeterPanel {
     document.addEventListener('click', (e) => {
       if (!this.isOpen()) return;
       if (this.host.contains(e.target)) return;
-      if (e.target.closest && e.target.closest('.pulse-item')) return;
+      if (e.target.closest && e.target.closest('.pulse-item, .stage-badge')) return;
       this.close();
     });
   }
@@ -146,9 +147,12 @@ export class MeterPanel {
         : renderPercentChart(history, metricKey, level);
 
     const isNarrow = window.innerWidth < 840;
+    const factorLimit = isNarrow && isPopulation ? 3 : 4;
     const movingHtml = isTreasury
       ? renderCashflowSection(state, isNarrow, Boolean(this.onOpenTownHall))
-      : renderFactorsSection(state, metricKey);
+      : renderFactorsSection(state, metricKey, factorLimit);
+
+    const milestoneHtml = isPopulation ? renderMilestoneSection(state) : '';
 
     const movingTitle = isTreasury
       ? 'Monthly cashflow'
@@ -156,7 +160,7 @@ export class MeterPanel {
         ? 'What’s changing it'
         : 'What’s moving it';
 
-    const recentLimit = isNarrow ? (isTreasury ? 2 : 3) : 4;
+    const recentLimit = isNarrow ? (isTreasury || isPopulation ? 2 : 3) : 4;
     const recentHtml = renderRecentSection(state, metricKey, recentLimit);
 
     this.host.dataset.metric = metricKey;
@@ -173,6 +177,7 @@ export class MeterPanel {
         </div>
         <p class="meter-def">${escapeHtml(meta.definition)}</p>
         <div class="meter-chart-wrap">${chartHtml}</div>
+        ${milestoneHtml}
         <div class="meter-section">
           <div class="meter-section-title">${movingTitle}</div>
           ${movingHtml}
@@ -475,8 +480,37 @@ function renderPopulationChart(history, state) {
   `;
 }
 
-function renderFactorsSection(state, key) {
-  const factors = getMeterFactors(state, key, 4);
+function renderMilestoneSection(state) {
+  const ms = getMilestoneStatus(state);
+  const slipBadge = ms.slipping && ms.next
+    ? '<span class="milestone-slip-pill">Slipping</span>'
+    : '';
+  const statusTag = ms.next
+    ? `<span class="milestone-next">Next: ${escapeHtml(ms.next.name)}</span>`
+    : ms.slipping
+      ? '<span class="milestone-slip">Slipping · badge stays</span>'
+      : '<span class="milestone-earned">Top milestone earned</span>';
+  const checksHtml = ms.checks.length
+    ? `<div class="milestone-checks">${ms.checks
+        .map(
+          (c) =>
+            `<span class="milestone-check${c.met ? ' met' : ''}" data-milestone-check="${escapeHtml(c.key)}">${c.met ? '✓' : '○'} ${escapeHtml(c.label)}</span>`,
+        )
+        .join('')}</div>`
+    : '';
+  return `
+    <div class="milestone-box" data-milestone-tier="${ms.current.id}" data-slipping="${ms.slipping ? 'true' : 'false'}">
+      <div class="milestone-row">
+        <span class="milestone-title-wrap"><span class="milestone-current">${escapeHtml(ms.current.name)}</span>${slipBadge}</span>
+        ${statusTag}
+      </div>
+      ${checksHtml}
+    </div>
+  `;
+}
+
+function renderFactorsSection(state, key, limit = 4) {
+  const factors = getMeterFactors(state, key, limit);
   if (factors.length === 0) {
     return '<p class="meter-empty">Holding steady.</p>';
   }

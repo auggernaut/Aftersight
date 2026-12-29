@@ -2921,6 +2921,37 @@ async function run() {
       await page.waitForSelector('#meterPanel', { state: 'hidden', timeout: 2000 });
     }
 
+    // Stage badge opens Population panel with milestone requirements & slipping cue when an earned town slips
+    const stageBadgeCheck = await page.evaluate(() => {
+      const s = window.__AS.engine.state;
+      const prevMilestone = s.highestMilestone;
+      const prevEnv = s.forces.energyWater;
+      const prevTreasury = s.treasury;
+      s.highestMilestone = 2;
+      s.forces.energyWater = 32;
+      s.treasury = -14;
+      window.__AS.hud.update(s, window.__AS.engine.speed);
+      const badge = document.getElementById('stageBadge');
+      const badgeSlipping = badge?.dataset.slipping === 'true';
+      badge.click();
+      const panel = document.getElementById('meterPanel');
+      const metric = panel?.dataset.metric || '';
+      const msBox = panel?.querySelector('.milestone-box');
+      const msSlipping = msBox?.dataset.slipping === 'true';
+      const checkKeys = [...(panel?.querySelectorAll('[data-milestone-check]') || [])].map((el) => el.dataset.milestoneCheck);
+      const factorLabels = [...(panel?.querySelectorAll('.factor-chip') || [])].map((el) => el.textContent.trim());
+      window.__AS.closeMeter();
+      s.highestMilestone = prevMilestone;
+      s.forces.energyWater = prevEnv;
+      s.treasury = prevTreasury;
+      window.__AS.hud.update(s, window.__AS.engine.speed);
+      return { badgeSlipping, metric, msSlipping, checkKeys, factorLabels };
+    });
+    assert(stageBadgeCheck.badgeSlipping && stageBadgeCheck.msSlipping, `Earned milestone must flag slipping when environment is red: ${JSON.stringify(stageBadgeCheck)}`);
+    assert.strictEqual(stageBadgeCheck.metric, 'population', `Clicking stageBadge must open Population panel, got ${stageBadgeCheck.metric}`);
+    assert.deepStrictEqual(stageBadgeCheck.checkKeys, ['pop', 'mood', 'wealth', 'own'], `Population panel must show 4 milestone requirement checks, got ${JSON.stringify(stageBadgeCheck.checkKeys)}`);
+    assert(stageBadgeCheck.factorLabels.some((t) => t.startsWith('Municipal debt')), `Population drivers must surface Municipal debt when in deficit, got ${JSON.stringify(stageBadgeCheck.factorLabels)}`);
+
     // Funds panel Town Hall bridge: during deficit, jumping from Funds closes panel and opens Town Hall
     const fundsHallCheck = await page.evaluate(() => {
       const s = window.__AS.engine.state;

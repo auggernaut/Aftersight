@@ -14,7 +14,7 @@ import { StreetViewController } from './ui/streetView.js';
 import { PinLayer } from './ui/pinLayer.js';
 import { ResidentPinLayer } from './ui/residentPinLayer.js';
 import { computeVitality, formatMonth } from './sim/state.js';
-import { computeCashflowBreakdown, getCashflowDrivers, getMeterFactors } from './sim/metrics.js';
+import { computeCashflowBreakdown, getCashflowDrivers, getMeterFactors, getMilestoneStatus } from './sim/metrics.js';
 import { auditRoads, evolveTown, isRoadTile } from './sim/town.js';
 import { getAmbientSummary, syncAgentCounts, syncResidentWalkers } from './sim/agents.js';
 import { getResidentAtTile, getResidentById } from './sim/residents.js';
@@ -742,6 +742,7 @@ window.__AS = {
   cashflow: () => computeCashflowBreakdown(engine.state),
   cashflowDrivers: (limit) => getCashflowDrivers(engine.state, limit),
   meterFactors: (key) => getMeterFactors(engine.state, key),
+  milestoneStatus: () => getMilestoneStatus(engine.state),
   spawnPin: (cardId) => engine.spawnCardPin(cardId),
   activeCard: () => engine.getActiveCard(),
   choose: (optionId, pinId) => engine.chooseOption(optionId, pinId),
