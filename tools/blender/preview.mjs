@@ -22,7 +22,7 @@ function replace(text, pattern, make, expected = 1) {
   return result;
 }
 
-let html = read('index.html').toString();
+let html = read('index.html').toString().replace('href="./last-human-shift/"', 'href="The-Last-Human-Shift.html"');
 html = replace(html, /<link rel="manifest"[^>]*>/g, () => '');
 html = replace(html, /href="(assets\/brand\/[^"]+)"/g, (_, file) =>
   'href="' + data(file, file.endsWith('.ico') ? 'image/x-icon' : 'image/png') + '"', 3);
@@ -56,3 +56,4 @@ const temp = output + '.' + process.pid + '.tmp';
 writeFileSync(temp, html);
 renameSync(temp, output);
 console.log('Wrote', output, Buffer.byteLength(html), 'bytes');
+await import('../shift/preview.mjs');

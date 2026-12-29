@@ -2732,3 +2732,21 @@ body {
   font-weight: 750;
   margin-right: 5px;
 }
+
+/* Switch experiences from the valley's title screen. Each has its own save. */
+.shift-link {
+  position:absolute; bottom:max(7.3dvh + 92px, 126px); left:50%; transform:translateX(-50%);
+  display:inline-flex; align-items:center; gap:9px; white-space:nowrap; text-decoration:none;
+  background:#102a31f5; color:#fcfff4; font-size:15px; font-weight:800;
+  padding:12px 18px; border-radius:999px; border:1px solid #f5f8d960;
+  box-shadow:0 4px 20px #092c3475; pointer-events:auto;
+}
+.shift-link span { letter-spacing:-3px; margin-right:3px; color:#dfff53; }
+.shift-link small { color:#dfff53; font-weight:700; }
+.shift-link:hover { background:#184656; }
+@media(max-aspect-ratio:1/1) {
+  .shift-link { bottom:calc(13dvh + clamp(48px, 6.6dvh, 72px) + 18px); font-size:14px; }
+}
+@media(max-height:550px) {
+  .shift-link { bottom:calc(4dvh + 66px); padding:8px 14px; font-size:13px; }
+}

@@ -2,6 +2,14 @@
 
 You’re the mayor of Cedar Valley in 2026. Decide who gets to own the data centers, robots and power plants as they arrive. Your choices change local jobs, the river, the town budget and the lives of six residents. Look for decision pins and residents with news as the town grows.
 
+## The Last Human Shift
+
+Select **The Last Human Shift** on the title screen or visit `/last-human-shift/` in a WebGL 2 browser. This separate driving game has its own autosave. Drive seven shifts between 2026 and 2036, race driverless vans, deliver backup power to the clinic and decide who owns the fleet. Rewind the job offer after 2036 to try another career with the same first paycheck and outside events.
+
+Tap ↑ to cruise. Use the arrows or WASD to queue a turn, or swipe on the road. In chase view turns follow the van. In overhead view north stays up. Hold Space to boost through traffic and Shift to brake. Orange crystals refill the battery. Press F to send a spare van, R to accept a neighbor’s detour, C to switch cameras and Escape to pause. The on-screen controls work by touch.
+
+Run `node tools/shift/drive-audit.mjs` to compare three scripted driving styles across four jobs and all eight market combinations. Cruise follows directions, occasional adds sporadic dispatches, and active reacts faster, boosts, dispatches and accepts detours. These are checks on game balance. Human play may differ.
+
 ## Explore the valley
 
 Tap a building or a named resident to enter Street View. When you zoom in on the town you can also pick a passerby. Drag to look around, tap the ground to walk or use WASD and the arrow keys. Use **Town**, Escape, the mouse wheel or a pinch inward to return to the map.
@@ -38,6 +46,7 @@ npm run dev
 npm run build
 node --test e2e/*.test.mjs
 node tools/blender/preview.mjs
+node e2e/shift.mjs
 node tools/blender/outlook.mjs
 node tools/blender/hall.mjs
 node e2e/hall.mjs
@@ -48,7 +57,7 @@ node e2e/streetTrips.mjs
 npm run test:e2e
 ```
 
-Open `shots/blender/AfterSight-Blender.html` for the full offline campaign. The Town Hall test also checks `shots/blender/AfterSight-Town-Hall.html`, a playable comparison of the co-op and the lease in two different markets. The comparison never writes a campaign save. Run `node tools/ownership-audit.mjs 60 120` to compare ten years across 60 paired towns.
+Open `shots/blender/AfterSight-Blender.html` for the full offline campaign or `shots/blender/The-Last-Human-Shift.html` for the driving game. The preview script creates both files. Keep them together to switch games from either title screen. The Town Hall test also checks `shots/blender/AfterSight-Town-Hall.html`, a playable comparison of the co-op and the lease in two different markets. The comparison never writes a campaign save. Run `node tools/ownership-audit.mjs 60 120` to compare ten years across 60 paired towns.
 
 The Outlook test opens the offline build and six sample starts in `shots/blender/AfterSight-Outlook.html`. Other browser playtests start local servers for the production build in `dist/`. Rebuild after changing the game. Set `CHROME_PATH` if Chromium is outside the usual installation paths. The street playtest saves desktop and phone screenshots under `shots/street-life/` by default.
 
@@ -63,6 +72,8 @@ The production build includes the standalone experiment at `/future-lab/`. Playi
 Run `node tools/replay-audit.mjs 30 240` to compare strategies over 20 game years. Add `--json` for the individual runs. The [replay notes](docs/REPLAY.md) cover what those comparisons can tell us and how to play a separate three-month power experiment.
 
 ## Architecture
+
+- `last-human-shift/index.html` loads `src/shift/main.js` separately. `drive.js` handles streets, rivals and deliveries. `story.js` handles careers and outcomes. `scene.js` and `city.js` render the district using the campaign’s Blender models. `save.js` stores the route, career and previous future under `aftersight.shift.career.v1`.
 
 - `src/sim/engine.js` runs the calendar, choices, follow-ups and town evolution. `town.js` defines lots, roads and expansion stages.
 - `src/sim/outlook.js` schedules outside events and accounts for their effects. `src/data/outsideForces.js` defines local exposure and responses. `src/ui/outlook.js` presents the forecast and reports.
