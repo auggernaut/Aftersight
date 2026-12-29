@@ -1,5 +1,5 @@
 import { MILESTONES, formatMonth, formatMonthlyNet, formatPop, formatTreasury, meterState } from '../sim/state.js';
-import { getPopulationTrend } from '../sim/metrics.js';
+import { getMilestoneStatus, getPopulationTrend } from '../sim/metrics.js';
 
 export class HudView {
   constructor({ onSpeedChange, onResetCamera, onRotate, onZoom, onToggleDayCycle, onNewGame, onSelectMetric, onToggleAudio, onUiTap }) {
@@ -40,6 +40,13 @@ export class HudView {
             this.onUiTap();
             onSelectMetric(key, item);
           }
+        });
+      }
+      if (this.stageBadge) {
+        this.stageBadge.addEventListener('click', (e) => {
+          e.stopPropagation();
+          this.onUiTap();
+          onSelectMetric('population', this.metricItems.population);
         });
       }
     }
@@ -147,6 +154,11 @@ export class HudView {
       item.classList.toggle('active', isActive);
       item.setAttribute('aria-expanded', isActive ? 'true' : 'false');
     }
+    if (this.stageBadge) {
+      const isPop = activeKey === 'population';
+      this.stageBadge.classList.toggle('active', isPop);
+      this.stageBadge.setAttribute('aria-expanded', isPop ? 'true' : 'false');
+    }
   }
 
   getMetricItem(key) {
@@ -160,9 +172,18 @@ export class HudView {
   }
 
   update(state, speed) {
-    const milestone = MILESTONES[state.highestMilestone] || MILESTONES[0];
+    const ms = getMilestoneStatus(state);
+    const milestone = ms.current || MILESTONES[0];
     this.stageBadge.textContent = milestone.name;
     this.stageBadge.dataset.tier = String(milestone.id);
+    this.stageBadge.dataset.slipping = ms.slipping ? 'true' : 'false';
+    this.stageBadge.title = ms.slipping
+      ? `${milestone.name} (town slipping — tap for details)`
+      : `${milestone.name} · tap for milestone details`;
+    this.stageBadge.setAttribute(
+      'aria-label',
+      ms.slipping ? `Town milestone: ${milestone.name}, town slipping` : `Town milestone: ${milestone.name}`,
+    );
 
     this.dateLabel.textContent = formatMonth(state.month);
 

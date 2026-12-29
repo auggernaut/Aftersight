@@ -4,7 +4,7 @@ import { GameEngine } from '../src/sim/engine.js';
 import {
   advanceCivic, availableActions, civicCashflow, describeCivic, enactAction, ensureCivic, settleCivic,
 } from '../src/sim/civic.js';
-import { computeCashflowBreakdown, getCashflowDrivers } from '../src/sim/metrics.js';
+import { computeCashflowBreakdown, getCashflowDrivers, getMeterFactors, getMilestoneStatus } from '../src/sim/metrics.js';
 import { describeEvent } from '../src/sim/outlook.js';
 import { BORROWING_LIMIT, createInitialState, makeMeterPoint } from '../src/sim/state.js';
 
@@ -307,4 +307,66 @@ test('cashflow drivers expose locally owned earners, civic costs and Town Hall i
   assert(enactAction(coop, 'buyCoop'));
   const coopDrivers = getCashflowDrivers(coop, 4);
   assert(coopDrivers.some(d => d.id === 'civic_compute' && d.label === 'AI co-op exchange'));
+});
+
+test('meter factors explain low local ownership, Town Hall policies, and population debt/environment drivers', () => {
+  const early = createInitialState();
+  const earlyWealth = getMeterFactors(early, 'wealthSpread', 4);
+  assert(earlyWealth.some(f => f.label === 'Local ownership (low)' && f.dir === '-'));
+
+  early.forces.localOwnership = 55;
+  assert(enactAction(early, 'relief'));
+  assert(enactAction(early, 'buyCoop'));
+  const activeWealth = getMeterFactors(early, 'wealthSpread', 4);
+  assert(activeWealth.some(f => f.label === 'Local ownership' && f.dir === '+'));
+  assert(activeWealth.some(f => f.label === 'Household rebates' && f.dir === '+'));
+
+  const activeEnv = getMeterFactors(early, 'energyWater', 4);
+  assert(activeEnv.some(f => f.label === 'AI co-op exchange' && f.dir === '-'));
+
+  const activeMood = getMeterFactors(early, 'mood', 4);
+  assert(activeMood.some(f => f.label === 'Household rebates' && f.dir === '+'));
+
+  // Strained town with heavy debt and low environment names both drivers in Population
+  const strained = createInitialState();
+  strained.treasury = -18;
+  strained.forces.energyWater = 28;
+  strained.forces.wealthSpread = 78;
+  strained.forces.localOwnership = 60;
+  const popFactors = getMeterFactors(strained, 'population', 4);
+  assert(popFactors.some(f => f.label === 'Municipal debt' && f.dir === '-'));
+  assert(popFactors.some(f => f.label === 'Strained environment' && f.dir === '-'));
+  assert(popFactors.some(f => f.label === 'Jobs & shared wealth' && f.dir === '+'));
+});
+
+test('milestone status tracks next requirements and flags slipping earned milestones without reverting them', () => {
+  const s = createInitialState();
+  const startMs = getMilestoneStatus(s);
+  assert.equal(startMs.current.id, 0);
+  assert.equal(startMs.next.id, 1);
+  assert.equal(startMs.slipping, false);
+  assert.equal(startMs.checks.length, 4);
+  assert.equal(startMs.checks.find(c => c.key === 'own').met, false);
+
+  // Earned Bustling Center with high pop & mood/wealth but ownership just short of Valley City
+  s.highestMilestone = 2;
+  s.population = 22400;
+  s.forces.mood = 74;
+  s.forces.wealthSpread = 72;
+  s.forces.energyWater = 68;
+  s.forces.localOwnership = 45;
+  const nearCity = getMilestoneStatus(s);
+  assert.equal(nearCity.current.name, 'Bustling Center');
+  assert.equal(nearCity.next.name, 'Valley City');
+  assert.equal(nearCity.slipping, false);
+  assert.equal(nearCity.checks.find(c => c.key === 'pop').met, true);
+  assert.equal(nearCity.checks.find(c => c.key === 'own').met, false);
+
+  // Permanent Valley City badge stays earned, but slipping flags when environment drops red
+  s.highestMilestone = 3;
+  s.forces.energyWater = 32;
+  const slippingCity = getMilestoneStatus(s);
+  assert.equal(slippingCity.current.name, 'Valley City');
+  assert.equal(slippingCity.next, null);
+  assert.equal(slippingCity.slipping, true);
 });

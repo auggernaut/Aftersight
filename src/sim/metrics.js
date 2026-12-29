@@ -1,6 +1,6 @@
 import { activeEvent, eventEffects, eventProfile } from './outlook.js';
 import { civicCashflow, civicCashflowItems } from './civic.js';
-import { computeVitality } from './state.js';
+import { MILESTONES, computeVitality, formatPop } from './state.js';
 
 export const METER_KEYS = ['mood', 'wealthSpread', 'energyWater', 'population', 'treasury'];
 
@@ -55,6 +55,39 @@ export function getPopulationTrend(state) {
   if (nowPop > ref.population) return 'up';
   if (nowPop < ref.population) return 'down';
   return 'flat';
+}
+
+export function getMilestoneStatus(state) {
+  const idx = Math.max(0, Math.min(MILESTONES.length - 1, state?.highestMilestone || 0));
+  const current = MILESTONES[idx];
+  const next = MILESTONES[idx + 1] || null;
+  const f = state?.forces || {};
+  const pop = typeof state?.population === 'number' ? state.population : 11800;
+  const mood = typeof f.mood === 'number' ? f.mood : 60;
+  const wealth = typeof f.wealthSpread === 'number' ? f.wealthSpread : 54;
+  const env = typeof f.energyWater === 'number' ? f.energyWater : 74;
+  const own = typeof f.localOwnership === 'number' ? f.localOwnership : 16;
+
+  // Milestones are permanent, so flag when an earned town begins slipping back below healthy thresholds.
+  const slipping =
+    idx > 0 &&
+    (mood < 40 ||
+      wealth < 40 ||
+      env < 40 ||
+      pop < current.minPop - 400 ||
+      mood < current.minMood - 8 ||
+      wealth < current.minWealth - 8);
+
+  const checks = next
+    ? [
+        { key: 'pop', label: `${formatPop(next.minPop)} pop`, met: pop >= next.minPop },
+        { key: 'mood', label: 'Mood', met: mood >= next.minMood },
+        { key: 'wealth', label: 'Wealth', met: wealth >= next.minWealth },
+        { key: 'own', label: 'Local ownership', met: own >= next.minOwn },
+      ]
+    : [];
+
+  return { current, next, slipping, checks };
 }
 
 export function computeCashflowBreakdown(state) {
@@ -369,12 +402,19 @@ export function getMeterFactors(state, key, limit = 4) {
     if (fl.hubEvapAnnex) {
       factors.push({ label: 'Evaporative inference hub', dir: '-', weight: 0.22 });
     }
+    if (state.civic?.compute) {
+      factors.push({
+        label: state.civic.compute === 'coop' ? 'AI co-op exchange' : 'Cedar Cloud exchange',
+        dir: '-',
+        weight: state.civic.utility ? 0.03 : 0.10,
+      });
+    }
   } else if (key === 'wealthSpread') {
     const ownershipDividend = (f.localOwnership - 38) * 0.013;
     if (ownershipDividend > 0.005) {
       factors.push({ label: 'Local ownership', dir: '+', weight: ownershipDividend });
     } else if (ownershipDividend < -0.005) {
-      factors.push({ label: 'Local ownership', dir: '-', weight: Math.abs(ownershipDividend) });
+      factors.push({ label: 'Local ownership (low)', dir: '-', weight: Math.abs(ownershipDividend) });
     }
 
     const corporateDrain = Math.max(0, f.corporatePresence - f.localOwnership * 0.95) * 0.020;
@@ -390,14 +430,48 @@ export function getMeterFactors(state, key, limit = 4) {
     if (fl.dividendActive) {
       factors.push({ label: 'Resident dividend', dir: '+', weight: 0.22 });
     }
+
+    if (state.civic?.relief) {
+      const slowdown = activeEvent(state)?.kind === 'recession';
+      factors.push({ label: 'Household rebates', dir: '+', weight: slowdown ? 0.56 : 0.32 });
+    }
+    if (state.civic?.utility) {
+      factors.push({ label: 'Public power', dir: '+', weight: 0.06 });
+    }
   } else if (key === 'population') {
-    const vitalityDelta = (computeVitality(state) - 50) * 6.0;
-    if (Math.abs(vitalityDelta) >= 0.5) {
-      factors.push({
-        label: 'Town vitality',
-        dir: vitalityDelta > 0 ? '+' : '-',
-        weight: Math.abs(vitalityDelta),
-      });
+    const effectiveSecurity = Math.min(100, f.jobs * 0.55 + f.wealthSpread * 0.35 + f.localOwnership * 0.35);
+    const treasury = typeof state.treasury === 'number' ? state.treasury : 12;
+    const debtDrag = treasury < 0 ? Math.min(18, Math.abs(treasury) * 0.65) : 0;
+    const vitalityParts = [
+      { pos: 'Strong mood', neg: 'Low mood', delta: (f.mood - 50) * 0.34 * 6.0, min: 6 },
+      { pos: 'Jobs & shared wealth', neg: 'Weak jobs & wealth', delta: (effectiveSecurity - 50) * 0.30 * 6.0, min: 6 },
+      { pos: 'Public trust', neg: 'Low trust', delta: (f.trust - 50) * 0.20 * 6.0, min: 8 },
+      { pos: 'Clean river & grid', neg: 'Strained environment', delta: (f.energyWater - 50) * 0.16 * 6.0, min: 6 },
+    ];
+    let addedVitality = false;
+    for (const part of vitalityParts) {
+      if (Math.abs(part.delta) >= part.min) {
+        factors.push({
+          label: part.delta > 0 ? part.pos : part.neg,
+          dir: part.delta > 0 ? '+' : '-',
+          weight: Math.abs(part.delta),
+        });
+        addedVitality = true;
+      }
+    }
+    if (debtDrag >= 1.5) {
+      factors.push({ label: 'Municipal debt', dir: '-', weight: debtDrag * 6.0 });
+      addedVitality = true;
+    }
+    if (!addedVitality) {
+      const vitalityDelta = (computeVitality(state) - 50) * 6.0;
+      if (Math.abs(vitalityDelta) >= 0.5) {
+        factors.push({
+          label: 'Town vitality',
+          dir: vitalityDelta > 0 ? '+' : '-',
+          weight: Math.abs(vitalityDelta),
+        });
+      }
     }
     if (fl.kidsTrust) {
       factors.push({ label: "Kids' trust", dir: '+', weight: 26 });
@@ -458,6 +532,12 @@ export function getMeterFactors(state, key, limit = 4) {
     }
     if (fl.ridgeObservatory) {
       factors.push({ label: 'Ridge observatory', dir: '+', weight: 2 * 0.08 });
+    }
+    if (state.civic?.relief) {
+      factors.push({ label: 'Household rebates', dir: '+', weight: 0.09 });
+    }
+    if (state.civic?.defaulted) {
+      factors.push({ label: 'Debt default', dir: '-', weight: 0.25 });
     }
   }
 
