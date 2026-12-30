@@ -153,6 +153,14 @@ export const ANCHOR_AREAS = {
       [11, 7],
     ],
   },
+  main_refurb: {
+    name: 'Main St. West',
+    tiles: [
+      [4, 9],
+      [3, 9],
+      [6, 9],
+    ],
+  },
   main_road: {
     name: 'Main Street',
     tiles: [
@@ -220,6 +228,14 @@ export const ANCHOR_AREAS = {
       [15, 6],
       [15, 5],
       [15, 7],
+    ],
+  },
+  river_amphitheater: {
+    name: 'South River Bend',
+    tiles: [
+      [14, 15],
+      [14, 14],
+      [14, 13],
     ],
   },
   farm_barn: {
@@ -547,8 +563,9 @@ export function inferPinIcon(card, anchorKey) {
   if (area === 'clinic' || area === 'clinic_wing') return 'clinic';
   if (area === 'farm' || area === 'farm_barn') return 'farm';
   if (area === 'river' || area === 'river_wetlands' || area === 'river_weir') return 'water';
-  if (area === 'river_arts' || area === 'river_theater') return 'arts';
+  if (area === 'river_arts' || area === 'river_theater' || area === 'river_amphitheater') return 'arts';
   if (area === 'main_road' || area === 'ridge_road' || area === 'bridge') return 'road';
+  if (area === 'main_refurb') return 'wrench';
   if (area === 'main_street' || area === 'main_market' || area === 'main_newsroom' || area === 'main_postal' || area === 'main_credit') return 'shop';
   if (area === 'housing' || area === 'housing_ridge' || area === 'maple_nursery' || area === 'maple_elder') return 'home';
   return 'civic';

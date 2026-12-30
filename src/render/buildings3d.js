@@ -993,6 +993,48 @@ function buildShopLot(b, flatB, emB, u, v, z, lot, dusk, info, town) {
     return;
   }
 
+  // Main St. West Co-op Robot Refurb & Parts Bay
+  if (lot.archetype === 'robot_refurb_shop') {
+    b.facades?.clad('brick', u + 0.1, v + 0.16, u + 0.9, v + 0.84, z, z + 1.56, '#e6dac5');
+    b.facades?.door('north', v + 0.152, u + 0.28, z, 0.16, 0.82, 1);
+    b.facades?.shutter('north', v + 0.152, u + 0.46, u + 0.84, z, 0.96);
+    b.facades?.sign('north', v + 0.152, u + 0.14, u + 0.86, z + 1.24, 'Robot Refurb');
+    flatB.addGroundQuad(u + 0.03, v + 0.03, u + 0.97, v + 0.97, z + 0.012, '#d3cec2');
+    // Warm cream-brick workshop hall with emerald & orange co-op livery band and sloped solar roof
+    b.addBox(u + 0.1, v + 0.16, u + 0.9, v + 0.84, z, z + 1.56, '#e6dac5', { noTop: true });
+    b.addBox(u + 0.09, v + 0.15, u + 0.91, v + 0.85, z + 1.14, z + 1.32, COOP_PAL.stripe);
+    b.addBox(u + 0.092, v + 0.152, u + 0.908, v + 0.848, z + 1.32, z + 1.4, COOP_PAL.accent);
+    b.addGable(u + 0.06, v + 0.12, u + 0.94, v + 0.88, z + 1.56, 0.64, '#248c6c', '#e6dac5', 'u');
+    b.addSlopedSolarPanel(u + 0.1, v + 0.15, u + 0.9, v + 0.85, z + 1.56, 0.64, 'u');
+    b.addWindowGrid(u + 0.1, v + 0.16, u + 0.9, v + 0.84, z + 0.22, z + 1.06, {
+      floors: 1, colsU: 2, colsV: 2, skipFaces: ['north'], litChance: dusk > 0.18 ? 0.9 : 0.62, dusk, seed: lot.seed,
+    }, emB);
+    // Open north repair apron with glowing diagnostic bay & docked co-op bot chassis on a lift
+    b.addBox(u + 0.5, v + 0.04, u + 0.82, v + 0.14, z + 0.02, z + 0.14, '#7d8a8e');
+    b.addBox(u + 0.56, v + 0.055, u + 0.76, v + 0.13, z + 0.14, z + 0.44, COOP_PAL.body);
+    b.addBox(u + 0.555, v + 0.05, u + 0.765, v + 0.135, z + 0.3, z + 0.38, COOP_PAL.stripe);
+    emB.addBox(u + 0.6, v + 0.042, u + 0.72, v + 0.056, z + 0.34, z + 0.42, '#46e2ad');
+    info.heightZ = 2.26;
+    return;
+  }
+
+  // Vendor Bot Trade-In Showroom (corporate subscription lock-in showroom on Main St. West)
+  if (lot.archetype === 'vendor_bot_depot') {
+    flatB.addGroundQuad(u + 0.03, v + 0.03, u + 0.97, v + 0.97, z + 0.012, '#5c616c');
+    b.addBox(u + 0.1, v + 0.18, u + 0.9, v + 0.84, z, z + 1.68, '#292f3d');
+    b.facades?.clad('metal', u + 0.1, v + 0.18, u + 0.9, v + 0.84, z, z + 1.68, '#292f3d');
+    b.addBox(u + 0.08, v + 0.16, u + 0.92, v + 0.86, z + 1.68, z + 1.88, '#1d222e');
+    // Glossy violet showroom fascia & illuminated sealed display bays facing Main Street
+    emB.addBox(u + 0.085, v + 0.155, u + 0.915, v + 0.185, z + 1.46, z + 1.64, '#9e54eb');
+    emB.addBox(u + 0.16, v + 0.168, u + 0.44, v + 0.192, z + 0.24, z + 1.18, '#5bd2f0');
+    emB.addBox(u + 0.56, v + 0.168, u + 0.84, v + 0.192, z + 0.24, z + 1.18, '#b673ff');
+    // Sealed corporate scrap bin beside the side alley
+    b.addBox(u + 0.14, v + 0.05, u + 0.36, v + 0.15, z + 0.02, z + 0.42, '#414857');
+    emB.addBox(u + 0.16, v + 0.044, u + 0.34, v + 0.058, z + 0.3, z + 0.36, '#d9534f');
+    info.heightZ = 1.94;
+    return;
+  }
+
   // Co-op Market Pavilion
   if (lot.archetype === 'coop_market') {
     addPavilionSides(b, u + 0.12, v + 0.16, u + 0.88, v + 0.74, z, 1.55, '#eadcc7', dusk);
@@ -1191,6 +1233,47 @@ function buildTechPlateauLot(b, flatB, emB, addTree, u, v, z, lot, season, dusk,
     b.addCylinder(u + 0.42, v + 0.81, 0.032, 0.022, z + 0.68, z + 1.06, '#d9dfe6', 6);
     b.addBeam([u + 0.72, v + 0.66, z + 1.75], [u + 0.72, v + 0.92, z + 0.14], 0.034, '#7f98ad');
     info.heightZ = 2.45;
+    return;
+  }
+
+  if (lot.archetype === 'district_heat_hub') {
+    info.isSolid = true;
+    // Cedar Ridge East 20 MW Materials-AI District-Heat Hall (closed-loop solar + batteries + copper heat pipes)
+    flatB.addGroundQuad(u + 0.03, v + 0.03, u + 0.97, v + 0.97, z + 0.012, '#79a864');
+    flatB.addGroundQuad(u + 0.08, v + 0.08, u + 0.92, v + 0.92, z + 0.02, '#cec8ba');
+    addGroundBlob(flatB, u + 0.1, v + 0.1, u + 0.9, v + 0.86, z);
+    // Warm-white compute hall with emerald & copper district-heat trim
+    b.addBox(u + 0.1, v + 0.12, u + 0.88, v + 0.68, z, z + 1.62, COOP_PAL.body);
+    b.addBox(u + 0.09, v + 0.11, u + 0.89, v + 0.69, z + 1.24, z + 1.44, COOP_PAL.stripe);
+    b.addBox(u + 0.092, v + 0.112, u + 0.888, v + 0.688, z + 1.44, z + 1.54, '#d97b38');
+    // Rooftop solar canopy + closed-loop dry radiator bank
+    b.addSolarPanel(u + 0.14, v + 0.15, u + 0.84, v + 0.44, z + 1.64);
+    b.addBox(u + 0.16, v + 0.48, u + 0.82, v + 0.65, z + 1.62, z + 1.92, '#8fa6ba');
+    // Insulated copper thermal-buffer tank & twin district-heat feeder pipes heading south toward town
+    b.addCylinder(u + 0.3, v + 0.82, 0.13, 0.13, z, z + 0.98, '#d48248', 10);
+    b.addCylinder(u + 0.3, v + 0.82, 0.135, 0.135, z + 0.72, z + 0.84, COOP_PAL.stripe, 10);
+    b.addBeam([u + 0.42, v + 0.68, z + 0.56], [u + 0.68, v + 0.94, z + 0.24], 0.036, '#c97136');
+    b.addBeam([u + 0.54, v + 0.68, z + 0.56], [u + 0.8, v + 0.94, z + 0.24], 0.036, '#e09652');
+    emB.addBox(u + 0.66, v + 0.74, u + 0.84, v + 0.84, z + 0.22, z + 0.54, '#ffbe66');
+    info.heightZ = 1.98;
+    return;
+  }
+
+  if (lot.archetype === 'evap_materials_annex') {
+    info.isSolid = true;
+    // Cedar Ridge East 20 MW Evaporative Materials-AI Annex (corporate graphite hall + twin steam towers + gas stacks)
+    flatB.addGroundQuad(u + 0.02, v + 0.02, u + 0.98, v + 0.98, z + 0.012, '#787d87');
+    addGroundBlob(flatB, u + 0.08, v + 0.1, u + 0.92, v + 0.88, z);
+    b.addBox(u + 0.09, v + 0.12, u + 0.91, v + 0.74, z, z + 1.82, '#323846');
+    emB.addBox(u + 0.082, v + 0.112, u + 0.918, v + 0.748, z + 1.38, z + 1.58, '#a052eb');
+    // Evaporative cooling tower pair (steam emitted via lot.cooling === 'river') + twin gas peaker stacks (smoke via lot.power === 'gas')
+    b.addBox(u + 0.14, v + 0.42, u + 0.48, v + 0.7, z + 1.82, z + 2.48, '#ced4dd');
+    b.addBox(u + 0.54, v + 0.44, u + 0.86, v + 0.7, z + 1.82, z + 2.38, '#bfc6d1');
+    b.addCylinder(u + 0.28, v + 0.26, 0.075, 0.065, z + 1.82, z + 2.74, '#606570', 8);
+    b.addCylinder(u + 0.62, v + 0.26, 0.075, 0.065, z + 1.82, z + 2.82, '#606570', 8);
+    // River water supply pipe down south wall
+    b.addBeam([u + 0.32, v + 0.72, z + 1.84], [u + 0.32, v + 0.93, z + 0.14], 0.036, '#7f98ad');
+    info.heightZ = 2.88;
     return;
   }
 
@@ -2010,6 +2093,60 @@ function buildWetlandBankLot(b, flatB, emB, addTree, u, v, z, lot, season, info,
       emB.addBox(lu - 0.026, v + 0.824, lu + 0.026, v + 0.876, z + 0.64, z + 0.76, '#ffda72');
     }
     info.heightZ = 2.12;
+    return;
+  }
+
+  if (lot.archetype === 'river_amphitheater') {
+    info.isSolid = true;
+    // South river bend lush green lawn + stepped timber amphitheater facing the river
+    flatB.addGroundQuad(u + 0.03, v + 0.03, u + 0.97, v + 0.97, z + 0.01, '#6eb062');
+    // Raised cedar stage platform & curved acoustic timber shell on west/north side
+    b.addBox(u + 0.1, v + 0.12, u + 0.86, v + 0.44, z, z + 0.28, '#a66e3d');
+    b.addBox(u + 0.12, v + 0.12, u + 0.84, v + 0.24, z + 0.28, z + 1.38, '#d49a64');
+    b.addBox(u + 0.1, v + 0.14, u + 0.2, v + 0.42, z + 0.28, z + 1.18, '#c2864f');
+    b.addBox(u + 0.76, v + 0.14, u + 0.86, v + 0.42, z + 0.28, z + 1.18, '#c2864f');
+    // Angled emerald & solar acoustic canopy sweeping out over the stage
+    b.addQuadRaw(
+      [u + 0.08, (z + 1.38) * Z_SCALE, v + 0.12],
+      [u + 0.08, (z + 1.56) * Z_SCALE, v + 0.46],
+      [u + 0.88, (z + 1.56) * Z_SCALE, v + 0.46],
+      [u + 0.88, (z + 1.38) * Z_SCALE, v + 0.12],
+      '#248a6b',
+    );
+    b.addSolarPanel(u + 0.14, v + 0.15, u + 0.82, v + 0.42, z + 1.48);
+    // Warm glowing stage proscenium lights
+    emB.addBox(u + 0.22, v + 0.23, u + 0.74, v + 0.26, z + 0.42, z + 1.16, '#ffe08a');
+    // Three stepped cedar-and-grass lawn seating tiers on south half
+    b.addBox(u + 0.16, v + 0.54, u + 0.8, v + 0.63, z + 0.01, z + 0.14, '#c48f56');
+    b.addBox(u + 0.13, v + 0.68, u + 0.83, v + 0.77, z + 0.01, z + 0.24, '#c48f56');
+    b.addBox(u + 0.1, v + 0.82, u + 0.86, v + 0.91, z + 0.01, z + 0.34, '#c48f56');
+    // Warm lantern posts framing the lawn
+    for (const lu of [u + 0.1, u + 0.86]) {
+      b.addCylinder(lu, v + 0.52, 0.015, 0.015, z + 0.02, z + 0.84, '#594029', 6);
+      emB.addBox(lu - 0.024, v + 0.496, lu + 0.024, v + 0.544, z + 0.82, z + 0.94, '#ffd76a');
+    }
+    info.heightZ = 1.72;
+    return;
+  }
+
+  if (lot.archetype === 'drone_staging_pad') {
+    info.isSolid = true;
+    // Paved corporate drone-delivery tarmac & automated cargo locker hub above Cedar Falls
+    flatB.addGroundQuad(u + 0.03, v + 0.03, u + 0.97, v + 0.97, z + 0.012, '#5a606c');
+    // Automated cargo bunker & locker stack on north edge
+    b.addBox(u + 0.1, v + 0.1, u + 0.88, v + 0.42, z, z + 1.15, '#2b313e');
+    emB.addBox(u + 0.095, v + 0.095, u + 0.885, v + 0.425, z + 0.88, z + 1.04, '#9f52eb');
+    // Telemetry mast & beacon
+    b.addCylinder(u + 0.8, v + 0.22, 0.024, 0.014, z + 1.15, z + 2.25, '#8c95a3', 6);
+    emB.addBox(u + 0.77, v + 0.19, u + 0.83, v + 0.25, z + 2.24, z + 2.34, '#ff5c77');
+    // Twin illuminated violet drone landing pads on south tarmac
+    for (const pu of [u + 0.28, u + 0.68]) {
+      b.addBox(pu - 0.16, v + 0.54, pu + 0.16, v + 0.88, z + 0.01, z + 0.08, '#3a4150');
+      emB.addGroundQuad(pu - 0.11, v + 0.6, pu + 0.11, v + 0.82, z + 0.09, '#9f52eb');
+      b.addGroundQuad(pu - 0.075, v + 0.635, pu + 0.075, v + 0.785, z + 0.095, '#3a4150');
+      emB.addGroundQuad(pu - 0.04, v + 0.69, pu + 0.04, v + 0.73, z + 0.1, '#58e2f5');
+    }
+    info.heightZ = 2.36;
     return;
   }
 

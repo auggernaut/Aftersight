@@ -759,8 +759,11 @@ export class GameEngine {
     if (s.flags.geothermalVault) envDrift += 0.06;
     if (s.flags.seasonalBatteryDome) envDrift += 0.08;
     if (s.flags.hubSolarAnnex) envDrift += 0.06;
+    if (s.flags.districtHeatHub) envDrift += 0.07;
+    if (s.flags.wildflowerCorridors) envDrift += 0.06;
     if (s.flags.geothermalGasVault) envDrift -= 0.20;
     if (s.flags.hubEvapAnnex) envDrift -= 0.22;
+    if (s.flags.evapMaterialsAnnex) envDrift -= 0.24;
     f.energyWater = clamp(f.energyWater + softLoss(f.energyWater, envDrift));
 
     // Monthly municipal cashflow & debt tension
@@ -792,7 +795,8 @@ export class GameEngine {
       (s.flags.civicHall ? 4 : 0) +
       (s.flags.hybridClinic ? 3 : 0) +
       (s.flags.bathhouseCommons ? 2 : 0) +
-      (s.flags.ridgeObservatory ? 2 : 0);
+      (s.flags.ridgeObservatory ? 2 : 0) +
+      (s.flags.riverAmphitheater ? 2 : 0);
     f.mood = clamp(f.mood + softLoss(f.mood, (moodTarget - f.mood) * 0.08 - 0.07 + kidsTrustBonus * 0.4 + fiscalMoodDrag));
 
     const corpTrustDrag = Math.max(0, f.corporatePresence - 34) * 0.010;
@@ -1121,6 +1125,12 @@ export class GameEngine {
       ['corpAirMedic', 9, 10, 'corp', 'Air-Medic Franchise Pad'],
       ['creditUnionCoop', 7, 9, 'coop', 'Valley Commons Credit Union'],
       ['fintechKiosk', 7, 9, 'corp', 'Fintech Lending Branch'],
+      ['districtHeatHub', 3, 1, 'coop', 'District-Heat AI Hall'],
+      ['evapMaterialsAnnex', 3, 1, 'corp', 'Evaporative Materials Annex'],
+      ['riverAmphitheater', 14, 15, 'coop', 'River Amphitheater'],
+      ['droneStagingPad', 14, 15, 'corp', 'Drone Staging Pad'],
+      ['robotRefurbCoop', 4, 9, 'coop', 'Co-op Robot Refurb Bay'],
+      ['vendorBotTradeIn', 4, 9, 'corp', 'Bot Trade-In Showroom'],
     ];
     for (const [flag, u, v, tone, label] of worldPulses) {
       if (s.flags[flag] && !prevFlags[flag]) {

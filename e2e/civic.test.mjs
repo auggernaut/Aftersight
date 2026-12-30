@@ -4,7 +4,7 @@ import { GameEngine } from '../src/sim/engine.js';
 import {
   advanceCivic, availableActions, civicCashflow, describeCivic, enactAction, ensureCivic, settleCivic,
 } from '../src/sim/civic.js';
-import { computeCashflowBreakdown, getCashflowDrivers } from '../src/sim/metrics.js';
+import { computeCashflowBreakdown, getCashflowDrivers, getMeterFactors } from '../src/sim/metrics.js';
 import { describeEvent } from '../src/sim/outlook.js';
 import { BORROWING_LIMIT, createInitialState, makeMeterPoint } from '../src/sim/state.js';
 
@@ -307,4 +307,30 @@ test('cashflow drivers expose locally owned earners, civic costs and Town Hall i
   assert(enactAction(coop, 'buyCoop'));
   const coopDrivers = getCashflowDrivers(coop, 4);
   assert(coopDrivers.some(d => d.id === 'civic_compute' && d.label === 'AI co-op exchange'));
+});
+
+test('late-game abundance landmarks surface in cashflow and environment drivers', () => {
+  const co = createInitialState();
+  Object.assign(co.flags, {
+    districtHeatHub: true,
+    robotRefurbCoop: true,
+    riverAmphitheater: true,
+    wildflowerCorridors: true,
+  });
+  const cf = computeCashflowBreakdown(co);
+  assert(cf.items.some(it => it.id === 'district_heat_hub' && it.amount === 0.08));
+  assert(cf.items.some(it => it.id === 'robot_refurb' && it.amount === 0.05));
+  assert(cf.items.some(it => it.id === 'river_amphitheater' && it.amount === -0.04));
+  const envFactors = getMeterFactors(co, 'energyWater', 6);
+  assert(envFactors.some(f => f.label === 'District-heat AI hall' && f.dir === '+'));
+  assert(envFactors.some(f => f.label === 'Orchard wildflowers' && f.dir === '+'));
+  const moodFactors = getMeterFactors(co, 'mood', 8);
+  assert(moodFactors.some(f => f.label === 'River amphitheater' && f.dir === '+'));
+
+  const corp = createInitialState();
+  corp.flags.evapMaterialsAnnex = true;
+  const corpCf = computeCashflowBreakdown(corp);
+  assert(corpCf.items.some(it => it.id === 'evap_materials' && it.amount === -0.08));
+  const corpEnv = getMeterFactors(corp, 'energyWater', 6);
+  assert(corpEnv.some(f => f.label === 'Evaporative materials annex' && f.dir === '-'));
 });

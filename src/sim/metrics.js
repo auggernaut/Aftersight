@@ -151,6 +151,8 @@ export function computeCashflowBreakdown(state) {
   if (fl.seasonalBatteryDome) addAsset('battery_dome', 'Battery dome', 0.06);
   if (fl.hubSolarAnnex) addAsset('solar_hub', 'Solar inference hub', 0.07);
   if (fl.creditUnionCoop) addAsset('credit_union', 'Credit union', 0.05);
+  if (fl.districtHeatHub) addAsset('district_heat_hub', 'District-heat AI hall', 0.08);
+  if (fl.robotRefurbCoop) addAsset('robot_refurb', 'Robot refurb bay', 0.05);
 
   // Ongoing public services, infrastructure & civic programs carry real monthly upkeep
   if (fl.dividendActive) {
@@ -200,6 +202,10 @@ export function computeCashflowBreakdown(state) {
   if (fl.centuryTrust) addProgram('century_trust', 'Century trust', 0.04);
   if (fl.postalCommons) addProgram('postal_coop', 'Co-op post', 0.04);
   if (fl.medicDroneCoop) addProgram('medic_drones', 'Medical drones', 0.04);
+  if (fl.riverAmphitheater) addProgram('river_amphitheater', 'River amphitheater', 0.04);
+  if (fl.railTransferCoop) addProgram('rail_transfer', 'Rail transfer yard', 0.05);
+  if (fl.craftRowCoop) addProgram('craft_row', 'Hand-craft row', 0.03);
+  if (fl.commonsTimeStudio) addProgram('time_commons', 'Time & craft commons', 0.05);
 
   // Environmental & remediation strain from polluting designs
   if (fl.dcRiverCooling && !fl.farmWaterProtected) addStrain('river_cooling', 'River cooling repair', 0.16);
@@ -207,6 +213,7 @@ export function computeCashflowBreakdown(state) {
   if (fl.dieselEmergency) addStrain('diesel_emergency', 'Diesel emergency', 0.16);
   if (fl.geothermalGasVault) addStrain('ridge_gas_vault', 'Ridge gas vault', 0.08);
   if (fl.hubEvapAnnex) addStrain('hub_evap', 'Evap hub water', 0.06);
+  if (fl.evapMaterialsAnnex) addStrain('evap_materials', 'Evap materials annex', 0.08);
 
   // Temporary spending freeze cuts municipal upkeep
   if (fl.austerityActive) {
@@ -363,11 +370,20 @@ export function getMeterFactors(state, key, limit = 4) {
     if (fl.hubSolarAnnex) {
       factors.push({ label: 'Solar inference hub', dir: '+', weight: 0.06 });
     }
+    if (fl.districtHeatHub) {
+      factors.push({ label: 'District-heat AI hall', dir: '+', weight: 0.07 });
+    }
+    if (fl.wildflowerCorridors) {
+      factors.push({ label: 'Orchard wildflowers', dir: '+', weight: 0.06 });
+    }
     if (fl.geothermalGasVault) {
       factors.push({ label: 'Ridge gas-evap vault', dir: '-', weight: 0.20 });
     }
     if (fl.hubEvapAnnex) {
       factors.push({ label: 'Evaporative inference hub', dir: '-', weight: 0.22 });
+    }
+    if (fl.evapMaterialsAnnex) {
+      factors.push({ label: 'Evaporative materials annex', dir: '-', weight: 0.24 });
     }
   } else if (key === 'wealthSpread') {
     const ownershipDividend = (f.localOwnership - 38) * 0.013;
@@ -458,6 +474,9 @@ export function getMeterFactors(state, key, limit = 4) {
     }
     if (fl.ridgeObservatory) {
       factors.push({ label: 'Ridge observatory', dir: '+', weight: 2 * 0.08 });
+    }
+    if (fl.riverAmphitheater) {
+      factors.push({ label: 'River amphitheater', dir: '+', weight: 2 * 0.08 });
     }
   }
 
