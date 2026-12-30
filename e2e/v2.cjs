@@ -219,6 +219,18 @@ const THRIVING_PICKS = {
   adaptive_mobility_shop: 'clinic_adaptive_bench',
   autonomous_postal_co_op: 'postal_commons_hub',
   youth_ai_film_radio_house: 'fund_valley_radio_studio',
+  district_heat_compute_annex: 'materials_closed_solar_heat',
+  fu_district_heat_freeze: 'build_thermal_tanks',
+  riverfront_amphitheater_stage: 'build_river_amphitheater',
+  night_freight_rail_spur: 'build_rail_transfer_coop',
+  coop_surplus_endowment: 'zero_utility_shuttle_bills',
+  last_hand_craft_row: 'protect_hand_craft_row',
+  valley_microgrid_corps: 'launch_microgrid_corps',
+  robot_orchard_canopy: 'fund_wildflower_corridors',
+  maker_tool_refurb_depot: 'open_robot_refurb_coop',
+  fu_refurb_parts_shortage: 'fund_open_controller_board',
+  zero_bill_porch_homes: 'town_zero_bill_bond',
+  living_archives_oral_commons: 'open_time_craft_commons',
 };
 
 const DECLINING_PICKS = {
@@ -375,6 +387,18 @@ const DECLINING_PICKS = {
   adaptive_mobility_shop: 'vendor_device_leasing',
   autonomous_postal_co_op: 'corp_parcel_lockers',
   youth_ai_film_radio_house: 'automated_regional_ai_radio',
+  district_heat_compute_annex: 'materials_evap_gas_bonus',
+  fu_district_heat_freeze: 'buy_peak_winter_power',
+  riverfront_amphitheater_stage: 'lease_drone_staging_pad',
+  night_freight_rail_spur: 'toll_night_semis',
+  coop_surplus_endowment: 'split_modest_reserve',
+  last_hand_craft_row: 'let_craft_market_decide',
+  valley_microgrid_corps: 'commercial_advisory_contracts',
+  robot_orchard_canopy: 'lease_pollinator_drones',
+  maker_tool_refurb_depot: 'sign_vendor_bot_tradein',
+  fu_refurb_parts_shortage: 'pay_vendor_unlock_fee',
+  zero_bill_porch_homes: 'allow_fintech_solar_liens',
+  living_archives_oral_commons: 'ticketed_creative_club',
 };
 
 async function playYears(page, picks, targetMonths = 54, { onAfterChoice, useTouch = false } = {}) {
@@ -3236,6 +3260,9 @@ async function run() {
         hubSolarAnnex: true,
         medicDroneCoop: true,
         creditUnionCoop: true,
+        districtHeatHub: true,
+        riverAmphitheater: true,
+        robotRefurbCoop: true,
         farmWaterProtected: true,
         carFreeMainSt: true,
       });
@@ -3262,6 +3289,9 @@ async function run() {
       const medicDronePadCoop = eng.town.get(9, 10).lot.medicDronePad;
       const medicCoopDrones = eng.agents.drones.filter((d) => d.kind === 'medic_coop').length;
       const creditUnionCoop = eng.town.get(7, 9).lot.archetype;
+      const districtHeatHub = eng.town.get(3, 1).lot.archetype;
+      const riverAmphitheater = eng.town.get(14, 15).lot.archetype;
+      const robotRefurbShop = eng.town.get(4, 9).lot.archetype;
       const ridgeBerm = Boolean(eng.town.get(1, 2).lot.noiseCapped);
       const roadFiber = eng.town.get(8, 8).statusText || '';
       const agrivoltaicFarms = eng.town.tiles.filter((t) => t.lot && t.lot.agrivoltaics).length;
@@ -3294,6 +3324,9 @@ async function run() {
         hubEvapAnnex: true,
         corpAirMedic: true,
         fintechKiosk: true,
+        evapMaterialsAnnex: true,
+        droneStagingPad: true,
+        vendorBotTradeIn: true,
         geothermalGasVault: true,
       });
       eng.advanceOneMonth();
@@ -3310,6 +3343,9 @@ async function run() {
       const medicDronePadCorp = eng.town.get(9, 10).lot.medicDronePad;
       const medicCorpDrones = eng.agents.drones.filter((d) => d.kind === 'medic_corp').length;
       const corpFintech = eng.town.get(7, 9).lot.archetype;
+      const corpMaterials = eng.town.get(3, 1).lot.archetype;
+      const corpDronePad = eng.town.get(14, 15).lot.archetype;
+      const corpRefurb = eng.town.get(4, 9).lot.archetype;
       const corpGeo = eng.town.get(2, 2).lot.archetype;
       const corpRoad = eng.town.get(8, 8).statusText || '';
       const patrolDrones = eng.agents.drones.filter((d) => d.kind === 'patrol').length;
@@ -3319,9 +3355,10 @@ async function run() {
         depot0, depot1, school1, clinic0, clinic1, riverEast, riverBathhouse, ridgeObs, ridgeGeo,
         mapleNursery, mapleElder, sabbaticalStudio, centuryArch, gridLinkArch, gridLinkMode,
         batteryDome, orchardCannery, postalCommons, solarInferenceHub, medicDronePadCoop, medicCoopDrones, creditUnionCoop,
+        districtHeatHub, riverAmphitheater, robotRefurbShop,
         ridgeBerm, roadFiber, agrivoltaicFarms, irrigatedFarms,
         fireDrones, firePulses,
-        corpDepot0, corpDepot1, corpRiver, corpCare, corpElder, corpGridLink, corpBattery, corpPacking, corpLockers, corpInferenceHub, medicDronePadCorp, medicCorpDrones, corpFintech, corpGeo, corpRoad, patrolDrones, insurerDrones,
+        corpDepot0, corpDepot1, corpRiver, corpCare, corpElder, corpGridLink, corpBattery, corpPacking, corpLockers, corpInferenceHub, medicDronePadCorp, medicCorpDrones, corpFintech, corpMaterials, corpDronePad, corpRefurb, corpGeo, corpRoad, patrolDrones, insurerDrones,
       };
     });
     assert.strictEqual(visualConseq.depot0, 'robot_coop', 'Slot 0 of Mill St. depot should show Robot Co-op');
@@ -3346,6 +3383,9 @@ async function run() {
     assert.strictEqual(visualConseq.medicDronePadCoop, 'coop', 'Public medical drone pad should appear on Valley Clinic (9, 10)');
     assert(visualConseq.medicCoopDrones >= 2, `Co-op medical supply drones should fly from Valley Clinic, got ${visualConseq.medicCoopDrones}`);
     assert.strictEqual(visualConseq.creditUnionCoop, 'credit_union', 'Valley Commons Credit Union should appear on Main St. (7, 9)');
+    assert.strictEqual(visualConseq.districtHeatHub, 'district_heat_hub', 'Materials-AI District-Heat Hall should appear on Cedar Ridge slot 2 (3, 1)');
+    assert.strictEqual(visualConseq.riverAmphitheater, 'river_amphitheater', 'Cedar River Timber Amphitheater should appear on south riverbank (14, 15)');
+    assert.strictEqual(visualConseq.robotRefurbShop, 'robot_refurb_shop', 'Co-op Robot Refurb & Parts Bay should appear on Main St. West (4, 9)');
     assert.strictEqual(visualConseq.ridgeBerm, true, 'Noise cap should enable acoustic berm on Cedar Ridge');
     assert(visualConseq.roadFiber.includes('fiber'), `Municipal fiber should update street status, got: ${visualConseq.roadFiber}`);
     assert(visualConseq.roadFiber.includes('promenade'), `Car-free Main Street should update street status, got: ${visualConseq.roadFiber}`);
@@ -3367,6 +3407,9 @@ async function run() {
     assert.strictEqual(visualConseq.medicDronePadCorp, 'corp', 'Corporate air-medic pad should appear on Valley Clinic (9, 10)');
     assert(visualConseq.medicCorpDrones >= 2, `Corporate air-medic drones should fly from Valley Clinic, got ${visualConseq.medicCorpDrones}`);
     assert.strictEqual(visualConseq.corpFintech, 'fintech_branch', 'Instant-Credit Fintech Branch should appear on Main St. (7, 9)');
+    assert.strictEqual(visualConseq.corpMaterials, 'evap_materials_annex', 'Evaporative Materials-AI Annex should appear on Cedar Ridge slot 2 (3, 1)');
+    assert.strictEqual(visualConseq.corpDronePad, 'drone_staging_pad', 'Automated Drone Staging Pad should appear on south riverbank (14, 15)');
+    assert.strictEqual(visualConseq.corpRefurb, 'vendor_bot_depot', 'Vendor Bot Trade-In Showroom should appear on Main St. West (4, 9)');
     assert.strictEqual(visualConseq.corpGeo, 'geothermal_gas_vault', 'Ridge Gas-Turbine Vault should appear on Cedar Ridge slot 4');
     assert(visualConseq.corpRoad.includes('Corporate-managed'), `Corp streets should update street status, got: ${visualConseq.corpRoad}`);
     assert(visualConseq.patrolDrones >= 3 && visualConseq.insurerDrones >= 2, 'Corporate drones should fly over town');

@@ -745,6 +745,41 @@ export function evolveTown(town, state, opts = {}) {
           spotTone = 'corp';
           spotLabel = 'Evaporative Inference Annex';
         }
+      } else if ((flags.districtHeatHub || flags.evapMaterialsAnnex) && lot.slotIndex === 2) {
+        if (flags.districtHeatHub) {
+          lot.level = 2;
+          lot.owner = 'shared';
+          lot.archetype = 'district_heat_hub';
+          lot.condition = 'vibrant';
+          lot.solar = true;
+          lot.cooling = 'closed';
+          lot.power = 'solar';
+          lot.noiseCapped = Boolean(flags.noiseCapped);
+          lot.label = 'Materials-AI District-Heat Hall';
+          lot.statusText = '20 MW closed-loop solar + battery racks · insulated copper loop warms town homes';
+          summary.activeBuildings++;
+          summary.solarRoofs++;
+          summary.landmarksBuilt++;
+          spotPriority = 9;
+          spotTone = 'coop';
+          spotLabel = 'District-Heat AI Hall';
+        } else {
+          lot.level = 2;
+          lot.owner = 'keystone';
+          lot.archetype = 'evap_materials_annex';
+          lot.condition = 'smoky';
+          lot.solar = false;
+          lot.cooling = 'river';
+          lot.power = 'gas';
+          lot.noiseCapped = Boolean(flags.noiseCapped);
+          lot.label = 'Evaporative Materials-AI Annex';
+          lot.statusText = '20 MW river-cooled racks on gas peakers · heavy steam & ridge exhaust';
+          summary.activeBuildings++;
+          summary.landmarksBuilt++;
+          spotPriority = 9;
+          spotTone = 'corp';
+          spotLabel = 'Evaporative Materials Annex';
+        }
       } else if (hasKeystone) {
         const expandedSlots = hasKeystoneExpansion ? 6 : 4;
         if (lot.slotIndex < expandedSlots) {
@@ -1482,6 +1517,35 @@ export function evolveTown(town, state, opts = {}) {
         spotPriority = 9;
         spotTone = 'coop';
         spotLabel = 'River Heat Bathhouse';
+      } else if (lot.slotIndex === 15 && (flags.riverAmphitheater || flags.droneStagingPad)) {
+        if (flags.riverAmphitheater) {
+          lot.level = 2;
+          lot.owner = 'coop';
+          lot.archetype = 'river_amphitheater';
+          lot.condition = 'vibrant';
+          lot.solar = true;
+          lot.label = 'Cedar River Timber Amphitheater';
+          lot.statusText = 'Curved cedar acoustic shell, stepped lawn & lantern-lit summer stage';
+          summary.activeBuildings++;
+          summary.solarRoofs++;
+          summary.landmarksBuilt++;
+          spotPriority = 9;
+          spotTone = 'coop';
+          spotLabel = 'River Amphitheater';
+        } else {
+          lot.level = 2;
+          lot.owner = 'keystone';
+          lot.archetype = 'drone_staging_pad';
+          lot.condition = 'active';
+          lot.solar = false;
+          lot.label = 'Automated Drone Staging Pad';
+          lot.statusText = '24/7 delivery-drone tarmac & cargo lockers above Cedar Falls';
+          summary.activeBuildings++;
+          summary.landmarksBuilt++;
+          spotPriority = 8;
+          spotTone = 'corp';
+          spotLabel = 'Drone Staging Pad';
+        }
       } else if (lot.slotIndex === 15 && flags.privateRiverSpa && hasEastVenue) {
         lot.level = 2;
         lot.owner = 'keystone';
@@ -1614,6 +1678,7 @@ export function evolveTown(town, state, opts = {}) {
       const shouldFill =
         !lot.startsEmpty ||
         (flags.supperHalls && lot.slotIndex === 9) ||
+        ((flags.robotRefurbCoop || flags.vendorBotTradeIn) && lot.slotIndex === 6) ||
         (unlocked && (growthFill > lot.seed * 0.72 || hasCoopMarket || hasLuxuryLofts || hasChains || hasEnterpriseTowers));
 
       if (!shouldFill) {
@@ -1743,6 +1808,34 @@ export function evolveTown(town, state, opts = {}) {
           spotPriority = 8;
           spotTone = 'corp';
           spotLabel = 'Fintech Lending Branch';
+        } else if (flags.robotRefurbCoop && lot.slotIndex === 6) {
+          lot.level = 2;
+          lot.owner = 'coop';
+          lot.archetype = 'robot_refurb_shop';
+          lot.condition = 'vibrant';
+          lot.solar = true;
+          lot.label = 'Co-op Robot Refurb & Parts Bay';
+          lot.statusText = 'Right-to-repair Main St. West bay · open diagnostics, battery swaps & apprentices';
+          summary.activeBuildings++;
+          summary.shopsVibrant++;
+          summary.solarRoofs++;
+          summary.landmarksBuilt++;
+          spotPriority = 9;
+          spotTone = 'coop';
+          spotLabel = 'Co-op Robot Refurb Bay';
+        } else if (flags.vendorBotTradeIn && lot.slotIndex === 6) {
+          lot.level = 2;
+          lot.owner = 'keystone';
+          lot.archetype = 'vendor_bot_depot';
+          lot.condition = 'active';
+          lot.solar = false;
+          lot.label = 'Vendor Bot Trade-In Showroom';
+          lot.statusText = 'Locked corporate trade-in showroom · scraps repairable chassis on subscription';
+          summary.activeBuildings++;
+          summary.landmarksBuilt++;
+          spotPriority = 8;
+          spotTone = 'corp';
+          spotLabel = 'Bot Trade-In Showroom';
         } else if (hasCoopMarket && (lot.slotIndex === 0 || lot.slotIndex === 3)) {
           lot.level = milestone >= 2 ? 3 : 2;
           lot.owner = 'coop';
