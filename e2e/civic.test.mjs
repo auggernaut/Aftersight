@@ -329,8 +329,24 @@ test('late-game abundance landmarks surface in cashflow and environment drivers'
 
   const corp = createInitialState();
   corp.flags.evapMaterialsAnnex = true;
+  corp.flags.evapResearchAnnex = true;
   const corpCf = computeCashflowBreakdown(corp);
   assert(corpCf.items.some(it => it.id === 'evap_materials' && it.amount === -0.08));
+  assert(corpCf.items.some(it => it.id === 'evap_research' && it.amount === -0.08));
   const corpEnv = getMeterFactors(corp, 'energyWater', 6);
   assert(corpEnv.some(f => f.label === 'Evaporative materials annex' && f.dir === '-'));
+  assert(corpEnv.some(f => f.label === 'Evaporative research annex' && f.dir === '-'));
+
+  const decade = createInitialState();
+  Object.assign(decade.flags, {
+    solarHydroCommons: true,
+    watershedRights: true,
+    timebankCoop: true,
+  });
+  const decCf = computeCashflowBreakdown(decade);
+  assert(decCf.items.some(it => it.id === 'solar_hydro_commons' && it.amount === 0.09));
+  assert(decCf.items.some(it => it.id === 'timebank_coop' && it.amount === -0.03));
+  const decEnv = getMeterFactors(decade, 'energyWater', 6);
+  assert(decEnv.some(f => f.label === 'South Ridge research hub' && f.dir === '+'));
+  assert(decEnv.some(f => f.label === 'Cedar River charter' && f.dir === '+'));
 });

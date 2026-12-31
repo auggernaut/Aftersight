@@ -451,6 +451,71 @@ function buildHouseLot(b, flatB, emB, addTree, u, v, z, lot, season, dusk, info)
   flatB.addGroundQuad(u + 0.04, v + 0.04, u + 0.96, v + 0.96, z + 0.01, yardCol);
   flatB.addGroundQuad(u + 0.43, v + 0.72, u + 0.57, v + 0.96, z + 0.018, boarded ? '#8f8878' : '#d2cbb9');
 
+  // Valley Time & Craft Commons (free kilns, looms, instruments & open AI studio desks beside Town Square)
+  if (lot.archetype === 'time_commons_studio') {
+    const lawn = season === 'winter' ? '#d4e0e2' : '#73b85c';
+    flatB.addGroundQuad(u + 0.04, v + 0.04, u + 0.96, v + 0.96, z + 0.012, lawn);
+    flatB.addGroundQuad(u + 0.1, v + 0.56, u + 0.9, v + 0.92, z + 0.02, '#e2d6be');
+    addGroundBlob(flatB, u + 0.1, v + 0.08, u + 0.88, v + 0.58, z);
+
+    // Sunlit timber-and-cream studio hall on north half + emerald solar gable roof
+    const h = 1.54;
+    b.addBox(u + 0.1, v + 0.1, u + 0.86, v + 0.56, z, z + h, '#f6ebd4', { noTop: true });
+    b.facades?.clad('wood', u + 0.1, v + 0.1, u + 0.86, v + 0.56, z, z + h, '#f6ebd4');
+    b.facades?.door('north', v + 0.092, u + 0.48, z, 0.18, 0.78, 1);
+    b.facades?.door('south', v + 0.568, u + 0.46, z, 0.18, 0.78, 1);
+    b.facades?.sign('north', v + 0.092, u + 0.14, u + 0.82, z + 1.14, 'Time Commons');
+    b.facades?.sign('south', v + 0.568, u + 0.14, u + 0.82, z + 1.14, 'Time Commons');
+    b.addWindowGrid(u + 0.1, v + 0.1, u + 0.86, v + 0.56, z + 0.2, z + 1.06, {
+      floors: 1, colsU: 3, colsV: 2, northDoor: true, southDoor: true, litChance: dusk > 0.18 ? 0.92 : 0.7, dusk, seed: lot.seed,
+    }, emB);
+    b.addGable(u + 0.06, v + 0.06, u + 0.9, v + 0.6, z + h, 0.66, '#238a6b', '#f6ebd4', 'u');
+    b.addSlopedSolarPanel(u + 0.1, v + 0.09, u + 0.86, v + 0.57, z + h, 0.66, 'u');
+    // Glowing studio windows facing the courtyard
+    const winDst = dusk > 0.18 ? emB : b;
+    winDst.addBox(u + 0.16, v + 0.555, u + 0.36, v + 0.58, z + 0.22, z + 1.02, dusk > 0.18 ? '#ffda78' : '#a8dfe6');
+    winDst.addBox(u + 0.58, v + 0.555, u + 0.8, v + 0.58, z + 0.22, z + 1.02, dusk > 0.18 ? '#ffda78' : '#a8dfe6');
+    // Terracotta pottery kiln & chimney on east flank
+    b.addCylinder(u + 0.84, v + 0.68, 0.09, 0.075, z + 0.02, z + 0.76, '#c76442', 8);
+    b.addCylinder(u + 0.84, v + 0.68, 0.04, 0.032, z + 0.76, z + 1.48, '#a65134', 6);
+    emB.addBox(u + 0.79, v + 0.74, u + 0.88, v + 0.77, z + 0.2, z + 0.42, '#ffae42');
+    // Open-air loom & craft workbench courtyard + warm lantern string
+    b.addBox(u + 0.16, v + 0.66, u + 0.52, v + 0.84, z + 0.02, z + 0.28, '#be8148');
+    b.addBeam([u + 0.14, v + 0.88, z + 0.02], [u + 0.14, v + 0.88, z + 1.0], 0.015, '#5e4731');
+    b.addBeam([u + 0.72, v + 0.88, z + 0.02], [u + 0.72, v + 0.88, z + 1.0], 0.015, '#5e4731');
+    b.addBeam([u + 0.14, v + 0.88, z + 0.96], [u + 0.72, v + 0.88, z + 0.96], 0.009, '#7a5f46');
+    for (let i = 0; i < 3; i++) {
+      const lx = u + 0.24 + i * 0.18;
+      emB.addBox(lx - 0.024, v + 0.856, lx + 0.024, v + 0.904, z + 0.88, z + 0.96, '#ffe07d');
+    }
+    info.heightZ = h + 0.72;
+    return;
+  }
+
+  // Keycard Creative Member Club (paid private glass studio beside Town Square)
+  if (lot.archetype === 'keycard_creative_club') {
+    flatB.addGroundQuad(u + 0.04, v + 0.04, u + 0.96, v + 0.96, z + 0.012, '#696f7a');
+    addGroundBlob(flatB, u + 0.12, v + 0.12, u + 0.88, v + 0.68, z);
+    const h = 1.88;
+    b.addBox(u + 0.12, v + 0.12, u + 0.88, v + 0.66, z, z + h, '#2c3342');
+    b.facades?.clad('metal', u + 0.12, v + 0.12, u + 0.88, v + 0.66, z, z + h, '#2c3342');
+    b.facades?.door('north', v + 0.112, u + 0.5, z, 0.18, 0.82, 2);
+    b.addBox(u + 0.1, v + 0.1, u + 0.9, v + 0.68, z + h, z + h + 0.14, '#1e232e');
+    emB.addBox(u + 0.11, v + 0.11, u + 0.89, v + 0.67, z + 1.48, z + 1.66, '#9c54eb');
+    emB.addBox(u + 0.18, v + 0.105, u + 0.38, v + 0.125, z + 0.3, z + 1.26, '#58d4ed');
+    emB.addBox(u + 0.62, v + 0.105, u + 0.82, v + 0.125, z + 0.3, z + 1.26, '#b474ff');
+    emB.addBox(u + 0.18, v + 0.652, u + 0.46, v + 0.678, z + 0.3, z + 1.26, '#58d4ed');
+    emB.addBox(u + 0.54, v + 0.652, u + 0.82, v + 0.678, z + 0.3, z + 1.26, '#b474ff');
+    // Keycard security gate & fenced terrace along south edge
+    flatB.addBeam([u + 0.12, v + 0.88, z + 0.3], [u + 0.88, v + 0.88, z + 0.3], 0.014, '#3e4452');
+    for (const pu of [0.12, 0.42, 0.58, 0.88]) {
+      flatB.addBox(u + pu - 0.016, v + 0.864, u + pu + 0.016, v + 0.896, z + 0.01, z + 0.36, '#363c4a');
+    }
+    emB.addBox(u + 0.44, v + 0.865, u + 0.56, v + 0.895, z + 0.22, z + 0.32, '#d9534f');
+    info.heightZ = h + 0.2;
+    return;
+  }
+
   // Maple Ave. Neighborhood Nursery (co-op childcare commons)
   if (lot.archetype === 'nursery_commons') {
     const lawn = season === 'winter' ? '#d4e0e2' : '#74b85b';
@@ -990,6 +1055,98 @@ function buildShopLot(b, flatB, emB, u, v, z, lot, dusk, info, town) {
     emB.addBox(u + 0.58, v + 0.148, u + 0.84, v + 0.172, z + 0.42, z + 1.12, '#b775ff');
     b.addBox(u + 0.45, v + 0.145, u + 0.55, v + 0.175, z, z + 1.05, '#191d26');
     info.heightZ = 1.96;
+    return;
+  }
+
+  // Bridge-Side Co-op Rail-Spur Transfer Yard (quiet steel rail siding + electric last-mile transfer shed)
+  if (lot.archetype === 'rail_transfer_coop') {
+    flatB.addGroundQuad(u + 0.03, v + 0.03, u + 0.97, v + 0.97, z + 0.012, '#c8c3b6');
+    // Timber ties & twin steel rails along south siding apron
+    for (let i = 0; i < 6; i++) {
+      const tu = u + 0.08 + i * 0.16;
+      flatB.addBox(tu, v + 0.72, tu + 0.055, v + 0.92, z + 0.012, z + 0.04, '#6b4c32');
+    }
+    flatB.addBeam([u + 0.03, v + 0.76, z + 0.05], [u + 0.97, v + 0.76, z + 0.05], 0.014, '#707b85');
+    flatB.addBeam([u + 0.03, v + 0.88, z + 0.05], [u + 0.97, v + 0.88, z + 0.05], 0.014, '#707b85');
+    // Warm-white & emerald transfer shed with orange co-op stripe & solar gable roof
+    b.addBox(u + 0.1, v + 0.14, u + 0.88, v + 0.64, z, z + 1.44, COOP_PAL.body, { noTop: true });
+    b.facades?.clad('metal', u + 0.1, v + 0.14, u + 0.88, v + 0.64, z, z + 1.44, COOP_PAL.body);
+    b.facades?.shutter('north', v + 0.132, u + 0.18, u + 0.56, z, 0.92);
+    b.facades?.sign('north', v + 0.132, u + 0.14, u + 0.84, z + 1.12, 'Rail Transfer');
+    b.addBox(u + 0.09, v + 0.13, u + 0.89, v + 0.65, z + 1.18, z + 1.32, COOP_PAL.stripe);
+    b.addBox(u + 0.092, v + 0.132, u + 0.888, v + 0.648, z + 1.32, z + 1.4, COOP_PAL.accent);
+    b.addGable(u + 0.06, v + 0.1, u + 0.92, v + 0.68, z + 1.44, 0.6, '#238a6b', COOP_PAL.body, 'u');
+    b.addSlopedSolarPanel(u + 0.1, v + 0.13, u + 0.88, v + 0.65, z + 1.44, 0.6, 'u');
+    // Docked quiet co-op electric transfer van facing Main St. north apron
+    b.addBox(u + 0.6, v + 0.03, u + 0.84, v + 0.12, z + 0.03, z + 0.34, COOP_PAL.body);
+    b.addBox(u + 0.6, v + 0.03, u + 0.84, v + 0.12, z + 0.18, z + 0.26, COOP_PAL.stripe);
+    emB.addBox(u + 0.62, v + 0.024, u + 0.82, v + 0.036, z + 0.26, z + 0.32, '#46e2ad');
+    info.heightZ = 2.1;
+    return;
+  }
+
+  // Overnight Freight Toll Plaza (automated semi weigh-in-motion & corporate toll gantries beside bridge)
+  if (lot.archetype === 'freight_toll_plaza') {
+    flatB.addGroundQuad(u + 0.03, v + 0.03, u + 0.97, v + 0.97, z + 0.012, '#5a606c');
+    // Weigh-in-motion concrete lane strips
+    flatB.addGroundQuad(u + 0.12, v + 0.56, u + 0.88, v + 0.82, z + 0.022, '#7d8491');
+    // Dark graphite toll control bunker on north side
+    b.addBox(u + 0.14, v + 0.14, u + 0.86, v + 0.44, z, z + 1.24, '#2b313e');
+    emB.addBox(u + 0.13, v + 0.13, u + 0.87, v + 0.45, z + 0.96, z + 1.12, '#9e54eb');
+    // Twin steel overhead toll scanner gantries spanning the weigh lane
+    for (const gu of [u + 0.28, u + 0.72]) {
+      b.addBox(gu - 0.03, v + 0.5, gu + 0.03, v + 0.56, z, z + 1.72, '#4b5362');
+      b.addBox(gu - 0.03, v + 0.84, gu + 0.03, v + 0.9, z, z + 1.72, '#4b5362');
+      b.addBox(gu - 0.04, v + 0.48, gu + 0.04, v + 0.92, z + 1.62, z + 1.78, '#343b4a');
+      emB.addBox(gu - 0.045, v + 0.56, gu + 0.045, v + 0.84, z + 1.65, z + 1.75, '#58dcf5');
+    }
+    info.heightZ = 1.84;
+    return;
+  }
+
+  // Main St. Hand-Craft Row (rent-capped artisan bootmaker, luthier & timber joinery shops)
+  if (lot.archetype === 'craft_row') {
+    b.facades?.clad('wood', u + 0.1, v + 0.16, u + 0.9, v + 0.84, z, z + 1.54, '#e3c79e');
+    b.facades?.door('north', v + 0.152, u + 0.34, z, 0.16, 0.82, 1);
+    b.facades?.door('north', v + 0.152, u + 0.68, z, 0.16, 0.82, 1);
+    b.facades?.sign('north', v + 0.152, u + 0.14, u + 0.86, z + 1.18, 'Craft Row');
+    flatB.addGroundQuad(u + 0.03, v + 0.03, u + 0.97, v + 0.97, z + 0.012, '#d8cfbe');
+    b.addBox(u + 0.1, v + 0.16, u + 0.9, v + 0.84, z, z + 1.54, '#e3c79e', { noTop: true });
+    b.addBox(u + 0.09, v + 0.15, u + 0.91, v + 0.85, z, z + 0.24, '#9e5d3d');
+    b.addGable(u + 0.06, v + 0.12, u + 0.94, v + 0.88, z + 1.54, 0.68, '#268468', '#e3c79e', 'u');
+    b.addSlopedSolarPanel(u + 0.1, v + 0.15, u + 0.9, v + 0.85, z + 1.54, 0.68, 'u');
+    b.addWindowGrid(u + 0.1, v + 0.16, u + 0.9, v + 0.84, z + 0.24, z + 1.06, {
+      floors: 1, colsU: 3, colsV: 2, northDoor: true, litChance: dusk > 0.18 ? 0.92 : 0.72, dusk, seed: lot.seed,
+    }, emB);
+    // Warm striped artisan awnings & sidewalk display bench facing Main Street (north)
+    const awCols = ['#d9613f', '#f5ebd6', '#d9613f'];
+    for (let i = 0; i < 3; i++) {
+      const au = u + 0.14 + i * 0.24;
+      b.addQuadRaw(
+        [au, (z + 0.96) * Z_SCALE, v + 0.16],
+        [au, (z + 0.72) * Z_SCALE, v + 0.03],
+        [au + 0.23, (z + 0.72) * Z_SCALE, v + 0.03],
+        [au + 0.23, (z + 0.96) * Z_SCALE, v + 0.16],
+        awCols[i],
+      );
+    }
+    b.addBox(u + 0.16, v + 0.04, u + 0.44, v + 0.12, z + 0.02, z + 0.26, '#b57842');
+    emB.addBox(u + 0.48, v + 0.05, u + 0.54, v + 0.1, z + 0.82, z + 0.92, '#ffd978');
+    info.heightZ = 2.28;
+    return;
+  }
+
+  // Main St. Co-op CNC Craft Studio (hybrid artisan + shared precision mill)
+  if (lot.archetype === 'cnc_craft_studio') {
+    b.facades?.clad('wood', u + 0.1, v + 0.16, u + 0.9, v + 0.84, z, z + 1.56, '#dfcfb7');
+    b.facades?.door('north', v + 0.152, u + 0.34, z, 0.17, 0.82, 1);
+    b.facades?.sign('north', v + 0.152, u + 0.14, u + 0.86, z + 1.24, 'CNC Craft');
+    flatB.addGroundQuad(u + 0.03, v + 0.03, u + 0.97, v + 0.97, z + 0.012, '#d1ccc0');
+    b.addBox(u + 0.1, v + 0.16, u + 0.9, v + 0.84, z, z + 1.56, '#dfcfb7');
+    b.addBox(u + 0.08, v + 0.14, u + 0.92, v + 0.86, z + 1.56, z + 1.76, '#2e7c8a', { withBottom: true });
+    b.addSolarPanel(u + 0.16, v + 0.2, u + 0.84, v + 0.78, z + 1.76);
+    emB.addBox(u + 0.5, v + 0.15, u + 0.84, v + 0.175, z + 0.26, z + 1.06, '#7ee0e6');
+    info.heightZ = 1.88;
     return;
   }
 
@@ -2463,6 +2620,24 @@ function buildFarmLot(b, flatB, emB, glassB, u, v, z, lot, season, info) {
     }
     b.addCylinder(u + 0.105, v + 0.12, 0.022, 0.018, z + 0.02, z + 0.28, '#cfd8de', 6);
     b.addBox(u + 0.075, v + 0.09, u + 0.135, v + 0.15, z + 0.28, z + 0.33, '#28997a');
+  }
+
+  // Native wildflower pollinator strips woven along orchard & farm borders
+  if (lot.wildflowers && !parched) {
+    flatB.addGroundQuad(u + 0.05, v + 0.04, u + 0.95, v + 0.115, z + 0.024, '#5fa852');
+    flatB.addGroundQuad(u + 0.05, v + 0.885, u + 0.95, v + 0.96, z + 0.024, '#5fa852');
+    const petals = ['#f2c43d', '#e86f4c', '#a36de0', '#e35674'];
+    for (let i = 0; i < 6; i++) {
+      const fu = u + 0.1 + i * 0.15;
+      const c1 = petals[(i + Math.floor(lot.seed * 10)) % petals.length];
+      const c2 = petals[(i + 2 + Math.floor(lot.seed * 10)) % petals.length];
+      flatB.addBox(fu, v + 0.055, fu + 0.055, v + 0.1, z + 0.024, z + 0.13, c1);
+      flatB.addBox(fu + 0.03, v + 0.9, fu + 0.085, v + 0.945, z + 0.024, z + 0.13, c2);
+    }
+  } else if (lot.pollinatorHives && !parched && lot.seed > 0.35) {
+    // Metered corporate micro-pollinator drone hives along farm edge
+    b.addBox(u + 0.78, v + 0.05, u + 0.93, v + 0.16, z + 0.02, z + 0.34, '#323846');
+    emB.addBox(u + 0.79, v + 0.045, u + 0.92, v + 0.165, z + 0.24, z + 0.3, '#9e54eb');
   }
 
   if (lot.agrivoltaics && !parched) {

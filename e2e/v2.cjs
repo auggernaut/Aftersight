@@ -231,6 +231,16 @@ const THRIVING_PICKS = {
   fu_refurb_parts_shortage: 'fund_open_controller_board',
   zero_bill_porch_homes: 'town_zero_bill_bond',
   living_archives_oral_commons: 'open_time_craft_commons',
+  solar_hydro_compute_commons: 'south_research_closed_solar',
+  fu_regional_research_surge: 'expand_cistern_batteries',
+  valley_music_instrument_guild: 'open_instrument_library',
+  river_watershed_rights_charter: 'charter_watershed_guardianship',
+  intergenerational_apprentice_homes: 'fund_land_trust_adus',
+  open_clinic_preventive_genomics: 'town_privacy_locked_lab',
+  fu_clinic_data_subpoena: 'encrypt_patient_commons_trust',
+  autonomous_orchard_harvest_feast: 'launch_harvest_commons_baskets',
+  civic_timebank_care_network: 'back_valley_timebank_hall',
+  decade_valley_commons_compact: 'sign_three_town_compact',
 };
 
 const DECLINING_PICKS = {
@@ -399,6 +409,16 @@ const DECLINING_PICKS = {
   fu_refurb_parts_shortage: 'pay_vendor_unlock_fee',
   zero_bill_porch_homes: 'allow_fintech_solar_liens',
   living_archives_oral_commons: 'ticketed_creative_club',
+  solar_hydro_compute_commons: 'south_research_evap_gas',
+  fu_regional_research_surge: 'bill_peak_research_surcharge',
+  valley_music_instrument_guild: 'sponsor_ai_music_kiosks',
+  river_watershed_rights_charter: 'launch_water_credit_market',
+  intergenerational_apprentice_homes: 'allow_short_term_adu_apps',
+  open_clinic_preventive_genomics: 'join_national_health_network',
+  fu_clinic_data_subpoena: 'trade_trends_for_discounts',
+  autonomous_orchard_harvest_feast: 'export_luxury_valley_crates',
+  civic_timebank_care_network: 'license_gig_care_app',
+  decade_valley_commons_compact: 'sell_regional_utility_access',
 };
 
 async function playYears(page, picks, targetMonths = 54, { onAfterChoice, useTouch = false } = {}) {
@@ -1043,7 +1063,7 @@ async function verifyRotationAndStreetNav(page, { useTouch = false, label = 'des
 
   // 8. Click/tap a walkable ground point ahead to move down the street (stays inside [0, 18])
   const findGroundPoint = () =>
-    page.evaluate(() => {
+    page.evaluate((pointerType) => {
       const r = window.__AS.renderer;
       const w = window.innerWidth;
       const h = window.innerHeight;
@@ -1058,7 +1078,7 @@ async function verifyRotationAndStreetNav(page, { useTouch = false, label = 'des
           const sx = Math.round(w * fx);
           const sy = Math.round(h * fy);
           if (inRect(infoRect, sx, sy) || inRect(backRect, sx, sy)) continue;
-          const hit = r.pickStreetTarget(sx, sy);
+          const hit = r.pickStreetTarget(sx, sy, { pointerType });
           if (hit && hit.kind === 'ground') {
             const dist = Math.hypot(hit.x - cur.x, hit.z - cur.z);
             if (dist >= 0.7 && (!best || dist > best.dist)) {
@@ -1069,7 +1089,7 @@ async function verifyRotationAndStreetNav(page, { useTouch = false, label = 'des
         if (best && best.dist >= 1.2) break;
       }
       return best;
-    });
+    }, useTouch ? 'touch' : 'mouse');
 
   let groundProbe = await findGroundPoint();
   for (let turn = 0; !groundProbe && turn < 6; turn++) {
@@ -1079,20 +1099,31 @@ async function verifyRotationAndStreetNav(page, { useTouch = false, label = 'des
   }
   assert(groundProbe, `${label}: expected a walkable road/ground point ahead in Street View`);
 
-  if (!useTouch) {
-    await page.mouse.move(groundProbe.sx, groundProbe.sy);
-    await page.waitForTimeout(120);
-  }
   const posBeforeMove = await page.evaluate(() => window.__aftersightCamera.streetPos);
-  if (!useTouch) {
-    await page.mouse.click(groundProbe.sx, groundProbe.sy);
-  } else {
-    await page.touchscreen.tap(groundProbe.sx, groundProbe.sy);
+  let movedXZ = 0;
+  let posAfterMove = posBeforeMove;
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const probe = attempt === 0 ? groundProbe : await findGroundPoint();
+    if (!probe) {
+      await page.waitForTimeout(180);
+      continue;
+    }
+    if (!useTouch) {
+      await page.mouse.move(probe.sx, probe.sy);
+      await page.waitForTimeout(120);
+      await page.mouse.click(probe.sx, probe.sy);
+    } else {
+      await page.touchscreen.tap(probe.sx, probe.sy);
+    }
+    await waitCameraSettled(3500);
+    posAfterMove = await page.evaluate(() => window.__aftersightCamera.streetPos);
+    movedXZ = Math.hypot(posAfterMove.x - posBeforeMove.x, posAfterMove.z - posBeforeMove.z);
+    if (movedXZ > 0.45) break;
+    // A passing vehicle/walker can cross the probed Main St. lane between probe and tap; let traffic pass and retry.
+    const tappedKind = await page.evaluate(() => window.__AS.streetState().kind);
+    if (tappedKind !== 'vehicle' && tappedKind !== 'resident') break;
+    await page.waitForTimeout(350);
   }
-  await waitCameraSettled(3500);
-
-  const posAfterMove = await page.evaluate(() => window.__aftersightCamera.streetPos);
-  const movedXZ = Math.hypot(posAfterMove.x - posBeforeMove.x, posAfterMove.z - posBeforeMove.z);
   assert(
     movedXZ > 0.45,
     `${label}: clicking/tapping ground in Street View must move streetPos in XZ (moved ${movedXZ.toFixed(3)})`,
@@ -3263,6 +3294,10 @@ async function run() {
         districtHeatHub: true,
         riverAmphitheater: true,
         robotRefurbCoop: true,
+        railTransferCoop: true,
+        craftRowCoop: true,
+        wildflowerCorridors: true,
+        commonsTimeStudio: true,
         farmWaterProtected: true,
         carFreeMainSt: true,
       });
@@ -3292,6 +3327,10 @@ async function run() {
       const districtHeatHub = eng.town.get(3, 1).lot.archetype;
       const riverAmphitheater = eng.town.get(14, 15).lot.archetype;
       const robotRefurbShop = eng.town.get(4, 9).lot.archetype;
+      const railTransferCoop = eng.town.get(13, 9).lot.archetype;
+      const craftRowCoop = eng.town.get(3, 9).lot.archetype;
+      const timeCommonsStudio = eng.town.get(11, 6).lot.archetype;
+      const wildflowerFarms = eng.town.tiles.filter((t) => t.lot && t.lot.wildflowers).length;
       const ridgeBerm = Boolean(eng.town.get(1, 2).lot.noiseCapped);
       const roadFiber = eng.town.get(8, 8).statusText || '';
       const agrivoltaicFarms = eng.town.tiles.filter((t) => t.lot && t.lot.agrivoltaics).length;
@@ -3327,6 +3366,9 @@ async function run() {
         evapMaterialsAnnex: true,
         droneStagingPad: true,
         vendorBotTradeIn: true,
+        nightFreightTolls: true,
+        corpPollinatorDrones: true,
+        memberCreativeClub: true,
         geothermalGasVault: true,
       });
       eng.advanceOneMonth();
@@ -3346,6 +3388,9 @@ async function run() {
       const corpMaterials = eng.town.get(3, 1).lot.archetype;
       const corpDronePad = eng.town.get(14, 15).lot.archetype;
       const corpRefurb = eng.town.get(4, 9).lot.archetype;
+      const corpTollPlaza = eng.town.get(13, 9).lot.archetype;
+      const corpClub = eng.town.get(11, 6).lot.archetype;
+      const pollinatorHiveFarms = eng.town.tiles.filter((t) => t.lot && t.lot.pollinatorHives).length;
       const corpGeo = eng.town.get(2, 2).lot.archetype;
       const corpRoad = eng.town.get(8, 8).statusText || '';
       const patrolDrones = eng.agents.drones.filter((d) => d.kind === 'patrol').length;
@@ -3355,10 +3400,10 @@ async function run() {
         depot0, depot1, school1, clinic0, clinic1, riverEast, riverBathhouse, ridgeObs, ridgeGeo,
         mapleNursery, mapleElder, sabbaticalStudio, centuryArch, gridLinkArch, gridLinkMode,
         batteryDome, orchardCannery, postalCommons, solarInferenceHub, medicDronePadCoop, medicCoopDrones, creditUnionCoop,
-        districtHeatHub, riverAmphitheater, robotRefurbShop,
+        districtHeatHub, riverAmphitheater, robotRefurbShop, railTransferCoop, craftRowCoop, timeCommonsStudio, wildflowerFarms,
         ridgeBerm, roadFiber, agrivoltaicFarms, irrigatedFarms,
         fireDrones, firePulses,
-        corpDepot0, corpDepot1, corpRiver, corpCare, corpElder, corpGridLink, corpBattery, corpPacking, corpLockers, corpInferenceHub, medicDronePadCorp, medicCorpDrones, corpFintech, corpMaterials, corpDronePad, corpRefurb, corpGeo, corpRoad, patrolDrones, insurerDrones,
+        corpDepot0, corpDepot1, corpRiver, corpCare, corpElder, corpGridLink, corpBattery, corpPacking, corpLockers, corpInferenceHub, medicDronePadCorp, medicCorpDrones, corpFintech, corpMaterials, corpDronePad, corpRefurb, corpTollPlaza, corpClub, pollinatorHiveFarms, corpGeo, corpRoad, patrolDrones, insurerDrones,
       };
     });
     assert.strictEqual(visualConseq.depot0, 'robot_coop', 'Slot 0 of Mill St. depot should show Robot Co-op');
@@ -3386,6 +3431,10 @@ async function run() {
     assert.strictEqual(visualConseq.districtHeatHub, 'district_heat_hub', 'Materials-AI District-Heat Hall should appear on Cedar Ridge slot 2 (3, 1)');
     assert.strictEqual(visualConseq.riverAmphitheater, 'river_amphitheater', 'Cedar River Timber Amphitheater should appear on south riverbank (14, 15)');
     assert.strictEqual(visualConseq.robotRefurbShop, 'robot_refurb_shop', 'Co-op Robot Refurb & Parts Bay should appear on Main St. West (4, 9)');
+    assert.strictEqual(visualConseq.railTransferCoop, 'rail_transfer_coop', 'Co-op Rail Transfer Yard should appear beside River Bridge (13, 9)');
+    assert.strictEqual(visualConseq.craftRowCoop, 'craft_row', 'Main St. Hand-Craft Row should appear on Main St. West (3, 9)');
+    assert.strictEqual(visualConseq.timeCommonsStudio, 'time_commons_studio', 'Time & Craft Commons should appear beside Town Square (11, 6)');
+    assert(visualConseq.wildflowerFarms >= 5, `Wildflower corridors should bloom across multiple farm lots, got ${visualConseq.wildflowerFarms}`);
     assert.strictEqual(visualConseq.ridgeBerm, true, 'Noise cap should enable acoustic berm on Cedar Ridge');
     assert(visualConseq.roadFiber.includes('fiber'), `Municipal fiber should update street status, got: ${visualConseq.roadFiber}`);
     assert(visualConseq.roadFiber.includes('promenade'), `Car-free Main Street should update street status, got: ${visualConseq.roadFiber}`);
@@ -3410,6 +3459,9 @@ async function run() {
     assert.strictEqual(visualConseq.corpMaterials, 'evap_materials_annex', 'Evaporative Materials-AI Annex should appear on Cedar Ridge slot 2 (3, 1)');
     assert.strictEqual(visualConseq.corpDronePad, 'drone_staging_pad', 'Automated Drone Staging Pad should appear on south riverbank (14, 15)');
     assert.strictEqual(visualConseq.corpRefurb, 'vendor_bot_depot', 'Vendor Bot Trade-In Showroom should appear on Main St. West (4, 9)');
+    assert.strictEqual(visualConseq.corpTollPlaza, 'freight_toll_plaza', 'Overnight Freight Toll Plaza should appear beside River Bridge (13, 9)');
+    assert.strictEqual(visualConseq.corpClub, 'keycard_creative_club', 'Keycard Creative Member Club should appear beside Town Square (11, 6)');
+    assert(visualConseq.pollinatorHiveFarms >= 5, `Corporate pollinator drone hives should appear across farm lots, got ${visualConseq.pollinatorHiveFarms}`);
     assert.strictEqual(visualConseq.corpGeo, 'geothermal_gas_vault', 'Ridge Gas-Turbine Vault should appear on Cedar Ridge slot 4');
     assert(visualConseq.corpRoad.includes('Corporate-managed'), `Corp streets should update street status, got: ${visualConseq.corpRoad}`);
     assert(visualConseq.patrolDrones >= 3 && visualConseq.insurerDrones >= 2, 'Corporate drones should fly over town');

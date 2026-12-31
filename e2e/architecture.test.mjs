@@ -22,6 +22,21 @@ test('construction, closure, upgrades and reopening retain their own visuals', (
   assert.equal(buildingFor({ ...town.get(10, 10).lot, archetype: 'pharmacy_coop' }), 'pharmacy');
   assert.equal(buildingFor({ role: 'tech_plateau', level: 3 }), 'serverhall');
   assert.equal(buildingFor({ role: 'tech_plateau', level: 0 }), undefined);
+  for (const arch of [
+    'ridge_observatory',
+    'geothermal_vault',
+    'geothermal_gas_vault',
+    'inference_solar_hub',
+    'inference_evap_hub',
+    'district_heat_hub',
+    'evap_materials_annex',
+  ]) {
+    assert.equal(
+      buildingFor({ role: 'tech_plateau', level: 2, condition: 'vibrant', archetype: arch }),
+      undefined,
+      `${arch} keeps its custom procedural model without overlapping serverhall`,
+    );
+  }
   assert.equal(buildingFor(town.get(9, 7).lot), undefined, 'leave the promenade clear');
 });
 
