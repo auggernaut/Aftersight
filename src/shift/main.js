@@ -64,6 +64,12 @@ function newTrip(trip=null){
   scene.reset(career.path==='coop'?'cooperative':career.path==='community'?'service':career.path==='equity'?'arcvan':'freight');
 }
 
+function syncScrollCue(){
+  const sheet=screen.querySelector('.sheet'),body=sheet?.querySelector('.content');
+  if(!sheet||!body)return;
+  sheet.classList.toggle('more-below',body.scrollHeight-body.scrollTop-body.clientHeight>4);
+}
+
 function show(next){
   resetInput();
   phase=next;
@@ -75,6 +81,11 @@ function show(next){
   }else{
     screen.innerHTML=phase==='drive'?driveView(run):panelView(phase,career,previous);
     if(phase==='drive')hud(run,route(run.van,run.target));
+    else{
+      const body=screen.querySelector('.sheet .content');
+      if(body)body.addEventListener('scroll',syncScrollCue,{passive:true});
+      requestAnimationFrame(syncScrollCue);
+    }
     save();
   }
   screen.scrollTop=0;
@@ -190,7 +201,7 @@ function inputs(){
   document.addEventListener('visibilitychange',()=>{if(document.hidden)pause()});
   window.addEventListener('blur',pause);
   window.addEventListener('pagehide',save);
-  window.addEventListener('resize',()=>{scene.resize();render(0)});
+  window.addEventListener('resize',()=>{scene.resize();syncScrollCue();render(0)});
 }
 
 function advance(dt) {

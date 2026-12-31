@@ -60,16 +60,22 @@ const explain=()=>`<p class="touch-tip">Use the arrows or swipe to turn. Hold th
 
 function brief(s,m){
   return `${timeline(s.index)}
-    <div class="eyebrow">Shift 0${s.index+1} / ${modes[m.mode]}</div>
-    <h2>${m.title}</h2><p class="headline">${m.headline}</p>
-    ${speaker(m)}
-    <div class="payout">
-      <div>${icon('box')}<b>${m.goal}</b> drops</div><div>${icon('time')}<b>${time(m.seconds)}</b></div>
-      <div>${icon('van')}<b>${m.fleet}</b> auto</div>
-    </div>
-    <p class="objective">${goals[m.mode]}</p>
-    <p class="tip">${tip(s)}</p>${keys()}${explain()}
-    <div class="actions">${button('drive','Clock in')}<span class="bonus">+${cash(m.bonus)} target bonus</span></div>`;
+    <div class="split">
+      <div class="col-a">
+        <div class="eyebrow">Shift 0${s.index+1} / ${modes[m.mode]}</div>
+        <h2>${m.title}</h2><p class="headline">${m.headline}</p>
+        ${speaker(m)}
+      </div>
+      <div class="col-b">
+        <div class="payout">
+          <div>${icon('box')}<b>${m.goal}</b> drops</div><div>${icon('time')}<b>${time(m.seconds)}</b></div>
+          <div>${icon('van')}<b>${m.fleet}</b> auto</div>
+        </div>
+        <p class="objective">${goals[m.mode]}</p>
+        <p class="tip">${tip(s)}</p>${keys()}${explain()}
+        <div class="actions">${button('drive','Clock in')}<span class="bonus">+${cash(m.bonus)} target bonus</span></div>
+      </div>
+    </div>`;
 }
 
 function receipt(r){
@@ -85,52 +91,75 @@ function result(s,m){
   const r=s.results[s.index],penalties=[];
   if(r.latePenalty)penalties.push(r.missed+' late (−'+r.latePenalty+')');
   if(r.bumpPenalty)penalties.push(r.crashes+' bumps (−'+r.bumpPenalty+')');
-  return `<div class="eyebrow">${m.year} / ${r.mastered?'Stretch target met':r.hit?'Target met':'Target missed'}</div>
-    <h2>${r.title}</h2>
-    <div class="stats"><span><b>${r.delivered} / ${r.goal}</b> drops</span><span><b>${r.combo}×</b> best streak</span><span><b>${r.trustDelta>0?'+':''}${r.trustDelta}</b> trust</span></div>
-    ${receipt(r)}
-    ${penalties.length?`<p class="tip">Trust lost · ${penalties.join(' · ')}</p>`:''}
-    ${r.favorLine?`<p class="tip">${r.favorLine}</p>`:''}
-    ${speaker(r)}
-    <div class="actions">${button('next',s.index===6?'See your future':'What comes next?')}</div>`;
+  return `<div class="split">
+    <div class="col-a">
+      <div class="eyebrow">${m.year} / ${r.mastered?'Stretch target met':r.hit?'Target met':'Target missed'}</div>
+      <h2>${r.title}</h2>
+      <div class="stats"><span><b>${r.delivered} / ${r.goal}</b> drops</span><span><b>${r.combo}×</b> best streak</span><span><b>${r.trustDelta>0?'+':''}${r.trustDelta}</b> trust</span></div>
+      ${receipt(r)}
+    </div>
+    <div class="col-b">
+      ${penalties.length?`<p class="tip">Trust lost · ${penalties.join(' · ')}</p>`:''}
+      ${r.favorLine?`<p class="tip">${r.favorLine}</p>`:''}
+      ${speaker(r)}
+      <div class="actions">${button('next',s.index===6?'See your future':'What comes next?')}</div>
+    </div>
+  </div>`;
 }
 
 function decision(s,m){
   const r=s.results[s.index];
-  return `<div class="eyebrow">After hours / ${m.year}</div>
-  <h2>${titles[s.index]}</h2>
-  ${speaker(r)}
-  <div class="choices">${choices(s).map(o=>`<button data-choice="${o.id}" ${o.disabled?'disabled':''}>
-    <span class="offer"><strong>${o.title}</strong><b>${o.price?signed(-o.price):'No fee'}</b></span>
-    <span class="detail">${o.detail}</span>
-    <small>${o.disabled||o.tag} ${o.disabled?'':'↗'}</small>
-  </button>`).join('')}</div>`;
+  return `<div class="split">
+    <div class="col-a">
+      <div class="eyebrow">After hours / ${m.year}</div>
+      <h2>${titles[s.index]}</h2>
+      ${speaker(r)}
+    </div>
+    <div class="col-b">
+      <div class="choices">${choices(s).map(o=>`<button data-choice="${o.id}" ${o.disabled?'disabled':''}>
+        <span class="offer"><strong>${o.title}</strong><b>${o.price?signed(-o.price):'No fee'}</b></span>
+        <span class="detail">${o.detail}</span>
+        <small>${o.disabled||o.tag} ${o.disabled?'':'↗'}</small>
+      </button>`).join('')}</div>
+    </div>
+  </div>`;
 }
 
 function future(s,previous){
   const e=ending(s);
   const line=v=>`<div class="comparison"><strong>${v.role}</strong><span>${cash(v.cash)}</span><span>${v.trust} trust</span><span>${v.results.filter(r=>r.hit).length}/7 targets</span></div>`;
-  return `<div class="eyebrow">Cedar Valley / 2036</div>
-    <h2>${e.title}</h2>${speaker(e)}
-    <p class="objective">${e.personal}</p><p class="tip">${e.town}</p>
-    <h3>Your shift log</h3>${line(s)}
-    ${previous?`<h3>Previous future · ${ending(previous).title}</h3>${line(previous)}`:''}
-    <div class="actions">${button('rewind','Rewind to the offer','primary','rewind')}${button('title','Main menu','subtle','back')}</div>
-    <p class="tip">Keep your first shift and the same outside events. Play another career and compare both futures here.</p>`;
+  return `<div class="split">
+    <div class="col-a">
+      <div class="eyebrow">Cedar Valley / 2036</div>
+      <h2>${e.title}</h2>${speaker(e)}
+      <p class="objective">${e.personal}</p><p class="tip">${e.town}</p>
+    </div>
+    <div class="col-b">
+      <h3>Your shift log</h3>${line(s)}
+      ${previous?`<h3>Previous future · ${ending(previous).title}</h3>${line(previous)}`:''}
+      <div class="actions">${button('rewind','Rewind to the offer','primary','rewind')}${button('title','Main menu','subtle','back')}</div>
+      <p class="tip">Keep your first shift and the same outside events. Play another career and compare both futures here.</p>
+    </div>
+  </div>`;
 }
 
 export function panelView(phase,s,previous) {
   const m=chapter(s);
   const body=phase==='brief'?brief(s,m):phase==='settle'?result(s,m):phase==='choose'?decision(s,m):
-    phase==='end'?future(s,previous):`
-      <div class="eyebrow">Off the clock · ${m.year}</div><h2>Paused</h2>
-      <p class="objective">${goals[m.mode]}</p>
-      <p class="tip">Tap a direction to cruise. Choose the next turn in advance. Boost through traffic to avoid a $25 repair bill. Late deliveries and repeat bumps cost trust. Orange crystals top up your boost.</p>
-      <p class="tip">${m.fleet?'Send a van for $90 per drop while you drive the next job. ':''}${m.goal} drops for ${cash(m.bonus)}. Reach ${m.stretch} for another ${cash(m.stretchBonus)}.</p>
-      ${keys()}${explain()}
-      <div class="actions">${button('resume','Resume')}${button('title','Save & exit','subtle','back')}</div>`;
+    phase==='end'?future(s,previous):`<div class="split">
+      <div class="col-a">
+        <div class="eyebrow">Off the clock · ${m.year}</div><h2>Paused</h2>
+        <p class="objective">${goals[m.mode]}</p>
+        <p class="tip">Tap a direction to cruise. Choose the next turn in advance. Boost through traffic to avoid a $25 repair bill. Late deliveries and repeat bumps cost trust. Orange crystals top up your boost.</p>
+      </div>
+      <div class="col-b">
+        <p class="tip">${m.fleet?'Send a van for $90 per drop while you drive the next job. ':''}${m.goal} drops for ${cash(m.bonus)}. Reach ${m.stretch} for another ${cash(m.stretchBonus)}.</p>
+        ${keys()}${explain()}
+        <div class="actions">${button('resume','Resume')}${button('title','Save & exit','subtle','back')}</div>
+      </div>
+    </div>`;
   return `<div class="scrim"><section class="sheet ${phase}">
-    <header><span>${icon('mark',25)} CV Express</span>${balances(s)}</header>
+    <header><span>${icon('mark',25)}<span class="brand-name">CV Express</span></span>${balances(s)}</header>
     <div class="content">${body}</div>
   </section>${phase==='brief'||phase==='choose'?'<button class="exit" data-do="title" aria-label="Save and exit">← Menu</button>':''}</div>`;
 }

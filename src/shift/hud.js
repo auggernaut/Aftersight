@@ -3,6 +3,7 @@ const $=id=>document.getElementById(id);
 const dirNames=['North','East','South','West'];
 const symbols=['↑','→','↓','←'];
 const point=v=>v*.605+89;
+const coarse=matchMedia('(pointer: coarse)');
 const text=(id,value)=>{const el=$(id);if(el.textContent!==value)el.textContent=value};
 
 function map(run,nav){
@@ -80,7 +81,7 @@ export function hud(run,nav) {
   if(!$('favor').hidden) {
     text('favorWho',favor.who+' · Radio');
     text('favorText',favor.text);
-    text('favorAction','Detour +8 trust · '+Math.ceil(favor.until-run.time)+'s  [R]');
+    text('favorAction','Detour +8 trust · '+Math.ceil(favor.until-run.time)+'s'+(coarse.matches?'':'  [R]'));
   }
   if(m.fleet){
     const button=$('send');
