@@ -498,7 +498,7 @@ export function createTown(seed = 202603) {
 }
 
 function getLotSignature(lot) {
-  return `${lot.role}:${lot.archetype}:${lot.level}:${lot.owner}:${lot.pharmacyAnnex ? 'rx' : ''}:${lot.medicDronePad || ''}:${lot.climateSolar ? 'cs' : ''}:${lot.gridExport || ''}:${lot.centuryArch ? 'ct' : ''}:${lot.irrigated ? 'ir' : ''}:${lot.condition === 'ruin' || lot.condition === 'vacant_weeds' ? lot.condition : 'ok'}`;
+  return `${lot.role}:${lot.archetype}:${lot.level}:${lot.owner}:${lot.pharmacyAnnex ? 'rx' : ''}:${lot.medicDronePad || ''}:${lot.climateSolar ? 'cs' : ''}:${lot.gridExport || ''}:${lot.centuryArch ? 'ct' : ''}:${lot.irrigated ? 'ir' : ''}:${lot.wildflowers ? 'wf' : ''}:${lot.pollinatorHives ? 'ph' : ''}:${lot.condition === 'ruin' || lot.condition === 'vacant_weeds' ? lot.condition : 'ok'}`;
 }
 
 export function tickConstruction(state) {
@@ -656,6 +656,8 @@ export function evolveTown(town, state, opts = {}) {
     lot.gridExport = null;
     lot.centuryArch = false;
     lot.irrigated = false;
+    lot.wildflowers = false;
+    lot.pollinatorHives = false;
     let spotPriority = 1;
     let spotTone = 'growth';
     let spotLabel = '';
@@ -1672,13 +1674,24 @@ export function evolveTown(town, state, opts = {}) {
           lot.statusText = `${lot.statusText} · protected river water rights`;
         }
       }
+      if (lot.role === 'farm_field' && !lot.greenhouse && lot.condition !== 'parched' && !flags.farmsCutOff) {
+        if (flags.wildflowerCorridors) {
+          lot.wildflowers = true;
+          lot.statusText = `${lot.statusText} · native wildflower pollinator strips`;
+        } else if (flags.corpPollinatorDrones) {
+          lot.pollinatorHives = true;
+          lot.statusText = `${lot.statusText} · metered pollinator drone hives`;
+        }
+      }
       summary.activeBuildings++;
     } else if (lot.role === 'commercial') {
       const unlocked = lot.expansionRing <= targetRoadStage;
       const shouldFill =
         !lot.startsEmpty ||
         (flags.supperHalls && lot.slotIndex === 9) ||
+        ((flags.craftRowCoop || flags.hybridCncCraft) && lot.slotIndex === 5) ||
         ((flags.robotRefurbCoop || flags.vendorBotTradeIn) && lot.slotIndex === 6) ||
+        ((flags.railTransferCoop || flags.nightFreightTolls) && lot.slotIndex === 10) ||
         (unlocked && (growthFill > lot.seed * 0.72 || hasCoopMarket || hasLuxuryLofts || hasChains || hasEnterpriseTowers));
 
       if (!shouldFill) {
@@ -1696,7 +1709,35 @@ export function evolveTown(town, state, opts = {}) {
         if (lot.startsEmpty) summary.plattedNewLots++;
 
         // Special decision-driven commercial landmarks on designated Main St. slots
-        if (hasEnterpriseTowers && lot.expansionRing === 2) {
+        if (flags.railTransferCoop && lot.slotIndex === 10) {
+          lot.level = 2;
+          lot.owner = 'coop';
+          lot.archetype = 'rail_transfer_coop';
+          lot.condition = 'vibrant';
+          lot.solar = true;
+          lot.label = 'Bridge-Side Co-op Rail Transfer Yard';
+          lot.statusText = 'Quiet steel rail siding & electric co-op last-mile vans beside Cedar Bridge';
+          summary.activeBuildings++;
+          summary.shopsVibrant++;
+          summary.solarRoofs++;
+          summary.landmarksBuilt++;
+          spotPriority = 9;
+          spotTone = 'coop';
+          spotLabel = 'Co-op Rail Transfer Yard';
+        } else if (flags.nightFreightTolls && lot.slotIndex === 10) {
+          lot.level = 2;
+          lot.owner = 'keystone';
+          lot.archetype = 'freight_toll_plaza';
+          lot.condition = 'active';
+          lot.solar = false;
+          lot.label = 'Overnight Freight Toll Plaza';
+          lot.statusText = '24/7 autonomous semi weigh-in-motion & toll gantries on Main St. Bridge';
+          summary.activeBuildings++;
+          summary.landmarksBuilt++;
+          spotPriority = 8;
+          spotTone = 'corp';
+          spotLabel = 'Overnight Freight Tolls';
+        } else if (hasEnterpriseTowers && lot.expansionRing === 2) {
           lot.level = 4;
           lot.owner = 'keystone';
           lot.archetype = 'enterprise_tower';
@@ -1706,10 +1747,40 @@ export function evolveTown(town, state, opts = {}) {
           lot.statusText = 'Gleaming corporate tower owned by outside capital';
           summary.activeBuildings++;
           summary.buildingsUpgraded++;
-          if (lot.slotIndex === 10) summary.landmarksBuilt++;
+          if (lot.slotIndex === 4) summary.landmarksBuilt++;
           spotPriority = 9;
           spotTone = 'corp';
           spotLabel = 'Enterprise Tower';
+        } else if (flags.craftRowCoop && lot.slotIndex === 5) {
+          lot.level = 2;
+          lot.owner = 'coop';
+          lot.archetype = 'craft_row';
+          lot.condition = 'vibrant';
+          lot.solar = true;
+          lot.label = 'Main St. Hand-Craft Row';
+          lot.statusText = 'Rent-capped bootmaker, luthier & timber joinery shops with apprentices';
+          summary.activeBuildings++;
+          summary.shopsVibrant++;
+          summary.solarRoofs++;
+          summary.landmarksBuilt++;
+          spotPriority = 9;
+          spotTone = 'coop';
+          spotLabel = 'Main St. Hand-Craft Row';
+        } else if (flags.hybridCncCraft && lot.slotIndex === 5) {
+          lot.level = 2;
+          lot.owner = 'coop';
+          lot.archetype = 'cnc_craft_studio';
+          lot.condition = 'vibrant';
+          lot.solar = true;
+          lot.label = 'Main St. Co-op CNC Craft Studio';
+          lot.statusText = 'Artisans & shared precision CNC mills keeping local craft doors open';
+          summary.activeBuildings++;
+          summary.shopsVibrant++;
+          summary.solarRoofs++;
+          summary.landmarksBuilt++;
+          spotPriority = 8;
+          spotTone = 'coop';
+          spotLabel = 'Co-op CNC Craft Studio';
         } else if (hasLuxuryLofts && (lot.slotIndex === 2 || lot.slotIndex === 5)) {
           lot.level = 4;
           lot.owner = 'keystone';
@@ -1926,11 +1997,13 @@ export function evolveTown(town, state, opts = {}) {
       }
     } else if (lot.role === 'residential') {
       const unlocked = lot.expansionRing <= targetRoadStage;
-      const isNurseryLot = lot.slotIndex === 38 && Boolean(flags.childcareCommons || flags.franchiseCare);
-      const isElderLot = lot.slotIndex === 40 && Boolean(flags.elderCareCoop || flags.corpElderCare);
+      const isTimeCommonsLot = tile.u === 11 && tile.v === 6 && Boolean(flags.commonsTimeStudio || flags.memberCreativeClub);
+      const isNurseryLot = tile.u === 9 && tile.v === 11 && Boolean(flags.childcareCommons || flags.franchiseCare);
+      const isElderLot = tile.u === 11 && tile.v === 11 && Boolean(flags.elderCareCoop || flags.corpElderCare);
       const ringBias = lot.expansionRing === 0 ? 0.15 : lot.expansionRing === 1 ? 0.24 : lot.expansionRing === 2 ? 0.45 : 0.68;
       const shouldFill =
         !lot.startsEmpty ||
+        isTimeCommonsLot ||
         isNurseryLot ||
         isElderLot ||
         (unlocked && (growthFill > ringBias + lot.seed * 0.25 || (hasLuxurySub && lot.expansionRing === 1 && lot.seed < 0.7) || (hasLandTrust && lot.expansionRing <= 2 && lot.seed < 0.65)));
@@ -1950,7 +2023,37 @@ export function evolveTown(town, state, opts = {}) {
         summary.housesTotal++;
         if (lot.startsEmpty) summary.plattedNewLots++;
 
-        if (isNurseryLot && flags.childcareCommons) {
+        if (isTimeCommonsLot && flags.commonsTimeStudio) {
+          lot.level = 2;
+          lot.condition = 'vibrant';
+          lot.owner = 'coop';
+          lot.archetype = 'time_commons_studio';
+          lot.solar = true;
+          lot.garden = true;
+          lot.label = 'Valley Time & Craft Commons';
+          lot.statusText = 'Free kilns, looms, instruments & open AI studio desks beside Town Square';
+          summary.activeBuildings++;
+          summary.housesVibrant++;
+          summary.solarRoofs++;
+          summary.landmarksBuilt++;
+          spotPriority = 9;
+          spotTone = 'coop';
+          spotLabel = 'Time & Craft Commons';
+        } else if (isTimeCommonsLot && flags.memberCreativeClub) {
+          lot.level = 2;
+          lot.condition = 'active';
+          lot.owner = 'keystone';
+          lot.archetype = 'keycard_creative_club';
+          lot.solar = false;
+          lot.garden = false;
+          lot.label = 'Keycard Creative Member Club';
+          lot.statusText = 'Paid glass studio wing behind keycard doors overlooking Town Square';
+          summary.activeBuildings++;
+          summary.landmarksBuilt++;
+          spotPriority = 8;
+          spotTone = 'corp';
+          spotLabel = 'Keycard Creative Club';
+        } else if (isNurseryLot && flags.childcareCommons) {
           lot.level = 2;
           lot.condition = 'vibrant';
           lot.owner = 'coop';

@@ -761,9 +761,12 @@ export class GameEngine {
     if (s.flags.hubSolarAnnex) envDrift += 0.06;
     if (s.flags.districtHeatHub) envDrift += 0.07;
     if (s.flags.wildflowerCorridors) envDrift += 0.06;
+    if (s.flags.solarHydroCommons) envDrift += 0.06;
+    if (s.flags.watershedRights) envDrift += 0.08;
     if (s.flags.geothermalGasVault) envDrift -= 0.20;
     if (s.flags.hubEvapAnnex) envDrift -= 0.22;
     if (s.flags.evapMaterialsAnnex) envDrift -= 0.24;
+    if (s.flags.evapResearchAnnex) envDrift -= 0.22;
     f.energyWater = clamp(f.energyWater + softLoss(f.energyWater, envDrift));
 
     // Monthly municipal cashflow & debt tension
@@ -1131,6 +1134,18 @@ export class GameEngine {
       ['droneStagingPad', 14, 15, 'corp', 'Drone Staging Pad'],
       ['robotRefurbCoop', 4, 9, 'coop', 'Co-op Robot Refurb Bay'],
       ['vendorBotTradeIn', 4, 9, 'corp', 'Bot Trade-In Showroom'],
+      ['railTransferCoop', 13, 9, 'coop', 'Co-op Rail Transfer Yard'],
+      ['nightFreightTolls', 13, 9, 'corp', 'Overnight Freight Tolls'],
+      ['craftRowCoop', 3, 9, 'coop', 'Main St. Hand-Craft Row'],
+      ['hybridCncCraft', 3, 9, 'coop', 'Co-op CNC Craft Studio'],
+      ['wildflowerCorridors', 16, 10, 'coop', 'Orchard Wildflower Strips'],
+      ['corpPollinatorDrones', 16, 10, 'corp', 'Pollinator Drone Hives'],
+      ['commonsTimeStudio', 11, 6, 'coop', 'Time & Craft Commons'],
+      ['memberCreativeClub', 11, 6, 'corp', 'Keycard Creative Club'],
+      ['solarHydroCommons', 2, 11, 'coop', 'South Ridge Research Hub'],
+      ['evapResearchAnnex', 2, 11, 'corp', 'Evaporative Research Annex'],
+      ['watershedRights', 14, 12, 'coop', 'Cedar River Charter'],
+      ['timebankCoop', 11, 6, 'coop', 'Valley Timebank'],
     ];
     for (const [flag, u, v, tone, label] of worldPulses) {
       if (s.flags[flag] && !prevFlags[flag]) {

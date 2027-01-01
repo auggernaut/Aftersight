@@ -129,6 +129,10 @@ export function computeOwnershipSplit(state) {
   if (flags.evapMaterialsAnnex) corpWeight += 10;
   if (flags.droneStagingPad) corpWeight += 10;
   if (flags.vendorBotTradeIn) corpWeight += 10;
+  if (flags.nightFreightTolls) corpWeight += 8;
+  if (flags.corpPollinatorDrones) corpWeight += 8;
+  if (flags.memberCreativeClub) corpWeight += 8;
+  if (flags.evapResearchAnnex) corpWeight += 10;
 
   if (flags.robotCrewsCoop) coopWeight += 32;
   if (flags.solarCoop) coopWeight += 20;
@@ -150,6 +154,12 @@ export function computeOwnershipSplit(state) {
   if (flags.districtHeatHub) coopWeight += 10;
   if (flags.riverAmphitheater) coopWeight += 8;
   if (flags.robotRefurbCoop) coopWeight += 10;
+  if (flags.railTransferCoop) coopWeight += 8;
+  if (flags.craftRowCoop) coopWeight += 8;
+  if (flags.wildflowerCorridors) coopWeight += 6;
+  if (flags.commonsTimeStudio) coopWeight += 8;
+  if (flags.solarHydroCommons) coopWeight += 10;
+  if (flags.timebankCoop) coopWeight += 6;
 
   const sum = corpWeight + coopWeight;
   const corpShare = sum > 0.001 ? clamp(corpWeight / sum, 0, 1) : 0.5;

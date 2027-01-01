@@ -153,6 +153,7 @@ export function computeCashflowBreakdown(state) {
   if (fl.creditUnionCoop) addAsset('credit_union', 'Credit union', 0.05);
   if (fl.districtHeatHub) addAsset('district_heat_hub', 'District-heat AI hall', 0.08);
   if (fl.robotRefurbCoop) addAsset('robot_refurb', 'Robot refurb bay', 0.05);
+  if (fl.solarHydroCommons) addAsset('solar_hydro_commons', 'South Ridge research hub', 0.09);
 
   // Ongoing public services, infrastructure & civic programs carry real monthly upkeep
   if (fl.dividendActive) {
@@ -206,6 +207,7 @@ export function computeCashflowBreakdown(state) {
   if (fl.railTransferCoop) addProgram('rail_transfer', 'Rail transfer yard', 0.05);
   if (fl.craftRowCoop) addProgram('craft_row', 'Hand-craft row', 0.03);
   if (fl.commonsTimeStudio) addProgram('time_commons', 'Time & craft commons', 0.05);
+  if (fl.timebankCoop) addProgram('timebank_coop', 'Valley timebank', 0.03);
 
   // Environmental & remediation strain from polluting designs
   if (fl.dcRiverCooling && !fl.farmWaterProtected) addStrain('river_cooling', 'River cooling repair', 0.16);
@@ -214,6 +216,7 @@ export function computeCashflowBreakdown(state) {
   if (fl.geothermalGasVault) addStrain('ridge_gas_vault', 'Ridge gas vault', 0.08);
   if (fl.hubEvapAnnex) addStrain('hub_evap', 'Evap hub water', 0.06);
   if (fl.evapMaterialsAnnex) addStrain('evap_materials', 'Evap materials annex', 0.08);
+  if (fl.evapResearchAnnex) addStrain('evap_research', 'Evap research annex', 0.08);
 
   // Temporary spending freeze cuts municipal upkeep
   if (fl.austerityActive) {
@@ -376,6 +379,12 @@ export function getMeterFactors(state, key, limit = 4) {
     if (fl.wildflowerCorridors) {
       factors.push({ label: 'Orchard wildflowers', dir: '+', weight: 0.06 });
     }
+    if (fl.solarHydroCommons) {
+      factors.push({ label: 'South Ridge research hub', dir: '+', weight: 0.06 });
+    }
+    if (fl.watershedRights) {
+      factors.push({ label: 'Cedar River charter', dir: '+', weight: 0.08 });
+    }
     if (fl.geothermalGasVault) {
       factors.push({ label: 'Ridge gas-evap vault', dir: '-', weight: 0.20 });
     }
@@ -384,6 +393,9 @@ export function getMeterFactors(state, key, limit = 4) {
     }
     if (fl.evapMaterialsAnnex) {
       factors.push({ label: 'Evaporative materials annex', dir: '-', weight: 0.24 });
+    }
+    if (fl.evapResearchAnnex) {
+      factors.push({ label: 'Evaporative research annex', dir: '-', weight: 0.22 });
     }
   } else if (key === 'wealthSpread') {
     const ownershipDividend = (f.localOwnership - 38) * 0.013;

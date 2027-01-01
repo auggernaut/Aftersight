@@ -161,6 +161,30 @@ export const ANCHOR_AREAS = {
       [6, 9],
     ],
   },
+  main_craft: {
+    name: 'Main St. Craft Row',
+    tiles: [
+      [3, 9],
+      [4, 9],
+      [6, 9],
+    ],
+  },
+  rail_transfer: {
+    name: 'Bridge Transfer Yard',
+    tiles: [
+      [13, 9],
+      [13, 7],
+      [14, 8],
+    ],
+  },
+  time_commons: {
+    name: 'Square Commons',
+    tiles: [
+      [11, 6],
+      [10, 6],
+      [10, 7],
+    ],
+  },
   main_road: {
     name: 'Main Street',
     tiles: [
@@ -367,6 +391,18 @@ const FLAG_TO_ANCHOR = [
   ['parcelLockers', 'main_postal'],
   ['creditUnionCoop', 'main_credit'],
   ['fintechKiosk', 'main_credit'],
+  ['craftRowCoop', 'main_craft'],
+  ['hybridCncCraft', 'main_craft'],
+  ['railTransferCoop', 'rail_transfer'],
+  ['nightFreightTolls', 'rail_transfer'],
+  ['commonsTimeStudio', 'time_commons'],
+  ['memberCreativeClub', 'time_commons'],
+  ['timebankCoop', 'time_commons'],
+  ['wildflowerCorridors', 'farm'],
+  ['corpPollinatorDrones', 'farm'],
+  ['solarHydroCommons', 'energy'],
+  ['evapResearchAnnex', 'energy'],
+  ['watershedRights', 'river_wetlands'],
   ['shuttleCoop', 'main_road'],
   ['corpRobotaxis', 'main_road'],
   ['corpStreets', 'main_road'],
@@ -564,9 +600,10 @@ export function inferPinIcon(card, anchorKey) {
   if (area === 'farm' || area === 'farm_barn') return 'farm';
   if (area === 'river' || area === 'river_wetlands' || area === 'river_weir') return 'water';
   if (area === 'river_arts' || area === 'river_theater' || area === 'river_amphitheater') return 'arts';
-  if (area === 'main_road' || area === 'ridge_road' || area === 'bridge') return 'road';
-  if (area === 'main_refurb') return 'wrench';
+  if (area === 'main_road' || area === 'ridge_road' || area === 'bridge' || area === 'rail_transfer') return 'road';
+  if (area === 'main_refurb' || area === 'main_craft') return 'wrench';
   if (area === 'main_street' || area === 'main_market' || area === 'main_newsroom' || area === 'main_postal' || area === 'main_credit') return 'shop';
+  if (area === 'time_commons') return 'arts';
   if (area === 'housing' || area === 'housing_ridge' || area === 'maple_nursery' || area === 'maple_elder') return 'home';
   return 'civic';
 }

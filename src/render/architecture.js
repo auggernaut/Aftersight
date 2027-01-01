@@ -13,7 +13,15 @@ export function buildingFor(lot) {
   if (lot.level < 1 || lot.condition === 'boarded' || lot.phase === 'constructing' ||
       lot.phase === 'teardown' || ['empty', 'ruin', 'vacant_weeds'].includes(lot.condition)) return;
   if (lot.role === 'tech_plateau') {
-    return ['ridge_observatory', 'geothermal_vault', 'geothermal_gas_vault', 'inference_solar_hub', 'inference_evap_hub'].includes(lot.archetype)
+    return [
+      'ridge_observatory',
+      'geothermal_vault',
+      'geothermal_gas_vault',
+      'inference_solar_hub',
+      'inference_evap_hub',
+      'district_heat_hub',
+      'evap_materials_annex',
+    ].includes(lot.archetype)
       ? undefined
       : 'serverhall';
   }
