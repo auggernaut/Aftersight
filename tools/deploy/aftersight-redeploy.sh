@@ -10,7 +10,8 @@ set -euo pipefail
 B=${1:-main}; D=${DEPLOY_DIR:-/workspace/aftersight}; REPO=${REPO:-/workspace/Afterlight}
 cd "$REPO" && git checkout -q "$B" && git pull -q --ff-only && npm run build
 find $D -mindepth 1 -maxdepth 1 ! -name .vercel ! -name .vercelignore -exec rm -rf {} +
-cp -r dist/. $D/ && cp MicropolisPublicNameLicense.md $D/
+cp -r dist/. $D/
+[ -f MicropolisPublicNameLicense.md ] && cp MicropolisPublicNameLicense.md $D/ || true
 cd $D
 printf '{\n  "headers": [\n    { "source": "/(.*)", "headers": [ { "key": "X-Robots-Tag", "value": "noindex, nofollow" } ] }\n  ]\n}\n' > vercel.json
 for f in *.html; do grep -q 'name="robots"' $f || sed -i 's|<head>|<head><meta name="robots" content="noindex, nofollow">|' $f; done

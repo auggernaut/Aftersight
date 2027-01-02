@@ -1,0 +1,27 @@
+.street-info-building [data-town-office] { pointer-events: auto; }
+
+.street-opinion {
+  flex-shrink: 0;
+  border-left: 3px solid #349174;
+  padding: 2px 0 2px 11px;
+  font-size: 14px;
+  line-height: 1.32;
+}
+.street-opinion strong {
+  display: block;
+  color: #226452;
+  margin-bottom: 3px;
+  font-size: 11px;
+  letter-spacing: .045em;
+  text-transform: uppercase;
+}
+.street-opinion small {
+  display: block;
+  color: var(--ink-soft);
+  font-size: 12px;
+  margin-top: 3px;
+}
+@media (max-width: 640px) {
+  .street-opinion { font-size: 13px; padding: 0 0 0 9px; }
+  .street-opinion strong { font-size: 10.5px; }
+}

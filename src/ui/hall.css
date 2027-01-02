@@ -1,0 +1,254 @@
+/* A pair of map controls shares a corner with the forecast. */
+#townDock {
+  position:fixed; z-index:22; display:flex; align-items:flex-start; gap:10px;
+  bottom:max(24px,calc(env(safe-area-inset-bottom) + 12px));
+  left:max(22px,calc(env(safe-area-inset-left) + 12px));
+  pointer-events:none;
+}
+#townDock > button { position:static; pointer-events:auto; }
+#townDock #outlookButton { position:static; }
+#app:has(#hud.hidden, #cardHost:not(.hidden), #meterPanel:not(.hidden), #residentPanel:not(.hidden)) #townDock,
+.street-view-active #townDock, #hallButton:empty { display:none; }
+#hallButton {
+  display:flex; align-items:center; gap:10px; padding:8px 16px 8px 9px;
+  background:var(--surface); box-shadow:var(--shadow); border:1px solid #153f4522;
+  color:var(--ink); text-align:left; line-height:1.15; cursor:pointer; border-radius:18px;
+}
+#hallButton i {
+  width:36px; height:36px; display:grid; place-items:center; border-radius:12px;
+  color:#fff9e7; background:#226559;
+}
+#hallButton[data-urgent=true] i { background:#b54329; }
+#hallButton[data-urgent=true] small { color:#96341f; }
+#hallButton b { font-size:14px; display:block; max-width:155px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+#hallButton small { display:block; margin-bottom:3px; font-size:10px; font-weight:800; text-transform:uppercase; letter-spacing:.08em; }
+#hallButton:active { transform:scale(.97); }
+[data-town-office] {
+  align-self:center; padding:8px 15px; border:0; border-radius:10px; margin-top:6px;
+  background:#155949; color:white; font-weight:650; font-size:14px; cursor:pointer; pointer-events:auto;
+}
+#menuPopover { max-height:calc(100dvh - 92px); overflow-y:auto; }
+
+#hallPanel {
+  --line:#123f4324;
+  color:var(--ink); background:var(--surface); box-shadow:0 20px 86px #02232c82;
+  width:min(830px, 100vw - 38px); height:min(690px,100dvh - 36px);
+  max-width:none; max-height:calc(100dvh - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  padding:0; border:0; border-radius:22px; overflow:hidden;
+  font-size:14px; line-height:1.36; font-variant-numeric:tabular-nums;
+}
+#hallPanel[open] { display:flex; flex-direction:column; }
+#hallPanel::backdrop { background:#092e369e; backdrop-filter:blur(4px); }
+#hallPanel button {
+  display:flex; align-items:center; gap:8px; border:0; background:transparent; cursor:pointer;
+  color:inherit; font-weight:710; border-radius:11px; padding:10px 12px; text-align:left;
+}
+#hallPanel button:disabled { cursor:default; }
+#hallPanel button svg { flex:none; }
+#hallPanel :is(h2,h3,h4,p,blockquote) { margin:0; }
+#hallPanel :is(h2,h3) { font-family:Fraunces, Georgia, serif; letter-spacing:-.035em; font-weight:660; line-height:1.08; }
+#hallPanel h3 { font-size:27px; text-wrap:balance; overflow-wrap:anywhere; }
+#hallPanel small { font-size:12px; font-weight:570; line-height:1.35; color:#4c6868; display:block; }
+#hallPanel p { color:#435f60; line-height:1.43; }
+#hallPanel h3 + p { margin-top:6px; overflow-wrap:anywhere; }
+#hallPanel .up { color:#126950; }
+#hallPanel .down { color:#a13b22; }
+.hall-header {
+  height:112px; background:#123f43; color:var(--surface); flex:none;
+  display:flex; justify-content:space-between; align-items:center; position:relative; overflow:hidden;
+  padding:0 26px;
+}
+.hall-header > svg { position:absolute; bottom:0; right:0; height:100%; pointer-events:none; }
+.hall-header > div { position:relative; min-width:0; max-width:72%; }
+#hallPanel .hall-header small {
+  text-transform:uppercase; font-size:11px; font-weight:800;
+  color:#f2d99f; letter-spacing:.13em; margin-bottom:4px;
+}
+#hallPanel .hall-header h2 { font-size:36px; }
+#hallPanel .hall-path {
+  margin-top:5px; padding:0; font-weight:580; font-size:13px; gap:6px;
+  color:#ccdfd5; white-space:nowrap; overflow:hidden; max-width:100%;
+}
+#hallPanel .hall-path span { min-width:0; text-overflow:ellipsis; overflow:hidden; }
+#hallPanel [data-close] {
+  position:absolute; right:15px; top:14px; border-radius:50%; justify-content:center;
+  width:36px; height:36px; color:white; background:#123f43df;
+}
+#hallPanel nav {
+  display:flex; background:#fffdf5; flex:none; border-bottom:1px solid var(--line);
+  align-items:stretch; padding:0 18px; gap:18px;
+}
+#hallPanel nav button {
+  justify-content:center; font-size:15px; border-radius:0; padding:14px 10px 11px;
+  border-bottom:3px solid transparent; color:var(--ink-soft);
+}
+#hallPanel nav [aria-pressed=true] { border-color:#168262; color:#11654e; }
+.hall-panels { display:grid; grid-template-columns:244px minmax(0,1fr); flex:1; min-height:0; }
+.hall-scroll,.hall-rail { overscroll-behavior:contain; overflow-y:auto; scrollbar-width:thin; scrollbar-color:#99aba3 transparent; touch-action:pan-y; }
+.hall-scroll { padding:23px 26px; outline:none; overflow-wrap:anywhere; }
+.hall-rail { background:#f2f0e4; border-right:1px solid var(--line); padding:12px; }
+#hallPanel .hall-rail button {
+  width:100%; gap:11px; margin-bottom:3px; padding:10px 12px; min-height:59px;
+}
+.hall-rail svg { width:22px; height:22px; }
+.hall-rail button span { min-width:0; flex:1; }
+.hall-rail b { display:block; font-size:14px; text-wrap:balance; overflow-wrap:anywhere; }
+#hallPanel .hall-rail small { margin-top:2px; font-size:11.5px; }
+.hall-rail strong { font-size:12px; }
+#hallPanel .hall-rail [aria-pressed=true] { background:#14564e; color:white; }
+#hallPanel .hall-rail [aria-pressed=true] small { color:#c2e2d3; }
+#hallPanel footer {
+  padding:14px 25px; flex:none; display:flex; justify-content:space-between;
+  align-items:center; gap:5px; background:#fffdf5; border-top:1px solid var(--line);
+  font-size:13px; color:var(--ink-soft);
+}
+#hallPanel footer b { margin-left:6px; color:var(--ink); font-size:16px; }
+#hallPanel .hall-main {
+  justify-content:center; text-align:center; background:#136b54; color:#fff;
+  font-size:14px; min-height:42px; padding:10px 18px;
+}
+#hallPanel .hall-link { padding:11px 0; font-size:13px; color:#126950; }
+#hallPanel .hall-link.down { color:#a13b22; }
+.hall-between, .hall-controls, .hall-rename { display:flex; justify-content:space-between; align-items:center; gap:10px; }
+.hall-between strong { flex:none; font-size:13px; }
+.hall-controls { justify-content:flex-start; gap:18px; margin-top:15px; flex-wrap:wrap; }
+.hall-entry { margin:12px 0; padding:13px 0; border-top:1px solid var(--line); }
+#hallPanel .hall-entry p { margin:5px 0; }
+.hall-entry strong { text-transform:capitalize; }
+.hall-activity { display:flex; align-items:center; gap:14px; padding:10px 0; border-bottom:1px solid var(--line); }
+.hall-activity small { min-width:60px; }
+.hall-activity b { font-size:13px; flex:1; }
+#hallPanel h4 {
+  text-transform:uppercase; letter-spacing:.09em; font-size:11px; margin:20px 0 8px;
+}
+#hallPanel .hall-note,#hallPanel .hall-feedback,#hallPanel .hall-warning {
+  margin:14px 0; background:#e8edde; border-radius:12px; padding:13px 16px;
+  color:#214b43; font-size:13px;
+}
+#hallPanel .hall-feedback,#hallPanel .hall-warning {
+  margin:0 0 14px; background:#daeeda; font-weight:700;
+}
+#hallPanel .hall-warning { background:#f9dfbe; color:#8e351d; }
+#hallPanel .hall-caption { margin-top:12px; font-size:12px; }
+.market { display:grid; grid-template-columns:auto 1fr; gap:4px 14px; align-items:center; }
+.market p { grid-column:1/-1; }
+.hall-index {
+  position:relative; height:7px; display:block; background:#d1d7c6; border-radius:10px;
+  overflow:hidden;
+}
+.hall-index::after { content:''; position:absolute; left:50%; top:0; bottom:0; width:2px; background:#284a42; }
+.hall-index i { height:100%; display:block; background:#50a47f; border-radius:8px; }
+.hall-held { margin:0 0 12px; }
+.hall-option {
+  margin-top:10px; border-radius:14px; background:#fffef8; border:1px solid #bccbc0;
+  scroll-margin:12px;
+}
+#hallPanel .hall-option > button { display:block; padding:13px 15px; width:100%; }
+.hall-option > button span:not(.hall-between) {
+  display:block; color:var(--ink-soft); font-weight:480; font-size:13px; margin-top:4px;
+}
+#hallPanel .hall-option small { font-size:11px; font-weight:650; margin-bottom:3px; }
+.hall-option .hall-between b { font-size:15px; }
+#hallPanel .hall-option .hall-foot { color:#106852; display:flex; align-items:center; margin-top:7px; font-weight:720; font-size:12px; }
+#hallPanel .hall-option button:disabled { background:#f1f0e6; color:#576968; }
+#hallPanel .hall-option button:disabled .hall-foot { color:#8f4b28; }
+.hall-option.selected { box-shadow:inset 0 0 0 1px #298860; border-color:#298860; }
+.hall-option.selected .hall-foot svg { transform:rotate(90deg); }
+.hall-confirm { padding:0 15px 15px; }
+.hall-confirm p { font-size:13px; }
+.hall-confirm .hall-main { width:100%; margin-top:10px; }
+.hall-stats { display:flex; padding:10px 12px; background:#e6eede; border-radius:10px; margin:10px 0; }
+.hall-stats > div { flex:1; }
+.hall-stats b { font-size:18px; }
+.hall-effects { display:flex; gap:5px 14px; flex-wrap:wrap; font-size:12px; margin:8px 0; }
+.hall-face { width:34px; height:34px; border-radius:50%; }
+.hall-rail .hall-face { width:32px; height:32px; }
+#hallPanel .hall-feedback button { color:#126950; padding:8px 0 0; font-size:13px; }
+.hall-voices { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr)); gap:10px; }
+#hallPanel .hall-voices button { display:block; align-content:start; border:1px solid #c7d4c5; background:#fffdf5; padding:13px; }
+.hall-voices .hall-face { width:38px; height:38px; }
+.hall-voices b { margin-left:auto; }
+.hall-voice { display:block; margin-top:9px; color:#174e46; font:520 16px/1.35 Fraunces,Georgia,serif; }
+.hall-person { display:flex; align-items:center; gap:14px; }
+.hall-person .hall-face { width:68px; height:68px; flex:none; }
+.hall-person > strong { font:660 28px Fraunces,Georgia,serif; margin-left:auto; text-align:right; }
+#hallPanel .hall-person small { margin-top:4px; font-family:'DM Sans',sans-serif; }
+#hallPanel blockquote { color:#224f44; font:540 21px/1.33 Fraunces,Georgia,serif; padding:0 14px; border-left:3px solid #da9e43; margin:22px 0 12px; }
+#hallPanel blockquote small { font:650 12px 'DM Sans',sans-serif; margin-top:9px; }
+.hall-rename { margin-top:16px; }
+.hall-rename input { min-width:0; flex:1; user-select:text; font:inherit; font-size:16px; padding:10px; color:inherit; border:1px solid #86a69b; border-radius:10px; }
+.hall-match { padding:14px; background:#f0f0e3; border-radius:12px; }
+.hall-match .hall-between > :first-child,.hall-measures b:first-of-type { color:#116950; }
+.hall-match .hall-between > :last-child,.hall-measures b:last-of-type { color:#a7461e; text-align:right; }
+.hall-match span { font-weight:740; font-size:12px; }
+.hall-match b { font:650 24px Fraunces,Georgia,serif; }
+.hall-match strong { color:var(--ink-soft); }
+.hall-measures { display:grid; grid-template-columns:repeat(3,1fr); gap:6px; margin-top:10px; }
+#hallPanel .hall-measures button { display:grid; grid-template-columns:auto auto; gap:3px; font-size:12px; padding:8px 10px; border:1px solid var(--line); }
+.hall-measures span { grid-column:1/-1; font-weight:550; }
+#hallPanel .hall-measures [aria-pressed=true] { border-color:#298860; background:#e5f1d8; }
+.hall-trend { margin-top:12px; }
+.hall-trend svg { width:100%; height:78px; display:block; }
+.hall-trend > div { margin-top:5px; }
+@media (hover:hover) {
+  #hallButton:hover { transform:translateY(-2px); }
+  #hallPanel .hall-main:hover { background:#105340; }
+  #hallPanel .hall-option:has(> button:enabled:hover) { border-color:#298860; background:#fbfcf0; }
+  #hallPanel :is(.hall-rail,nav) button[aria-pressed=false]:hover { background:#e3e8d7; }
+  #hallPanel .hall-link:hover { text-decoration:underline; }
+}
+@media(max-width:839px) {
+  #townDock { bottom:max(12px,calc(env(safe-area-inset-bottom) + 8px)); left:max(10px,calc(env(safe-area-inset-left) + 8px)); }
+  #hallButton { min-height:48px; padding:5px 12px 5px 6px; gap:7px; border-radius:16px; }
+}
+@media(max-width:680px) {
+  #townDock { flex-direction:column; gap:7px; }
+  #hallButton { padding:5px 10px; min-height:44px; }
+  #hallButton i { width:30px; height:30px; }
+  #hallButton b { max-width:110px; font-size:12px; }
+  #hallButton small { font-size:9px; letter-spacing:.04em; }
+}
+@media(max-width:374px) {
+  #townDock { bottom:max(68px,calc(env(safe-area-inset-bottom) + 64px)); }
+}
+@media(max-width:710px), (max-height:510px) {
+  #hallPanel { width:min(100vw - 16px,700px); height:calc(100dvh - 16px); border-radius:17px; font-size:13px; }
+  .hall-header { height:90px; padding:0 15px; }
+  .hall-header > svg { right:-36px; }
+  .hall-header::after { content:''; position:absolute; inset:0; background:linear-gradient(90deg,#123f43 0%,#123f43f2 32%,transparent 71%); }
+  .hall-header > div,#hallPanel [data-close] { z-index:1; max-width:56%; }
+  #hallPanel .hall-header h2 { font-size:27px; }
+  #hallPanel .hall-header small { font-size:9px; letter-spacing:.07em; }
+  #hallPanel .hall-path { font-size:11px; }
+  #hallPanel [data-close] { right:8px; top:8px; width:32px; height:32px; }
+  #hallPanel nav { gap:0; padding:0 6px; }
+  #hallPanel nav button { flex:1; gap:4px; padding:12px 3px 9px; font-size:13px; }
+  .hall-panels { display:flex; flex-direction:column; }
+  .hall-rail { flex:none; display:flex; gap:6px; padding:8px 11px; overflow-x:auto; border-right:none; border-bottom:1px solid var(--line); touch-action:pan-x; scrollbar-width:none; }
+  #hallPanel .hall-rail button { width:auto; white-space:nowrap; padding:6px 10px; gap:6px; min-height:36px; flex:none; margin:0; background:#e7e8d9; }
+  #hallPanel .hall-rail small { display:none; }
+  #hallPanel .hall-rail b { font-size:12px; text-wrap:nowrap; text-overflow:ellipsis; max-width:135px; overflow:hidden; }
+  .hall-rail svg { width:17px; height:17px; }
+  .hall-rail .hall-face { width:23px; height:23px; }
+  .hall-scroll { padding:17px 15px; flex:1; }
+  #hallPanel h3 { font-size:23px; }
+  #hallPanel .hall-option > button { padding:11px 12px; }
+  .hall-option .hall-between b { font-size:14px; }
+  .hall-confirm { padding:0 12px 12px; }
+  .hall-person .hall-face { width:54px; height:54px; }
+  #hallPanel blockquote { font-size:18px; }
+  #hallPanel footer { padding:9px 14px; font-size:11px; }
+  #hallPanel footer b { font-size:14px; margin-left:0; display:block; }
+  .hall-measures { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .hall-controls { gap:10px; }
+  .hall-match b { font-size:20px; }
+}
+@media(max-height:510px) {
+  .hall-header { height:44px; }
+  #hallPanel .hall-header :is(small,.hall-path) { display:none; }
+  #hallPanel .hall-header h2 { font-size:22px; }
+  #hallPanel nav button { padding:7px 6px; }
+  #hallPanel [data-close] { top:6px; }
+  #hallPanel footer { padding:5px 14px; }
+  #hallPanel footer b { display:inline; margin-left:5px; }
+}
