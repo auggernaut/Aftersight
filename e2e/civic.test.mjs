@@ -342,11 +342,30 @@ test('late-game abundance landmarks surface in cashflow and environment drivers'
     solarHydroCommons: true,
     watershedRights: true,
     timebankCoop: true,
+    agriComputeBarn: true,
+    riverWaterbus: true,
+    biosensorLab: true,
   });
   const decCf = computeCashflowBreakdown(decade);
   assert(decCf.items.some(it => it.id === 'solar_hydro_commons' && it.amount === 0.09));
   assert(decCf.items.some(it => it.id === 'timebank_coop' && it.amount === -0.03));
-  const decEnv = getMeterFactors(decade, 'energyWater', 6);
+  assert(decCf.items.some(it => it.id === 'agri_compute_barn' && it.amount === 0.07));
+  assert(decCf.items.some(it => it.id === 'river_waterbus' && it.amount === -0.04));
+  assert(decCf.items.some(it => it.id === 'biosensor_lab' && it.amount === -0.05));
+  const decEnv = getMeterFactors(decade, 'energyWater', 8);
   assert(decEnv.some(f => f.label === 'South Ridge research hub' && f.dir === '+'));
   assert(decEnv.some(f => f.label === 'Cedar River charter' && f.dir === '+'));
+  assert(decEnv.some(f => f.label === 'Agri-compute barn' && f.dir === '+'));
+
+  const corpDecade = createInitialState();
+  Object.assign(corpDecade.flags, {
+    evapAgriNode: true,
+    waterCreditMarket: true,
+  });
+  const corpDecCf = computeCashflowBreakdown(corpDecade);
+  assert(corpDecCf.items.some(it => it.id === 'evap_agri_node' && it.amount === -0.07));
+  assert(corpDecCf.items.some(it => it.id === 'water_credit_market' && it.amount === -0.05));
+  const corpDecEnv = getMeterFactors(corpDecade, 'energyWater', 6);
+  assert(corpDecEnv.some(f => f.label === 'Evaporative agri-node' && f.dir === '-'));
+  assert(corpDecEnv.some(f => f.label === 'Water-credit exchange' && f.dir === '-'));
 });

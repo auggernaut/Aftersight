@@ -763,10 +763,15 @@ export class GameEngine {
     if (s.flags.wildflowerCorridors) envDrift += 0.06;
     if (s.flags.solarHydroCommons) envDrift += 0.06;
     if (s.flags.watershedRights) envDrift += 0.08;
+    if (s.flags.agriComputeBarn) envDrift += 0.06;
+    if (s.flags.riverWaterbus) envDrift += 0.04;
+    if (s.flags.biosensorLab) envDrift += 0.05;
     if (s.flags.geothermalGasVault) envDrift -= 0.20;
     if (s.flags.hubEvapAnnex) envDrift -= 0.22;
     if (s.flags.evapMaterialsAnnex) envDrift -= 0.24;
     if (s.flags.evapResearchAnnex) envDrift -= 0.22;
+    if (s.flags.waterCreditMarket) envDrift -= 0.14;
+    if (s.flags.evapAgriNode) envDrift -= 0.20;
     f.energyWater = clamp(f.energyWater + softLoss(f.energyWater, envDrift));
 
     // Monthly municipal cashflow & debt tension
@@ -1142,10 +1147,17 @@ export class GameEngine {
       ['corpPollinatorDrones', 16, 10, 'corp', 'Pollinator Drone Hives'],
       ['commonsTimeStudio', 11, 6, 'coop', 'Time & Craft Commons'],
       ['memberCreativeClub', 11, 6, 'corp', 'Keycard Creative Club'],
-      ['solarHydroCommons', 2, 11, 'coop', 'South Ridge Research Hub'],
-      ['evapResearchAnnex', 2, 11, 'corp', 'Evaporative Research Annex'],
+      ['solarHydroCommons', 1, 11, 'coop', 'South Ridge Research Hub'],
+      ['evapResearchAnnex', 1, 11, 'corp', 'Evaporative Research Annex'],
       ['watershedRights', 14, 12, 'coop', 'Cedar River Charter'],
-      ['timebankCoop', 11, 6, 'coop', 'Valley Timebank'],
+      ['waterCreditMarket', 14, 12, 'corp', 'Water-Credit Station'],
+      ['timebankCoop', 9, 7, 'coop', 'Valley Timebank'],
+      ['gigCareApp', 9, 7, 'corp', 'Gig Care Kiosk'],
+      ['agriComputeBarn', 2, 15, 'coop', 'Agri-Compute Barn'],
+      ['evapAgriNode', 2, 15, 'corp', 'Evaporative Agri Node'],
+      ['riverWaterbus', 14, 9, 'coop', 'Co-op River Waterbus'],
+      ['tollBridgeLane', 14, 8, 'corp', 'Bridge Toll Express Lane'],
+      ['biosensorLab', 9, 10, 'coop', 'Open Water & Bio Lab'],
     ];
     for (const [flag, u, v, tone, label] of worldPulses) {
       if (s.flags[flag] && !prevFlags[flag]) {
