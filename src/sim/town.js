@@ -832,7 +832,40 @@ export function evolveTown(town, state, opts = {}) {
             : 'Proposed ridge site overlooking the valley';
       }
     } else if (lot.role === 'energy_site') {
-      if (lot.slotIndex === 2 && (flags.seasonalBatteryDome || flags.corpBatteryYard)) {
+      if (lot.slotIndex === 0 && (flags.solarHydroCommons || flags.evapResearchAnnex)) {
+        if (flags.solarHydroCommons) {
+          lot.level = 2;
+          lot.owner = 'coop';
+          lot.archetype = 'research_solar_hub';
+          lot.condition = 'vibrant';
+          lot.solar = true;
+          lot.cooling = 'closed';
+          lot.power = 'solar';
+          lot.label = 'South Ridge Rainwater-Solar Research Hub';
+          lot.statusText = '25 MW closed-loop rainwater cisterns & solar iron-air batteries · 20% town stake';
+          summary.activeBuildings++;
+          summary.solarRoofs++;
+          summary.landmarksBuilt++;
+          spotPriority = 9;
+          spotTone = 'coop';
+          spotLabel = 'South Ridge Research Hub';
+        } else {
+          lot.level = 2;
+          lot.owner = 'keystone';
+          lot.archetype = 'evap_research_annex';
+          lot.condition = 'smoky';
+          lot.solar = false;
+          lot.cooling = 'river';
+          lot.power = 'gas';
+          lot.label = 'South Ridge Evaporative Research Annex';
+          lot.statusText = '25 MW evaporative river-cooled racks on gas peakers · heavy summer draw';
+          summary.activeBuildings++;
+          summary.landmarksBuilt++;
+          spotPriority = 9;
+          spotTone = 'corp';
+          spotLabel = 'Evaporative Research Annex';
+        }
+      } else if (lot.slotIndex === 2 && (flags.seasonalBatteryDome || flags.corpBatteryYard)) {
         if (flags.seasonalBatteryDome) {
           lot.level = 2;
           lot.owner = 'coop';
@@ -1159,6 +1192,35 @@ export function evolveTown(town, state, opts = {}) {
         spotPriority = 9;
         spotTone = 'coop';
         spotLabel = 'Civic Sabbatical Studio';
+      } else if ((flags.timebankCoop || flags.gigCareApp) && !hasStorage && lot.slotIndex === 2) {
+        if (flags.timebankCoop) {
+          lot.level = 2;
+          lot.owner = 'coop';
+          lot.archetype = 'timebank_pavilion';
+          lot.condition = 'vibrant';
+          lot.solar = true;
+          lot.label = 'Valley Timebank Care Porch';
+          lot.statusText = 'Town-backed hour-for-hour care & skill swap porch beside the Town Hall walk';
+          summary.activeBuildings++;
+          summary.solarRoofs++;
+          summary.landmarksBuilt++;
+          spotPriority = 9;
+          spotTone = 'coop';
+          spotLabel = 'Valley Timebank';
+        } else {
+          lot.level = 2;
+          lot.owner = 'keystone';
+          lot.archetype = 'gig_care_kiosk';
+          lot.condition = 'active';
+          lot.solar = false;
+          lot.label = 'Neighborhood Gig-App Dispatch Kiosk';
+          lot.statusText = 'Commercial five-star errand terminal taking 20% off every neighbor favor';
+          summary.activeBuildings++;
+          summary.landmarksBuilt++;
+          spotPriority = 8;
+          spotTone = 'corp';
+          spotLabel = 'Gig Care Kiosk';
+        }
       } else if (hasCivicHall) {
         lot.level = milestone >= 2 ? 3 : 2;
         lot.owner = 'town';
@@ -1561,6 +1623,36 @@ export function evolveTown(town, state, opts = {}) {
         spotPriority = 8;
         spotTone = 'corp';
         spotLabel = 'Private River Spa';
+      } else if (lot.slotIndex === 12 && (flags.watershedRights || flags.waterCreditMarket)) {
+        lot.wetlands = hasWetlands;
+        if (flags.watershedRights) {
+          lot.level = 2;
+          lot.owner = 'coop';
+          lot.archetype = 'watershed_station';
+          lot.condition = 'vibrant';
+          lot.solar = true;
+          lot.label = 'Cedar River Watershed Charter Station';
+          lot.statusText = 'Open solar flow gauges & legal watershed guardian pier protecting summer flows';
+          summary.activeBuildings++;
+          summary.solarRoofs++;
+          summary.landmarksBuilt++;
+          spotPriority = 9;
+          spotTone = 'coop';
+          spotLabel = 'Cedar River Charter';
+        } else {
+          lot.level = 2;
+          lot.owner = 'keystone';
+          lot.archetype = 'water_broker_kiosk';
+          lot.condition = 'active';
+          lot.solar = false;
+          lot.label = 'Regional Water-Credit Metering Station';
+          lot.statusText = 'Brokered acre-foot auction intake & metered commercial diversion manifold';
+          summary.activeBuildings++;
+          summary.landmarksBuilt++;
+          spotPriority = 8;
+          spotTone = 'corp';
+          spotLabel = 'Water-Credit Station';
+        }
       } else if (hasWetlands) {
         lot.level = 2;
         lot.owner = 'town';
@@ -1586,7 +1678,37 @@ export function evolveTown(town, state, opts = {}) {
       lot.greenhouse = (hasAgriCoop || hasDistrictHeat) && lot.seed > 0.32;
       lot.agrivoltaics = hasAgrivoltaics && lot.role === 'farm_field' && !lot.greenhouse && lot.seed > 0.25;
       const isEastCanneryLot = lot.role === 'farm_barn' && lot.slotIndex === 16 && Boolean(flags.orchardCannery || flags.corpPackingPlant);
-      if (isEastCanneryLot && flags.orchardCannery) {
+      const isSwAgriComputeLot = lot.role === 'farm_barn' && lot.slotIndex === 28 && Boolean(flags.agriComputeBarn || flags.evapAgriNode);
+      if (isSwAgriComputeLot && flags.agriComputeBarn) {
+        lot.level = 3;
+        lot.owner = 'coop';
+        lot.archetype = 'agri_compute_barn';
+        lot.condition = f.energyWater < 40 || flags.farmsCutOff ? 'worn' : 'vibrant';
+        lot.solar = true;
+        lot.cooling = 'closed';
+        lot.power = 'solar';
+        lot.label = 'South Meadow Agri-Compute & Greenhouse Barn';
+        lot.statusText = 'Closed-loop ground-source cooling on solar + batteries · warms winter glasshouses';
+        summary.solarRoofs++;
+        summary.landmarksBuilt++;
+        spotPriority = 9;
+        spotTone = 'coop';
+        spotLabel = 'Agri-Compute Barn';
+      } else if (isSwAgriComputeLot && flags.evapAgriNode) {
+        lot.level = 2;
+        lot.owner = 'keystone';
+        lot.archetype = 'evap_agri_node';
+        lot.condition = 'smoky';
+        lot.solar = false;
+        lot.cooling = 'river';
+        lot.power = 'gas';
+        lot.label = 'Evaporative Cold-Chain Compute Node';
+        lot.statusText = 'Evaporative farm-well cooling on diesel backup · draws down southwest groundwater';
+        summary.landmarksBuilt++;
+        spotPriority = 8;
+        spotTone = 'corp';
+        spotLabel = 'Evaporative Agri Node';
+      } else if (isEastCanneryLot && flags.orchardCannery) {
         lot.level = 3;
         lot.owner = 'coop';
         lot.archetype = 'orchard_cannery';

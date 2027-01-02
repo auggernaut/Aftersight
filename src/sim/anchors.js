@@ -270,6 +270,14 @@ export const ANCHOR_AREAS = {
       [2, 15],
     ],
   },
+  sw_farm_barn: {
+    name: 'South Meadow Barn',
+    tiles: [
+      [2, 15],
+      [1, 15],
+      [3, 15],
+    ],
+  },
   farm: {
     name: 'Bottomland Farms',
     tiles: [
@@ -397,12 +405,19 @@ const FLAG_TO_ANCHOR = [
   ['nightFreightTolls', 'rail_transfer'],
   ['commonsTimeStudio', 'time_commons'],
   ['memberCreativeClub', 'time_commons'],
-  ['timebankCoop', 'time_commons'],
+  ['timebankCoop', 'town_square'],
+  ['gigCareApp', 'town_square'],
   ['wildflowerCorridors', 'farm'],
   ['corpPollinatorDrones', 'farm'],
+  ['agriComputeBarn', 'sw_farm_barn'],
+  ['evapAgriNode', 'sw_farm_barn'],
   ['solarHydroCommons', 'energy'],
   ['evapResearchAnnex', 'energy'],
   ['watershedRights', 'river_wetlands'],
+  ['waterCreditMarket', 'river_wetlands'],
+  ['riverWaterbus', 'river'],
+  ['tollBridgeLane', 'bridge'],
+  ['biosensorLab', 'clinic'],
   ['shuttleCoop', 'main_road'],
   ['corpRobotaxis', 'main_road'],
   ['corpStreets', 'main_road'],
@@ -597,7 +612,7 @@ export function inferPinIcon(card, anchorKey) {
   if (area === 'energy') return 'energy';
   if (area === 'school' || area === 'school_wing') return 'school';
   if (area === 'clinic' || area === 'clinic_wing') return 'clinic';
-  if (area === 'farm' || area === 'farm_barn') return 'farm';
+  if (area === 'farm' || area === 'farm_barn' || area === 'sw_farm_barn') return 'farm';
   if (area === 'river' || area === 'river_wetlands' || area === 'river_weir') return 'water';
   if (area === 'river_arts' || area === 'river_theater' || area === 'river_amphitheater') return 'arts';
   if (area === 'main_road' || area === 'ridge_road' || area === 'bridge' || area === 'rail_transfer') return 'road';

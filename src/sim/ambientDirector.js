@@ -133,6 +133,10 @@ export function computeOwnershipSplit(state) {
   if (flags.corpPollinatorDrones) corpWeight += 8;
   if (flags.memberCreativeClub) corpWeight += 8;
   if (flags.evapResearchAnnex) corpWeight += 10;
+  if (flags.waterCreditMarket) corpWeight += 8;
+  if (flags.gigCareApp) corpWeight += 8;
+  if (flags.evapAgriNode) corpWeight += 10;
+  if (flags.tollBridgeLane) corpWeight += 8;
 
   if (flags.robotCrewsCoop) coopWeight += 32;
   if (flags.solarCoop) coopWeight += 20;
@@ -160,6 +164,10 @@ export function computeOwnershipSplit(state) {
   if (flags.commonsTimeStudio) coopWeight += 8;
   if (flags.solarHydroCommons) coopWeight += 10;
   if (flags.timebankCoop) coopWeight += 6;
+  if (flags.watershedRights) coopWeight += 6;
+  if (flags.agriComputeBarn) coopWeight += 10;
+  if (flags.riverWaterbus) coopWeight += 6;
+  if (flags.biosensorLab) coopWeight += 6;
 
   const sum = corpWeight + coopWeight;
   const corpShare = sum > 0.001 ? clamp(corpWeight / sum, 0, 1) : 0.5;
@@ -741,7 +749,7 @@ export function planAmbientMix(state, town, opts = {}) {
 
   // --- 6. CEDAR RIVER WATERCRAFT ---
   const boats = [];
-  if (flags.riverBarges) {
+  if (flags.riverBarges || flags.riverWaterbus) {
     boats.push(
       { id: 'coop_barge_0', kind: 'coop_barge', owner: 'coop', v0: 4.2, dir: 1, speed: 0.42, lane: -0.14, color: LIVERIES.coop.body },
       { id: 'coop_barge_1', kind: 'coop_barge', owner: 'coop', v0: 13.6, dir: -1, speed: 0.40, lane: 0.14, color: LIVERIES.coop.body },

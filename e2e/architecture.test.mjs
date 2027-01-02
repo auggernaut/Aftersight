@@ -38,6 +38,22 @@ test('construction, closure, upgrades and reopening retain their own visuals', (
     );
   }
   assert.equal(buildingFor(town.get(9, 7).lot), undefined, 'leave the promenade clear');
+  for (const [role, arch] of [
+    ['energy_site', 'research_solar_hub'],
+    ['energy_site', 'evap_research_annex'],
+    ['wetland_bank', 'watershed_station'],
+    ['wetland_bank', 'water_broker_kiosk'],
+    ['civic_square', 'timebank_pavilion'],
+    ['civic_square', 'gig_care_kiosk'],
+    ['farm_barn', 'agri_compute_barn'],
+    ['farm_barn', 'evap_agri_node'],
+  ]) {
+    assert.equal(
+      buildingFor({ role, level: 2, condition: 'vibrant', archetype: arch }),
+      undefined,
+      `${arch} keeps its custom procedural model without overlapping a Blender building`,
+    );
+  }
 });
 
 test('all starting buildings have a reachable view and reusable near and far meshes', async t => {

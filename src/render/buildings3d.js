@@ -1510,6 +1510,48 @@ function buildTechPlateauLot(b, flatB, emB, addTree, u, v, z, lot, season, dusk,
 
 function buildEnergySiteLot(b, flatB, emB, u, v, z, lot, info) {
   info.isSolid = true;
+  if (lot.archetype === 'research_solar_hub') {
+    flatB.addGroundQuad(u + 0.03, v + 0.03, u + 0.97, v + 0.97, z + 0.012, '#7db268');
+    flatB.addGroundQuad(u + 0.08, v + 0.08, u + 0.92, v + 0.92, z + 0.02, '#d5d0c3');
+    // Clean white & emerald closed-loop research compute hall on north half with sloped solar roof
+    b.addBox(u + 0.1, v + 0.12, u + 0.68, v + 0.64, z + 0.02, z + 1.44, COOP_PAL.body, { noTop: true });
+    b.addGable(u + 0.07, v + 0.09, u + 0.71, v + 0.67, z + 1.44, 0.56, COOP_PAL.stripe, COOP_PAL.body, 'u');
+    b.addSlopedSolarPanel(u + 0.1, v + 0.12, u + 0.68, v + 0.64, z + 1.44, 0.56, 'u');
+    emB.addBox(u + 0.14, v + 0.635, u + 0.64, v + 0.655, z + 1.06, z + 1.24, '#46e2ad');
+    // Cylindrical closed-loop rainwater cooling cistern on east flank with glowing cyan water band
+    b.addCylinder(u + 0.82, v + 0.34, 0.12, 0.12, z + 0.02, z + 1.38, '#d4e2e6', 10);
+    emB.addCylinder(u + 0.82, v + 0.34, 0.126, 0.126, z + 0.76, z + 0.92, '#4ccfe0', 10);
+    b.addCylinder(u + 0.82, v + 0.34, 0.125, 0.04, z + 1.38, z + 1.56, COOP_PAL.stripe, 10);
+    // Copper cooling pipe connecting cistern to hall
+    b.addBeam([u + 0.72, v + 0.34, z + 0.84], [u + 0.64, v + 0.34, z + 0.84], 0.025, COOP_PAL.accent);
+    // Iron-air battery storage cabinets along south edge
+    b.addBox(u + 0.12, v + 0.74, u + 0.46, v + 0.9, z + 0.02, z + 0.72, '#eef2eb');
+    emB.addBox(u + 0.16, v + 0.895, u + 0.42, v + 0.91, z + 0.42, z + 0.56, '#36d6a0');
+    b.addBox(u + 0.54, v + 0.74, u + 0.88, v + 0.9, z + 0.02, z + 0.72, '#eef2eb');
+    emB.addBox(u + 0.58, v + 0.895, u + 0.84, v + 0.91, z + 0.42, z + 0.56, '#36d6a0');
+    info.heightZ = 2.08;
+    return;
+  }
+
+  if (lot.archetype === 'evap_research_annex') {
+    flatB.addGroundQuad(u + 0.03, v + 0.03, u + 0.97, v + 0.97, z + 0.012, '#777b85');
+    // Dark graphite corporate compute hall with Keystone violet accent band
+    b.addBox(u + 0.1, v + 0.14, u + 0.88, v + 0.58, z + 0.02, z + 1.62, '#2d3340');
+    b.facades?.clad('metal', u + 0.1, v + 0.14, u + 0.88, v + 0.58, z + 0.02, z + 1.62, '#2d3340');
+    emB.addBox(u + 0.095, v + 0.135, u + 0.885, v + 0.585, z + 1.24, z + 1.42, '#9f52eb');
+    // Twin flared evaporative cooling towers on south apron
+    for (const tu of [u + 0.28, u + 0.56]) {
+      b.addCylinder(tu, v + 0.76, 0.13, 0.095, z + 0.02, z + 1.32, '#8d949e', 10);
+      b.addCylinder(tu, v + 0.76, 0.095, 0.115, z + 1.32, z + 1.88, '#a6adb8', 10);
+      emB.addCylinder(tu, v + 0.76, 0.095, 0.095, z + 1.86, z + 1.93, '#d7e3eb', 8);
+    }
+    // Gas peaker exhaust stack on southeast corner
+    b.addCylinder(u + 0.82, v + 0.78, 0.068, 0.055, z + 0.02, z + 2.48, '#b54c3e', 8);
+    b.addCylinder(u + 0.82, v + 0.78, 0.072, 0.06, z + 2.1, z + 2.28, '#e3d5c5', 8);
+    info.heightZ = 2.52;
+    return;
+  }
+
   if (lot.archetype === 'battery_dome') {
     flatB.addGroundQuad(u + 0.04, v + 0.04, u + 0.96, v + 0.96, z + 0.012, '#7eb067');
     flatB.addGroundQuad(u + 0.1, v + 0.1, u + 0.9, v + 0.9, z + 0.02, '#cec9bc');
@@ -1891,6 +1933,46 @@ function buildCivicSquareLot(b, flatB, emB, addTree, u, v, z, lot, season, dusk,
       emB.addBox(lu - 0.022, v + 0.758, lu + 0.022, v + 0.802, z + 0.62, z + 0.72, '#ffe082');
     }
     info.heightZ = h + 0.66;
+    return;
+  }
+
+  // Valley Timebank Care Porch on Town Square (slotIndex === 2; leaves central promenade u+0.32..0.68 clear!)
+  if (lot.archetype === 'timebank_pavilion') {
+    info.isSolid = false;
+    flatB.addGroundQuad(u + 0.02, v + 0.02, u + 0.98, v + 0.98, z + 0.01, '#79b860');
+    flatB.addGroundQuad(u + 0.14, v + 0.14, u + 0.88, v + 0.88, z + 0.018, '#dcd6c6');
+    // Unobstructed Town Hall central walkway
+    flatB.addGroundQuad(u + 0.32, v, u + 0.68, v + 1, z + 0.022, '#e3d9c3');
+    // Warm cedar Timebank pergola & care-swap kiosk on east flank (u+0.70..0.95)
+    b.addBox(u + 0.71, v + 0.2, u + 0.94, v + 0.78, z + 0.02, z + 0.14, '#c7b89c');
+    for (const [pu, pv] of [[0.73, 0.23], [0.92, 0.23], [0.73, 0.75], [0.92, 0.75]]) {
+      b.addCylinder(u + pu, v + pv, 0.02, 0.018, z + 0.14, z + 1.18, '#8a5a32', 6);
+    }
+    b.addBox(u + 0.69, v + 0.18, u + 0.96, v + 0.8, z + 1.16, z + 1.28, '#238c6e');
+    b.addSolarPanel(u + 0.71, v + 0.21, u + 0.94, v + 0.77, z + 1.28);
+    // Glowing amber-emerald community time-swap board facing the promenade
+    b.addBox(u + 0.78, v + 0.3, u + 0.87, v + 0.68, z + 0.14, z + 1.04, '#e6d8be');
+    emB.addBox(u + 0.765, v + 0.34, u + 0.885, v + 0.64, z + 0.38, z + 0.92, '#ffe082');
+    emB.addBox(u + 0.76, v + 0.36, u + 0.89, v + 0.62, z + 0.86, z + 0.95, '#3cd9a2');
+    // Shade tree & neighbor bench on west lawn (u+0.06..0.28)
+    addTree(u + 0.16, z * Z_SCALE, v + 0.34, 0.76, false, lot.seed);
+    addBench(flatB, u + 0.08, v + 0.72, z);
+    info.heightZ = 1.42;
+    return;
+  }
+
+  // Commercial Gig-App Dispatch Kiosk on Town Square (slotIndex === 2; keeps promenade clear)
+  if (lot.archetype === 'gig_care_kiosk') {
+    info.isSolid = false;
+    flatB.addGroundQuad(u + 0.02, v + 0.02, u + 0.98, v + 0.98, z + 0.01, '#8c9c7a');
+    flatB.addGroundQuad(u + 0.14, v + 0.14, u + 0.88, v + 0.88, z + 0.018, '#cfd2d6');
+    flatB.addGroundQuad(u + 0.32, v, u + 0.68, v + 1, z + 0.022, '#dcd8cc');
+    // Sleek dark-slate gig terminal & glowing violet screen pillar on east edge
+    b.addBox(u + 0.72, v + 0.28, u + 0.93, v + 0.72, z + 0.02, z + 1.24, '#2b313e');
+    emB.addBox(u + 0.71, v + 0.34, u + 0.94, v + 0.66, z + 0.42, z + 1.06, '#a259f0');
+    b.addBox(u + 0.7, v + 0.24, u + 0.95, v + 0.76, z + 1.24, z + 1.34, '#444c5c');
+    addBench(flatB, u + 0.08, v + 0.72, z);
+    info.heightZ = 1.4;
     return;
   }
 
@@ -2496,6 +2578,46 @@ function buildWetlandBankLot(b, flatB, emB, addTree, u, v, z, lot, season, info,
     return;
   }
 
+  if (lot.archetype === 'watershed_station') {
+    info.isSolid = true;
+    // Lush riverbank meadow + timber boardwalk & river-overlook gauge pier
+    flatB.addGroundQuad(u + 0.03, v + 0.03, u + 0.97, v + 0.97, z + 0.01, '#63ab61');
+    flatB.addGroundQuad(u + 0.36, v + 0.02, u + 0.64, v + 0.98, z + 0.024, '#b88c58');
+    // Cedar river-charter shelter & stone guardian plinth
+    b.addBox(u + 0.14, v + 0.22, u + 0.56, v + 0.68, z + 0.02, z + 0.18, '#b5afa2');
+    b.addBox(u + 0.18, v + 0.26, u + 0.52, v + 0.64, z + 0.18, z + 1.08, '#ebdcb9', { noTop: true });
+    b.addGable(u + 0.14, v + 0.22, u + 0.56, v + 0.68, z + 1.08, 0.48, '#238c6e', '#ebdcb9', 'u');
+    b.addSlopedSolarPanel(u + 0.17, v + 0.25, u + 0.53, v + 0.65, z + 1.08, 0.48, 'u');
+    // Open solar flow-gauge telemetry mast & glowing turquoise water-level panel near the water edge
+    b.addCylinder(u + 0.78, v + 0.46, 0.035, 0.024, z + 0.02, z + 1.72, '#5a6b73', 6);
+    b.addSolarPanel(u + 0.68, v + 0.36, u + 0.88, v + 0.56, z + 1.72);
+    emB.addBox(u + 0.72, v + 0.41, u + 0.84, v + 0.51, z + 0.86, z + 1.32, '#4ee2ec');
+    // River charter marker stone + riverbank willow
+    b.addBox(u + 0.68, v + 0.72, u + 0.86, v + 0.86, z + 0.02, z + 0.52, '#cfc8b8');
+    emB.addBox(u + 0.71, v + 0.71, u + 0.83, v + 0.87, z + 0.34, z + 0.46, '#3cd9a2');
+    addTree(u + 0.22, z * Z_SCALE, v + 0.82, 0.72, false, lot.seed);
+    info.heightZ = 1.85;
+    return;
+  }
+
+  if (lot.archetype === 'water_broker_kiosk') {
+    info.isSolid = true;
+    // Fenced concrete metering pad & brokered commercial river diversion manifold
+    flatB.addGroundQuad(u + 0.05, v + 0.05, u + 0.95, v + 0.95, z + 0.012, '#7d828c');
+    b.addBox(u + 0.14, v + 0.2, u + 0.6, v + 0.66, z + 0.02, z + 1.18, '#2d3340');
+    emB.addBox(u + 0.135, v + 0.195, u + 0.605, v + 0.665, z + 0.88, z + 1.04, '#9f52eb');
+    // Heavy steel intake pipes & valve wheels extending toward the river
+    b.addCylinder(u + 0.76, v + 0.34, 0.065, 0.065, z + 0.02, z + 0.78, '#555d6b', 8);
+    b.addCylinder(u + 0.76, v + 0.62, 0.065, 0.065, z + 0.02, z + 0.78, '#555d6b', 8);
+    b.addBeam([u + 0.56, v + 0.34, z + 0.56], [u + 0.94, v + 0.34, z + 0.56], 0.04, '#434b59');
+    b.addBeam([u + 0.56, v + 0.62, z + 0.56], [u + 0.94, v + 0.62, z + 0.56], 0.04, '#434b59');
+    // Market rate telemetry beacon
+    b.addCylinder(u + 0.36, v + 0.42, 0.022, 0.015, z + 1.18, z + 1.92, '#77808f', 6);
+    emB.addBox(u + 0.32, v + 0.38, u + 0.4, v + 0.46, z + 1.9, z + 2.02, '#f5a83b');
+    info.heightZ = 2.04;
+    return;
+  }
+
   if (lot.archetype === 'wetland_park') {
     flatB.addGroundQuad(u + 0.05, v + 0.05, u + 0.95, v + 0.95, z + 0.012, '#60a862');
     flatB.addGroundQuad(u + 0.42, v + 0.02, u + 0.62, v + 0.98, z + 0.026, '#b58d5b');
@@ -2522,6 +2644,46 @@ function buildFarmLot(b, flatB, emB, glassB, u, v, z, lot, season, info) {
           ? '#6eb348'
           : lot.seed > 0.38 ? '#ebbc4f' : '#84b04a';
   flatB.addGroundQuad(u + 0.04, v + 0.04, u + 0.96, v + 0.96, z + 0.012, soilCol);
+
+  if (lot.archetype === 'agri_compute_barn') {
+    info.isSolid = true;
+    flatB.addGroundQuad(u + 0.04, v + 0.04, u + 0.96, v + 0.96, z + 0.016, '#c7b89c');
+    // Cedar-timber grower agri-compute barn with emerald solar gable roof
+    b.addBox(u + 0.1, v + 0.14, u + 0.58, v + 0.76, z, z + 1.38, '#b54c3a', { noTop: true });
+    b.facades?.clad('wood', u + 0.1, v + 0.14, u + 0.58, v + 0.76, z, z + 1.38, '#b54c3a');
+    b.addGable(u + 0.06, v + 0.1, u + 0.62, v + 0.8, z + 1.38, 0.74, '#248c6c', '#b54c3a', 'u');
+    b.addSlopedSolarPanel(u + 0.09, v + 0.13, u + 0.59, v + 0.77, z + 1.38, 0.74, 'u');
+    // Glowing emerald compute louver band on barn facade
+    emB.addBox(u + 0.15, v + 0.755, u + 0.53, v + 0.78, z + 0.96, z + 1.14, '#44dfaa');
+    // Translucent glass winter greenhouse heated by closed-loop compute waste heat
+    glassB.addBox(u + 0.6, v + 0.18, u + 0.92, v + 0.74, z + 0.04, z + 1.04, '#bce8e2');
+    b.addBox(u + 0.6, v + 0.18, u + 0.92, v + 0.74, z, z + 0.16, '#648c7e');
+    // Copper ground-source heat loop pipe from barn to greenhouse
+    b.addBeam([u + 0.56, v + 0.46, z + 0.52], [u + 0.64, v + 0.46, z + 0.52], 0.03, COOP_PAL.accent);
+    // Warm greenhouse glow & ground-loop manifold box
+    emB.addBox(u + 0.64, v + 0.24, u + 0.88, v + 0.68, z + 0.18, z + 0.48, '#a4eb96');
+    b.addBox(u + 0.16, v + 0.8, u + 0.48, v + 0.92, z + 0.02, z + 0.42, '#eef2eb');
+    emB.addBox(u + 0.2, v + 0.915, u + 0.44, v + 0.93, z + 0.2, z + 0.32, '#36d6a0');
+    info.heightZ = 2.18;
+    return;
+  }
+
+  if (lot.archetype === 'evap_agri_node') {
+    info.isSolid = true;
+    flatB.addGroundQuad(u + 0.04, v + 0.04, u + 0.96, v + 0.96, z + 0.016, '#7b8089');
+    // Windowless dark-steel corporate cold-chain compute block with violet strip
+    b.addBox(u + 0.1, v + 0.14, u + 0.66, v + 0.76, z, z + 1.58, '#363d4c');
+    b.facades?.clad('metal', u + 0.1, v + 0.14, u + 0.66, v + 0.76, z, z + 1.58, '#363d4c');
+    emB.addBox(u + 0.095, v + 0.135, u + 0.665, v + 0.765, z + 1.24, z + 1.4, '#9f52eb');
+    // Flared evaporative farm-well cooling tower & diesel backup exhaust stack
+    b.addCylinder(u + 0.81, v + 0.34, 0.125, 0.09, z + 0.02, z + 1.26, '#8d949e', 10);
+    b.addCylinder(u + 0.81, v + 0.34, 0.09, 0.11, z + 1.26, z + 1.84, '#a7aeb8', 10);
+    emB.addCylinder(u + 0.81, v + 0.34, 0.09, 0.09, z + 1.82, z + 1.89, '#d6e3eb', 8);
+    b.addBox(u + 0.7, v + 0.6, u + 0.92, v + 0.84, z + 0.02, z + 0.86, '#d49d2a');
+    b.addCylinder(u + 0.82, v + 0.72, 0.055, 0.048, z + 0.86, z + 2.25, '#3b3c40', 7);
+    info.heightZ = 2.3;
+    return;
+  }
 
   if (lot.archetype === 'orchard_cannery') {
     info.isSolid = true;

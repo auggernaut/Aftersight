@@ -241,6 +241,16 @@ const THRIVING_PICKS = {
   autonomous_orchard_harvest_feast: 'launch_harvest_commons_baskets',
   civic_timebank_care_network: 'back_valley_timebank_hall',
   decade_valley_commons_compact: 'sign_three_town_compact',
+  meadow_agri_compute_barn: 'agri_barn_closed_solar',
+  fu_agri_barn_winter_snap: 'add_barn_thermal_storage',
+  river_electric_waterbus: 'launch_solar_waterbus',
+  open_home_repair_robots: 'stock_open_repair_bots',
+  valley_memory_oral_archive: 'fund_local_memory_archive',
+  youth_civic_gap_year: 'launch_valley_gap_year',
+  human_service_guarantee: 'enact_human_service_guarantee',
+  valley_quiet_sky_compact: 'enact_quiet_sky_compact',
+  community_biosensor_water_lab: 'build_open_biosensor_lab',
+  fu_biosensor_upstream_alert: 'publish_live_plume_alert',
 };
 
 const DECLINING_PICKS = {
@@ -419,6 +429,16 @@ const DECLINING_PICKS = {
   autonomous_orchard_harvest_feast: 'export_luxury_valley_crates',
   civic_timebank_care_network: 'license_gig_care_app',
   decade_valley_commons_compact: 'sell_regional_utility_access',
+  meadow_agri_compute_barn: 'agri_barn_evap_diesel',
+  fu_agri_barn_winter_snap: 'truck_emergency_fuel',
+  river_electric_waterbus: 'permit_toll_bridge_lane',
+  open_home_repair_robots: 'allow_locked_home_bot_subs',
+  valley_memory_oral_archive: 'use_free_cloud_nostalgia_app',
+  youth_civic_gap_year: 'accept_corp_talent_vouchers',
+  human_service_guarantee: 'zero_fee_automated_desks',
+  valley_quiet_sky_compact: 'sell_night_corridor_passes',
+  community_biosensor_water_lab: 'contract_private_bio_chain',
+  fu_biosensor_upstream_alert: 'accept_quiet_plant_settlement',
 };
 
 async function playYears(page, picks, targetMonths = 54, { onAfterChoice, useTouch = false } = {}) {
@@ -3298,6 +3318,11 @@ async function run() {
         craftRowCoop: true,
         wildflowerCorridors: true,
         commonsTimeStudio: true,
+        solarHydroCommons: true,
+        watershedRights: true,
+        timebankCoop: true,
+        agriComputeBarn: true,
+        riverWaterbus: true,
         farmWaterProtected: true,
         carFreeMainSt: true,
       });
@@ -3330,6 +3355,10 @@ async function run() {
       const railTransferCoop = eng.town.get(13, 9).lot.archetype;
       const craftRowCoop = eng.town.get(3, 9).lot.archetype;
       const timeCommonsStudio = eng.town.get(11, 6).lot.archetype;
+      const southResearchHub = eng.town.get(1, 11).lot.archetype;
+      const watershedStation = eng.town.get(14, 12).lot.archetype;
+      const timebankPavilion = eng.town.get(9, 7).lot.archetype;
+      const agriComputeBarn = eng.town.get(2, 15).lot.archetype;
       const wildflowerFarms = eng.town.tiles.filter((t) => t.lot && t.lot.wildflowers).length;
       const ridgeBerm = Boolean(eng.town.get(1, 2).lot.noiseCapped);
       const roadFiber = eng.town.get(8, 8).statusText || '';
@@ -3369,6 +3398,10 @@ async function run() {
         nightFreightTolls: true,
         corpPollinatorDrones: true,
         memberCreativeClub: true,
+        evapResearchAnnex: true,
+        waterCreditMarket: true,
+        gigCareApp: true,
+        evapAgriNode: true,
         geothermalGasVault: true,
       });
       eng.advanceOneMonth();
@@ -3390,6 +3423,10 @@ async function run() {
       const corpRefurb = eng.town.get(4, 9).lot.archetype;
       const corpTollPlaza = eng.town.get(13, 9).lot.archetype;
       const corpClub = eng.town.get(11, 6).lot.archetype;
+      const corpResearchAnnex = eng.town.get(1, 11).lot.archetype;
+      const corpWaterBroker = eng.town.get(14, 12).lot.archetype;
+      const corpGigKiosk = eng.town.get(9, 7).lot.archetype;
+      const corpAgriNode = eng.town.get(2, 15).lot.archetype;
       const pollinatorHiveFarms = eng.town.tiles.filter((t) => t.lot && t.lot.pollinatorHives).length;
       const corpGeo = eng.town.get(2, 2).lot.archetype;
       const corpRoad = eng.town.get(8, 8).statusText || '';
@@ -3400,10 +3437,10 @@ async function run() {
         depot0, depot1, school1, clinic0, clinic1, riverEast, riverBathhouse, ridgeObs, ridgeGeo,
         mapleNursery, mapleElder, sabbaticalStudio, centuryArch, gridLinkArch, gridLinkMode,
         batteryDome, orchardCannery, postalCommons, solarInferenceHub, medicDronePadCoop, medicCoopDrones, creditUnionCoop,
-        districtHeatHub, riverAmphitheater, robotRefurbShop, railTransferCoop, craftRowCoop, timeCommonsStudio, wildflowerFarms,
+        districtHeatHub, riverAmphitheater, robotRefurbShop, railTransferCoop, craftRowCoop, timeCommonsStudio, southResearchHub, watershedStation, timebankPavilion, agriComputeBarn, wildflowerFarms,
         ridgeBerm, roadFiber, agrivoltaicFarms, irrigatedFarms,
         fireDrones, firePulses,
-        corpDepot0, corpDepot1, corpRiver, corpCare, corpElder, corpGridLink, corpBattery, corpPacking, corpLockers, corpInferenceHub, medicDronePadCorp, medicCorpDrones, corpFintech, corpMaterials, corpDronePad, corpRefurb, corpTollPlaza, corpClub, pollinatorHiveFarms, corpGeo, corpRoad, patrolDrones, insurerDrones,
+        corpDepot0, corpDepot1, corpRiver, corpCare, corpElder, corpGridLink, corpBattery, corpPacking, corpLockers, corpInferenceHub, medicDronePadCorp, medicCorpDrones, corpFintech, corpMaterials, corpDronePad, corpRefurb, corpTollPlaza, corpClub, corpResearchAnnex, corpWaterBroker, corpGigKiosk, corpAgriNode, pollinatorHiveFarms, corpGeo, corpRoad, patrolDrones, insurerDrones,
       };
     });
     assert.strictEqual(visualConseq.depot0, 'robot_coop', 'Slot 0 of Mill St. depot should show Robot Co-op');
@@ -3434,6 +3471,10 @@ async function run() {
     assert.strictEqual(visualConseq.railTransferCoop, 'rail_transfer_coop', 'Co-op Rail Transfer Yard should appear beside River Bridge (13, 9)');
     assert.strictEqual(visualConseq.craftRowCoop, 'craft_row', 'Main St. Hand-Craft Row should appear on Main St. West (3, 9)');
     assert.strictEqual(visualConseq.timeCommonsStudio, 'time_commons_studio', 'Time & Craft Commons should appear beside Town Square (11, 6)');
+    assert.strictEqual(visualConseq.southResearchHub, 'research_solar_hub', 'South Ridge Rainwater-Solar Research Hub should appear on South Ridge Meadow (1, 11)');
+    assert.strictEqual(visualConseq.watershedStation, 'watershed_station', 'Cedar River Watershed Charter Station should appear on riverbank (14, 12)');
+    assert.strictEqual(visualConseq.timebankPavilion, 'timebank_pavilion', 'Valley Timebank Care Porch should appear on Town Square (9, 7)');
+    assert.strictEqual(visualConseq.agriComputeBarn, 'agri_compute_barn', 'South Meadow Agri-Compute Barn should appear on SW farm barn (2, 15)');
     assert(visualConseq.wildflowerFarms >= 5, `Wildflower corridors should bloom across multiple farm lots, got ${visualConseq.wildflowerFarms}`);
     assert.strictEqual(visualConseq.ridgeBerm, true, 'Noise cap should enable acoustic berm on Cedar Ridge');
     assert(visualConseq.roadFiber.includes('fiber'), `Municipal fiber should update street status, got: ${visualConseq.roadFiber}`);
@@ -3461,6 +3502,10 @@ async function run() {
     assert.strictEqual(visualConseq.corpRefurb, 'vendor_bot_depot', 'Vendor Bot Trade-In Showroom should appear on Main St. West (4, 9)');
     assert.strictEqual(visualConseq.corpTollPlaza, 'freight_toll_plaza', 'Overnight Freight Toll Plaza should appear beside River Bridge (13, 9)');
     assert.strictEqual(visualConseq.corpClub, 'keycard_creative_club', 'Keycard Creative Member Club should appear beside Town Square (11, 6)');
+    assert.strictEqual(visualConseq.corpResearchAnnex, 'evap_research_annex', 'Evaporative Research Annex should appear on South Ridge Meadow (1, 11)');
+    assert.strictEqual(visualConseq.corpWaterBroker, 'water_broker_kiosk', 'Regional Water-Credit Metering Station should appear on riverbank (14, 12)');
+    assert.strictEqual(visualConseq.corpGigKiosk, 'gig_care_kiosk', 'Neighborhood Gig-App Dispatch Kiosk should appear on Town Square (9, 7)');
+    assert.strictEqual(visualConseq.corpAgriNode, 'evap_agri_node', 'Evaporative Cold-Chain Compute Node should appear on SW farm barn (2, 15)');
     assert(visualConseq.pollinatorHiveFarms >= 5, `Corporate pollinator drone hives should appear across farm lots, got ${visualConseq.pollinatorHiveFarms}`);
     assert.strictEqual(visualConseq.corpGeo, 'geothermal_gas_vault', 'Ridge Gas-Turbine Vault should appear on Cedar Ridge slot 4');
     assert(visualConseq.corpRoad.includes('Corporate-managed'), `Corp streets should update street status, got: ${visualConseq.corpRoad}`);

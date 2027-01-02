@@ -154,6 +154,7 @@ export function computeCashflowBreakdown(state) {
   if (fl.districtHeatHub) addAsset('district_heat_hub', 'District-heat AI hall', 0.08);
   if (fl.robotRefurbCoop) addAsset('robot_refurb', 'Robot refurb bay', 0.05);
   if (fl.solarHydroCommons) addAsset('solar_hydro_commons', 'South Ridge research hub', 0.09);
+  if (fl.agriComputeBarn) addAsset('agri_compute_barn', 'Agri-compute barn', 0.07);
 
   // Ongoing public services, infrastructure & civic programs carry real monthly upkeep
   if (fl.dividendActive) {
@@ -208,6 +209,8 @@ export function computeCashflowBreakdown(state) {
   if (fl.craftRowCoop) addProgram('craft_row', 'Hand-craft row', 0.03);
   if (fl.commonsTimeStudio) addProgram('time_commons', 'Time & craft commons', 0.05);
   if (fl.timebankCoop) addProgram('timebank_coop', 'Valley timebank', 0.03);
+  if (fl.riverWaterbus) addProgram('river_waterbus', 'River waterbus', 0.04);
+  if (fl.biosensorLab) addProgram('biosensor_lab', 'Open water & bio lab', 0.05);
 
   // Environmental & remediation strain from polluting designs
   if (fl.dcRiverCooling && !fl.farmWaterProtected) addStrain('river_cooling', 'River cooling repair', 0.16);
@@ -217,6 +220,8 @@ export function computeCashflowBreakdown(state) {
   if (fl.hubEvapAnnex) addStrain('hub_evap', 'Evap hub water', 0.06);
   if (fl.evapMaterialsAnnex) addStrain('evap_materials', 'Evap materials annex', 0.08);
   if (fl.evapResearchAnnex) addStrain('evap_research', 'Evap research annex', 0.08);
+  if (fl.evapAgriNode) addStrain('evap_agri_node', 'Evap agri-node', 0.07);
+  if (fl.waterCreditMarket) addStrain('water_credit_market', 'River auction strain', 0.05);
 
   // Temporary spending freeze cuts municipal upkeep
   if (fl.austerityActive) {
@@ -385,6 +390,15 @@ export function getMeterFactors(state, key, limit = 4) {
     if (fl.watershedRights) {
       factors.push({ label: 'Cedar River charter', dir: '+', weight: 0.08 });
     }
+    if (fl.agriComputeBarn) {
+      factors.push({ label: 'Agri-compute barn', dir: '+', weight: 0.06 });
+    }
+    if (fl.riverWaterbus) {
+      factors.push({ label: 'Co-op river waterbus', dir: '+', weight: 0.04 });
+    }
+    if (fl.biosensorLab) {
+      factors.push({ label: 'Open water & bio lab', dir: '+', weight: 0.05 });
+    }
     if (fl.geothermalGasVault) {
       factors.push({ label: 'Ridge gas-evap vault', dir: '-', weight: 0.20 });
     }
@@ -396,6 +410,12 @@ export function getMeterFactors(state, key, limit = 4) {
     }
     if (fl.evapResearchAnnex) {
       factors.push({ label: 'Evaporative research annex', dir: '-', weight: 0.22 });
+    }
+    if (fl.waterCreditMarket) {
+      factors.push({ label: 'Water-credit exchange', dir: '-', weight: 0.14 });
+    }
+    if (fl.evapAgriNode) {
+      factors.push({ label: 'Evaporative agri-node', dir: '-', weight: 0.20 });
     }
   } else if (key === 'wealthSpread') {
     const ownershipDividend = (f.localOwnership - 38) * 0.013;
